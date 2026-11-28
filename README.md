@@ -305,7 +305,7 @@ Switch Collaborate mode on for the app (Zoom asks for a resubmission for review)
 | Setting | Value |
 |---------|-------|
 | Home URL | `https://YOUR-NGROK-URL` |
-| Domain Allow List | `YOUR-NGROK-URL`, `appssdk.zoom.us`, and `github.com` when `GITHUB_DEFAULT_REPO` is set (Zoom opens only allowlisted domains) |
+| Domain Allow List | `YOUR-NGROK-URL`, `appssdk.zoom.us`, and `github.com` when `GITHUB_DEFAULT_REPO` is set (for a domain that is not listed Zoom shows its "Accessing Untrusted Web Site" page first) |
 
 </details>
 

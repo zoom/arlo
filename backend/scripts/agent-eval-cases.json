@@ -679,5 +679,35 @@
     "kind": "non_request",
     "said": "the open issues are piling up again this sprint",
     "expectTool": "none"
+  },
+  {
+    "kind": "tool",
+    "said": "show issue 19 to everyone",
+    "expectTool": "github_get_issue",
+    "expectArgs": {
+      "number": {
+        "equals": 19
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "put issue seven on screen for the team",
+    "expectTool": "github_get_issue",
+    "expectArgs": {
+      "number": {
+        "equals": 7
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "can you show everybody issue 128",
+    "expectTool": "github_get_issue",
+    "expectArgs": {
+      "number": {
+        "equals": 128
+      }
+    }
   }
 ]

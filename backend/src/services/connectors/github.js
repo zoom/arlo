@@ -50,7 +50,10 @@ const MAX_ISSUES = 10;
 const MAX_LABELS = 5;
 const MAX_TITLE_CHARS = 200;
 const MIN_TITLE_CHARS = 3;
-const MAX_BODY_SHOWN_CHARS = 1000;
+// One issue can be shown to the meeting as a page of Arlo's (the panel's
+// "Show to the meeting"): room for a description, and its labels
+const MAX_BODY_SHOWN_CHARS = 4000;
+const MAX_LABELS_OF_ONE = 10;
 // 300 in this build: the approval sheet shows the title and the description in
 // full (at most 500 characters together), and what it shows is what is sent
 const MAX_BODY_SENT_CHARS = 300;
@@ -140,13 +143,13 @@ function readArgs(name, args) {
 class BadResponse extends Error {}
 
 /** At most five label names from what an issue has as its labels. */
-function labelsOf(raw) {
+function labelsOf(raw, most = MAX_LABELS) {
   if (!Array.isArray(raw)) return [];
   const labels = [];
   for (const one of raw.slice(0, 100)) {
     const name = line(isPlainObject(one) ? one.name : one, MAX_LABEL_CHARS);
     if (name) labels.push(name);
-    if (labels.length === MAX_LABELS) break;
+    if (labels.length === most) break;
   }
   return labels;
 }
@@ -244,6 +247,7 @@ function createGithubConnector({ rest, connections, defaultRepo } = {}) {
           ...issue,
           state: state === 'open' || state === 'closed' ? state : null,
           body: lines(data.body, MAX_BODY_SHOWN_CHARS) || '',
+          labels: labelsOf(data.labels, MAX_LABELS_OF_ONE),
         },
       };
     },

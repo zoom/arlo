@@ -171,7 +171,7 @@ const TABLE = deepFreeze([
     // The panel of the owner who typed or approved it opens the issue in the
     // system browser and, when asked, Zoom's share dialog, where that owner
     // picks the window. Only with GITHUB_DEFAULT_REPO (listTools below)
-    description: 'Open one issue that exists in the team\'s GitHub repository in the browser, by its number, and bring up screen sharing when that is asked too. Use only when asked to open, pull up or show an issue and the asker gives its number, like open issue 42, or pull up issue 42 and share it. Not when no number is given (to open an issue about something is creating a new issue), not for what an issue says, not for a link, a web page or another repository, and not when an issue is only talked about.',
+    description: 'Open one issue that exists in the team\'s GitHub repository in the asker\'s web browser, by its number, and bring up screen sharing when that is asked too. Use only when asked to open or pull up an issue and the asker gives its number, like open issue 42, or pull up issue 42 and share it. Not when asked to show an issue to everyone or put it on screen (that is looking the issue up). Not when no number is given (to open an issue about something is creating a new issue), not for what an issue says, not for a link, a web page or another repository, and not when an issue is only talked about.',
     parameters: parameters({
       number: whole('The issue number as digits, from 1 to 9999999. A number that was spoken as words ("forty two") is given as digits (42). Never a link.', 1, MAX_ISSUE_NUMBER),
       share: yesNo('true only when the asker also asked to share it or to share the screen. Otherwise false.'),
@@ -194,7 +194,7 @@ const TABLE = deepFreeze([
   },
   {
     name: 'github_get_issue',
-    description: 'Look up what one issue of the team\'s GitHub repository says, by its number. Use when asked what an issue is about, what it says, or for its status, like what is issue 42 about. Not for opening the issue in the browser or sharing it on screen (that is opening an issue).',
+    description: 'Look up what one issue of the team\'s GitHub repository says, by its number, and show it in Arlo, from where it can be shown to the whole meeting. Use when asked what an issue is about, what it says, or for its status, like what is issue 42 about, and when asked to show an issue to everyone or put it on screen, like show issue 42 to everyone. Not for opening the issue in the web browser (that is opening an issue).',
     parameters: parameters({
       number: whole('The issue number as digits, from 1 to 9999999. A number that was spoken as words ("forty two") is given as digits (42). Never a link.', 1, MAX_ISSUE_NUMBER),
     }),
