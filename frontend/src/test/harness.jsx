@@ -101,6 +101,10 @@ export function createZoomSdk({
     // The system browser, and Zoom's share dialog
     openUrl: vi.fn(async () => ({ message: 'Success' })),
     promptShareScreen: vi.fn(async () => ({ message: 'Success' })),
+    // Arlo's own view shared as a screen ({ action: 'start' | 'stop' }), and Zoom's
+    // word about it: sdk.emit('onShareApp', payload)
+    shareApp: vi.fn(async () => ({ message: 'Success' })),
+    onShareApp: on('onShareApp'),
     sendAppInvitationToAllParticipants: vi.fn(async () => ({})),
     showAppInvitationDialog: vi.fn(async () => ({})),
     startCollaborate: vi.fn(async () => ({})),

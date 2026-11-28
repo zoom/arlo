@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import {
-  parseGithubResult, githubResultChatMessage, openGithubIssue, cutText, GITHUB_RESULT_LIMITS,
+  parseGithubResult, githubResultChatMessage, openGithubIssue, cutText, cardBodyOf, GITHUB_RESULT_LIMITS,
 } from './githubResult';
 import { githubIssueUrl } from './arloActions';
 
@@ -32,7 +32,7 @@ describe('parseGithubResult', () => {
       ],
     });
     expect(parseGithubResult(one({ url: 'https://evil.example' }), REPO)).toEqual({
-      kind: 'github_issue', repo: REPO, issue: { number: 12, title: 'Login fails on Safari', state: 'open', body: 'Steps:\n1. Open\n2. Click' },
+      kind: 'github_issue', repo: REPO, issue: { number: 12, title: 'Login fails on Safari', state: 'open', labels: [], body: 'Steps:\n1. Open\n2. Click' },
     });
     expect(parseGithubResult(created({ url: 'https://evil.example' }), REPO)).toEqual({
       kind: 'github_issue_created', repo: REPO, number: 31, title: 'Write the release notes',
@@ -96,12 +96,39 @@ describe('parseGithubResult', () => {
     expect(parsed.issue.body).toBe('One\nTwo\n\nThree\nFour Five');
   });
 
-  test('a 10 000-character title is cut to 200, a label to 50, a body to 1000', () => {
+  test('a 10 000-character title is cut to 200, a label to 50, a body to 4000', () => {
     const parsed = parseGithubResult(list({ total: 1, issues: [{ number: 1, title: 'a'.repeat(10000), labels: ['b'.repeat(500)] }] }), REPO);
     expect(parsed.issues[0].title).toHaveLength(200);
     expect(parsed.issues[0].title.endsWith('…')).toBe(true);
     expect(parsed.issues[0].labels[0]).toHaveLength(50);
-    expect(parseGithubResult(one({ body: 'c'.repeat(5000) }), REPO).issue.body).toHaveLength(1000);
+    const { issue } = parseGithubResult(one({ body: 'c'.repeat(5000) }), REPO);
+    expect(issue.body).toHaveLength(4000);
+    expect(issue.body.endsWith('…')).toBe(true);
+    expect(parseGithubResult(one({ body: 'c'.repeat(4000) }), REPO).issue.body).toBe('c'.repeat(4000));
+  });
+
+  test('the card on the notes screen shows the first 1000 characters of a body, with "…" when it is longer', () => {
+    const long = parseGithubResult(one({ body: 'c'.repeat(4000) }), REPO).issue;
+    expect(cardBodyOf(long)).toBe(`${'c'.repeat(999)}…`);
+    const short = parseGithubResult(one({ body: 'Short' }), REPO).issue;
+    expect(cardBodyOf(short)).toBe('Short');
+  });
+
+  test('one issue\'s labels: optional, cleaned, each cut to 50, at most 10 kept', () => {
+    expect(parseGithubResult(one(), REPO).issue.labels).toEqual([]);
+    expect(parseGithubResult(one({ labels: null }), REPO).issue.labels).toEqual([]);
+    const parsed = parseGithubResult(one({ labels: ['b\u0000ug\u200b', '\u200b', 'p1\nnow', 'x'.repeat(500), '<b>ui</b>'] }), REPO);
+    expect(parsed.issue.labels).toEqual(['bug', 'p1 now', `${'x'.repeat(49)}…`, '<b>ui</b>']);
+    const many = Array.from({ length: 15 }, (_, index) => `label-${index}`);
+    expect(parseGithubResult(one({ labels: many }), REPO).issue.labels).toEqual(many.slice(0, 10));
+  });
+
+  test.each([
+    ['labels that are no list', { labels: 'bug' }],
+    ['a label that is no text', { labels: ['bug', 7] }],
+    ['a label that is an object', { labels: [{ name: 'bug' }] }],
+  ])('one issue with %s is no result', (_name, issue) => {
+    expect(parseGithubResult(one(issue), REPO)).toBeNull();
   });
 
   test('HTML in a title stays the text it is', () => {

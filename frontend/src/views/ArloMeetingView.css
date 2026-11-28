@@ -448,6 +448,38 @@
   margin-top: 6px;
 }
 
+/* A GitHub issue shown to the meeting: the same wide page, on everyone's
+   screen while Zoom shares the owner's Arlo view. The body is one text node
+   that keeps its line breaks */
+.arlo-collab-bar-actions {
+  gap: 8px;
+}
+
+.arlo-issue-state,
+.arlo-issue-labels {
+  color: var(--muted-foreground);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.arlo-issue-state {
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.arlo-issue-body {
+  margin-top: 16px;
+  font-size: 1.125rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.arlo-issue-source {
+  margin-top: 24px;
+}
+
 /* A participant's two choices: ask the owner to share the notes with
    everyone, or take notes themselves. Two secondary buttons of equal weight,
    each with one line under it */

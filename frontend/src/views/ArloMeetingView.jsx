@@ -6,6 +6,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useZoomSdk } from '../contexts/ZoomSdkContext';
 import { useServerSettings } from '../contexts/ServerSettingsContext';
 import { useToast } from '../contexts/ToastContext';
+import { useSharedIssue } from '../contexts/SharedIssueContext';
 import useZoomAuth from '../hooks/useZoomAuth';
 import useSecondsLeft from '../hooks/useSecondsLeft';
 import { getArloScreen, canControlArlo, canBringArloIn } from '../lib/arloScreen';
@@ -20,6 +21,7 @@ import LiveNotes from '../components/arlo/LiveNotes';
 import ParticipantView from '../components/arlo/ParticipantView';
 import AfterMeeting from '../components/arlo/AfterMeeting';
 import CollaborateNotes from '../components/arlo/CollaborateNotes';
+import SharedIssue from '../components/arlo/SharedIssue';
 import './ArloMeetingView.css';
 
 const FALLBACK_TITLE = 'Meeting notes';
@@ -38,7 +40,8 @@ function isTextEntry(element) {
  * confirmed state. No tabs, no dashboard. While the app runs in Zoom's
  * Collaborate mode (an owner opened the notes for everyone) the screen is the
  * notes as a document, for everyone; when Collaborate ends, the screen is the
- * one above again.
+ * one above again. While an owner shows a GitHub issue to the meeting (Zoom
+ * shares their Arlo view as a screen) their screen is that issue as a page.
  *
  * Zoom's Dynamic Indicator needs nothing here: MeetingProvider keeps it in
  * step with the stream on every screen (hooks/useDynamicIndicator.js).
@@ -59,6 +62,7 @@ export default function ArloMeetingView({ isGuestMode = false }) {
   const { demoMode, ownStreamAvailable } = useServerSettings();
   const { authorize, isAuthorizing, error: signInError } = useZoomAuth();
   const secondsLeft = useSecondsLeft(rtmsRequestExpiresAt);
+  const { shownIssue, stopShowingIssue, stoppingIssue } = useSharedIssue();
 
   // Signed in to Arlo or not, whichever route opened the screen
   const guest = !isAuthenticated;
@@ -199,7 +203,11 @@ export default function ArloMeetingView({ isGuestMode = false }) {
   // for everyone, whatever screen this person would have otherwise. Not after
   // the meeting, and not before the server said what this person is to Arlo
   const collaborating = inCollaborate === true && screen !== 'after' && screen !== 'loading';
-  const shownScreen = collaborating ? 'collaborate' : screen;
+  // An issue this owner shows to the meeting: Zoom shares this view, so the
+  // page is all of it (only ever an owner's, in a meeting that is not over
+  // and out of Collaborate: contexts/SharedIssueContext.jsx)
+  const showingIssue = shownIssue !== null && canControl && !collaborating && screen !== 'after';
+  const shownScreen = collaborating ? 'collaborate' : (showingIssue ? 'issue' : screen);
   const viewRef = useRef(null);
   const focusedScreenRef = useRef(null);
   useEffect(() => {
@@ -261,6 +269,26 @@ export default function ArloMeetingView({ isGuestMode = false }) {
       );
       break;
     }
+    case 'issue':
+      // On everyone's screen: see SharedIssue. The status as on the Collaborate view
+      content = (
+        <SharedIssue
+          shown={shownIssue}
+          onStop={stopShowingIssue}
+          stopping={stoppingIssue}
+          status={{
+            present: arlo.present === true,
+            paused: arlo.paused,
+            myStreamPaused: arlo.myStreamPaused,
+            myStreamLive: arlo.myStreamLive,
+            canControl,
+            thinking: arlo.thinking,
+            thinkingStep: arlo.thinkingStep,
+            thinkingChannel: arlo.thinkingChannel,
+          }}
+        />
+      );
+      break;
     case 'bring-in':
       content = (
         <BringArloIn

@@ -4,6 +4,7 @@ import { ArrowLeft, Search, Settings } from 'lucide-react';
 import { useServerSettings } from '../contexts/ServerSettingsContext';
 import { useArlo } from '../contexts/ArloContext';
 import { useZoomSdk } from '../contexts/ZoomSdkContext';
+import { useSharedIssue } from '../contexts/SharedIssueContext';
 import ArloLogo from './ArloLogo';
 import Button from './ui/Button';
 import LiveMeetingBanner from './LiveMeetingBanner';
@@ -17,8 +18,10 @@ export default function AppShell() {
   const { afterNotesMeetingId } = useArlo();
   // The owner's view is on everyone's screen (Zoom's Collaborate mode): nothing
   // here leads away from the meeting's screen. CollaborateGuard holds the routes
+  // The same while an owner shows a GitHub issue to the meeting (Zoom shares this view)
   const { inCollaborate } = useZoomSdk();
-  const shared = inCollaborate === true;
+  const { shownIssue } = useSharedIssue();
+  const shared = inCollaborate === true || shownIssue !== null;
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);

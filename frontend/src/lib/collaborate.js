@@ -70,6 +70,10 @@ const START_PATHS = new Set(['/', '/auth']);
  * (the notes as a document). The path to go to, or null to stay: null out of
  * Collaborate, on that screen already, while the app starts or signs in, and
  * before the meeting or who is signed in is known.
+ *
+ * `inCollaborate` is also given as true while an owner shows a GitHub issue
+ * to the meeting (components/CollaborateGuard.jsx): the view is on everyone's
+ * screen then too, and the rule is the same.
  */
 export function collaborateRedirect({
   inCollaborate, pathname, meetingId, isAuthenticated, authLoading,

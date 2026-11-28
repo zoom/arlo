@@ -7,7 +7,13 @@
  * (null) and nothing is shown. What is kept is only ever rendered as text.
  *
  *   { kind: 'github_issues', repo, total, issues: [{ number, title, labels }] }   at most 10
- *   { kind: 'github_issue', repo, issue: { number, title, state, body } }          state: 'open' | 'closed' | null
+ *   { kind: 'github_issue', repo, issue: { number, title, state, labels, body } }  state: 'open' | 'closed' | null
+ *
+ * One issue's `labels` are optional (none when absent), at most 10 are kept,
+ * each cleaned and cut to 50 characters. Its body is kept up to 4000
+ * characters: all of that is on the page that shows the issue to the meeting
+ * (components/arlo/SharedIssue.jsx); the card on the notes screen shows the
+ * first 1000 (`cardBody`).
  *   { kind: 'github_issue_created', repo, number, title }
  *
  * `repo` is "owner/name" in exactly that form, and the deployment's
@@ -18,7 +24,7 @@
 import { githubIssueUrl, githubRepoOf } from './arloActions';
 
 export const GITHUB_RESULT_LIMITS = Object.freeze({
-  title: 200, label: 50, body: 1000, issues: 10, labels: 10, chatLines: 5, chatTitle: 80, chatMessage: 1000,
+  title: 200, label: 50, body: 4000, cardBody: 1000, issues: 10, labels: 10, chatLines: 5, chatTitle: 80, chatMessage: 1000,
 });
 const MAX_ISSUE_NUMBER = 9999999;
 const MAX_TOTAL = 10000000;
@@ -107,9 +113,10 @@ export function parseGithubResult(value, knownRepo = null) {
       const title = line(value.issue.title, GITHUB_RESULT_LIMITS.title);
       const body = bodyText(value.issue.body);
       const state = value.issue.state ?? null;
-      if (number === null || title === null || body === null) return null;
+      const labels = labelsOf(value.issue.labels);
+      if (number === null || title === null || body === null || labels === null) return null;
       if (state !== null && state !== 'open' && state !== 'closed') return null;
-      return { kind: 'github_issue', repo, issue: { number, title, state, body } };
+      return { kind: 'github_issue', repo, issue: { number, title, state, labels, body } };
     }
     case 'github_issue_created': {
       const number = issueNumber(value.number);
@@ -121,6 +128,12 @@ export function parseGithubResult(value, knownRepo = null) {
       return null;
   }
 }
+
+/** An issue's state as it is shown. */
+export const ISSUE_STATES = Object.freeze({ open: 'Open', closed: 'Closed' });
+
+/** An issue's body as the card on the notes screen shows it: its first 1000 characters. */
+export const cardBodyOf = (issue) => cutText(issue.body, GITHUB_RESULT_LIMITS.cardBody);
 
 /** How many open issues the list does not show. */
 export const issuesNotShown = (result, shown = result.issues.length) => Math.max(0, result.total - shown);

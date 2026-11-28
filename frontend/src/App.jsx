@@ -7,6 +7,7 @@ import { MeetingProvider } from './contexts/MeetingContext';
 import { ArloProvider } from './contexts/ArloContext';
 import { ConnectorsProvider } from './contexts/ConnectorsContext';
 import { ToastProvider } from './contexts/ToastContext';
+import { SharedIssueProvider } from './contexts/SharedIssueContext';
 import { VerticalProvider } from './contexts/VerticalContext';
 import { ServerSettingsProvider } from './contexts/ServerSettingsContext';
 import { DemoDataProvider } from './hooks/useDemoData';
@@ -149,9 +150,11 @@ function App() {
                   <ConnectorsProvider>
                   <ArloProvider>
                   <ToastProvider>
+                  {/* The GitHub issue an owner shows to the meeting (Arlo's view shared as a screen) */}
+                  <SharedIssueProvider>
                 <ErrorBoundary>
                   <HashRouter>
-                    {/* In Zoom's Collaborate mode the only screen is the meeting's Arlo screen */}
+                    {/* In Zoom's Collaborate mode, and while an issue is shown to the meeting, the only screen is the meeting's Arlo screen */}
                     <CollaborateGuard />
                     <Routes>
                       {/* Root: landing page (browser) or redirect to /auth (Zoom) */}
@@ -204,6 +207,7 @@ function App() {
                     </Routes>
                   </HashRouter>
                 </ErrorBoundary>
+                  </SharedIssueProvider>
                 </ToastProvider>
                   </ArloProvider>
                   </ConnectorsProvider>

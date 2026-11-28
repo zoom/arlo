@@ -94,6 +94,8 @@
                     "setEmojiReaction",
                     "openUrl",
                     "promptShareScreen",
+                    "shareApp",
+                    "onShareApp",
                     "onRunningContextChange",
                     "onMyUserContextChange",
                     "sendAppInvitationToAllParticipants",

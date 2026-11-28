@@ -93,6 +93,15 @@ const SHARE_SCREEN_CAPABILITIES = [
   'promptShareScreen',
 ];
 
+// Sharing Arlo's own view as a screen: an owner shows a GitHub issue to the
+// meeting from inside Zoom (lib/shareIssue.js). `shareApp` and its event are
+// asked for in a tier of their own, the first to go: a client or a Marketplace
+// configuration that refuses them keeps every tier above. Desktop 5.6.7.
+const SHARE_APP_CAPABILITIES = [
+  'shareApp',
+  'onShareApp',
+];
+
 // Check if running outside Zoom - evaluated dynamically
 const checkIsTestMode = () => !window.zoomSdk || window.location.search.includes('test=true');
 
@@ -140,6 +149,10 @@ export function ZoomSdkProvider({ children }) {
   // That Zoom took the API does not say Collaborate is switched on for the app
   // in Marketplace: that is only known when it is started
   const [collaborateSupported, setCollaborateSupported] = useState(false);
+  // The same for shareApp (Arlo's view shared as a screen: lib/shareIssue.js),
+  // and for its event, without which the panel is not told that Zoom stopped the share
+  const [shareAppSupported, setShareAppSupported] = useState(false);
+  const [shareAppEventSupported, setShareAppEventSupported] = useState(false);
   // null = SDK not loaded yet, true = guest, false = authorized user
   const [isGuest, setIsGuest] = useState(initialTestMode ? false : null);
 
@@ -168,10 +181,12 @@ export function ZoomSdkProvider({ children }) {
         // Try the largest set first, then fall back step by step to the core set.
         // Each step drops the tier added last, so a client (or a Marketplace
         // configuration) that lacks the newest keeps everything it had before.
-        // Every step is one more config attempt: seven at most.
+        // Every step is one more config attempt: eight at most.
         const upToWaitingRoom = [...CORE_CAPABILITIES, ...OPTIONAL_CAPABILITIES, ...RTMS_STATUS_CAPABILITIES, ...DYNAMIC_INDICATOR_CAPABILITIES, ...WAITING_ROOM_CAPABILITIES];
+        const upToShareScreen = [...upToWaitingRoom, ...PARTICIPANT_AUDIO_CAPABILITIES, ...REACTION_CAPABILITIES, ...SHARE_SCREEN_CAPABILITIES];
         const capabilitySets = [
-          [...upToWaitingRoom, ...PARTICIPANT_AUDIO_CAPABILITIES, ...REACTION_CAPABILITIES, ...SHARE_SCREEN_CAPABILITIES],
+          [...upToShareScreen, ...SHARE_APP_CAPABILITIES],
+          upToShareScreen,
           [...upToWaitingRoom, ...PARTICIPANT_AUDIO_CAPABILITIES],
           upToWaitingRoom,
           [...CORE_CAPABILITIES, ...OPTIONAL_CAPABILITIES, ...RTMS_STATUS_CAPABILITIES, ...DYNAMIC_INDICATOR_CAPABILITIES],
@@ -234,6 +249,8 @@ export function ZoomSdkProvider({ children }) {
         setOpenUrlSupported(usable('openUrl'));
         setShareScreenSupported(usable('promptShareScreen'));
         setCollaborateSupported(usable('startCollaborate'));
+        setShareAppSupported(usable('shareApp'));
+        setShareAppEventSupported(usable('shareApp') && usable('onShareApp'));
         setSdkConfigured(true);
         setIsTestModeState(false); // Definitely not in test mode if SDK configured
 
@@ -403,9 +420,11 @@ export function ZoomSdkProvider({ children }) {
     openUrlSupported,
     shareScreenSupported,
     collaborateSupported,
+    shareAppSupported,
+    shareAppEventSupported,
     inCollaborate,
     isTestMode: isTestModeState,
-  }), [collaborateSupported, inCollaborate, openUrlSupported, shareScreenSupported, invitationSupported, reactionSupported, muteSupported, waitingRoomSupported, zoomSdk, sdkConfigured, sdkError, runningContext, meetingContext, userContext, isGuest, rtmsStatusSupported, dynamicIndicatorSupported, chatSupported, isTestModeState]);
+  }), [shareAppSupported, shareAppEventSupported, collaborateSupported, inCollaborate, openUrlSupported, shareScreenSupported, invitationSupported, reactionSupported, muteSupported, waitingRoomSupported, zoomSdk, sdkConfigured, sdkError, runningContext, meetingContext, userContext, isGuest, rtmsStatusSupported, dynamicIndicatorSupported, chatSupported, isTestModeState]);
 
   return (
     <ZoomSdkContext.Provider value={contextValue}>

@@ -2,10 +2,11 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { useArlo } from '../../contexts/ArloContext';
 import { useZoomSdk } from '../../contexts/ZoomSdkContext';
 import { useToast } from '../../contexts/ToastContext';
-import { githubResultChatMessage, issuesNotShown, openGithubIssue } from '../../lib/githubResult';
+import {
+  githubResultChatMessage, issuesNotShown, openGithubIssue, cardBodyOf, ISSUE_STATES,
+} from '../../lib/githubResult';
+import { useSharedIssue } from '../../contexts/SharedIssueContext';
 import Button from '../ui/Button';
-
-const STATES = Object.freeze({ open: 'Open', closed: 'Closed' });
 
 /**
  * "Post to chat" under a result: everyone in the meeting sees the message and
@@ -74,6 +75,40 @@ function PostResultToChat({ message }) {
 }
 
 /**
+ * "Show to the meeting" under one issue: the owner's Arlo view becomes that
+ * issue as a page and Zoom screen-shares the view (contexts/SharedIssueContext.jsx).
+ * Everyone in the meeting sees it, so the first click only asks; "Show" does
+ * it. This card is gone while the page is up.
+ */
+function ShowIssueToMeeting({ result }) {
+  const { showIssue } = useSharedIssue();
+  const questionId = useId();
+  const [confirming, setConfirming] = useState(false);
+  const showRef = useRef(null);
+  useEffect(() => {
+    if (confirming) showRef.current?.focus();
+  }, [confirming]);
+
+  const onKeyDown = (event) => {
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    setConfirming(false);
+  };
+
+  if (!confirming) {
+    return <Button variant="link" size="sm" onClick={() => setConfirming(true)}>Show to the meeting</Button>;
+  }
+  return (
+    // onKeyDown: Escape from either button
+    <div className="arlo-post-confirm" role="group" aria-labelledby={questionId} onKeyDown={onKeyDown}>
+      <span className="arlo-post-question" id={questionId}>Everyone in the meeting will see this issue on your screen.</span>
+      <Button variant="outline" size="sm" ref={showRef} onClick={() => showIssue(result)}>Show</Button>
+      <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>Cancel</Button>
+    </div>
+  );
+}
+
+/**
  * What Arlo last found or did on GitHub for this owner (ArloContext
  * `githubResult`, already checked and cleaned by lib/githubResult.js): a list
  * of open issues, one issue, or the issue it created. Private to the owner:
@@ -82,12 +117,14 @@ function PostResultToChat({ message }) {
  *
  * Everything from GitHub is rendered as text. An issue opens in the system
  * browser at a link this panel builds from the repository and the number.
- * A new result replaces this one; "Close" takes it away.
+ * A new result replaces this one; "Close" takes it away. One issue can be
+ * shown to the meeting from inside Zoom ("Show to the meeting").
  */
 export default function GithubResult() {
   const { githubResult: result, dismissGithubResult } = useArlo();
   const { zoomSdk, chatSupported, isTestMode } = useZoomSdk();
   const { addToast } = useToast();
+  const { canShowIssue } = useSharedIssue();
   if (!result) return null;
 
   const open = async (number) => {
@@ -125,8 +162,9 @@ export default function GithubResult() {
     content = (
       <>
         {issueLink(issue.number, issue.title)}
-        {issue.state !== null && <p className="arlo-github-labels">{STATES[issue.state]}</p>}
-        {issue.body !== '' && <p className="arlo-github-body">{issue.body}</p>}
+        {issue.state !== null && <p className="arlo-github-labels">{ISSUE_STATES[issue.state]}</p>}
+        {/* The first 1000 characters; the page that shows the issue to the meeting has up to 4000 */}
+        {issue.body !== '' && <p className="arlo-github-body">{cardBodyOf(issue)}</p>}
       </>
     );
   } else {
@@ -146,6 +184,10 @@ export default function GithubResult() {
         <span className="arlo-github-actions">
           {/* A new result is another thing to post: its own question, its own "posted" */}
           {message !== '' && <PostResultToChat key={message} message={message} />}
+          {/* One issue, in a live meeting, on a client that shares the app's view */}
+          {result.kind === 'github_issue' && canShowIssue && (
+            <ShowIssueToMeeting key={`${result.repo}#${result.issue.number}`} result={result} />
+          )}
           <Button variant="link" size="sm" onClick={dismissGithubResult}>Close</Button>
         </span>
       </div>

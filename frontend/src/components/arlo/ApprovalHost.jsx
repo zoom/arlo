@@ -4,8 +4,12 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useZoomSdk } from '../../contexts/ZoomSdkContext';
 import { useToast } from '../../contexts/ToastContext';
 import { canControlArlo } from '../../lib/arloScreen';
+import { useSharedIssue } from '../../contexts/SharedIssueContext';
 import { firstShowableApproval } from '../../lib/approvalKinds';
 import ApprovalSheet from './ApprovalSheet';
+
+export const REDUCED_ISSUE_LINE = 'Stop showing the issue to see this request.';
+const STOP_SHOWING = 'Stop showing';
 
 /** The heading of the screen that is showing, made focusable when it is not. */
 function screenHeading() {
@@ -30,6 +34,11 @@ function screenHeading() {
  * ended and the request is still open, the full sheet takes its place, as a
  * sheet that has just opened.
  *
+ * The same while the owner shows a GitHub issue to the meeting (Zoom shares
+ * this view: contexts/SharedIssueContext.jsx): the reduced sheet, with "Stop
+ * showing the issue to see this request." and "Stop showing" in place of
+ * "Close for everyone". The full sheet follows when the page is gone.
+ *
  * Several requests in a row are one run of sheets. The focus goes back to
  * where it was before the first of them when the last one closes, if that
  * element is still in the document and takes the focus; otherwise to the
@@ -40,7 +49,9 @@ export default function ApprovalHost() {
   const { isAuthenticated } = useAuth();
   const { zoomSdk, inCollaborate } = useZoomSdk();
   const { addToast } = useToast();
-  const reduced = inCollaborate === true;
+  const { shownIssue, stopShowingIssue } = useSharedIssue();
+  const showingIssue = shownIssue !== null;
+  const reduced = inCollaborate === true || showingIssue;
   const closeShared = useCallback(async () => {
     try {
       if (typeof zoomSdk?.endCollaborate !== 'function') throw new Error('unsupported');
@@ -80,7 +91,10 @@ export default function ApprovalHost() {
       approval={approval}
       onAnswer={answerApproval}
       reduced={reduced}
-      onCloseShared={closeShared}
+      // The issue page is never up in Collaborate (SharedIssueContext)
+      onCloseShared={showingIssue ? stopShowingIssue : closeShared}
+      reducedLine={showingIssue ? REDUCED_ISSUE_LINE : undefined}
+      closeLabel={showingIssue ? STOP_SHOWING : undefined}
     />
   );
 }

@@ -50,7 +50,9 @@ const END_SLACK_PX = 2;
  * a fixed heading, the countdown, "Not now", and "Close for everyone"
  * (`onCloseShared`) in place of the button that agrees. Who asked, what was
  * asked, the server's question and the text to post are not rendered, and
- * the request cannot be agreed to.
+ * the request cannot be agreed to. `reducedLine` and `closeLabel` are that
+ * sheet's one line and its button when the view is shared another way (an
+ * issue shown to the meeting): fixed words of this app, never the request's.
  *
  * `onAnswer(id, { approve })` reports the answer and resolves how it went:
  * 'taken', 'failed' (the server could not do it) or 'unsent'. Mount one per approval (`key={approval.id}`). Where the
@@ -59,8 +61,10 @@ const END_SLACK_PX = 2;
 export const REDUCED_HEADING = 'Arlo needs your OK';
 export const REDUCED_LINE = 'Close the shared notes to see this request.';
 
+export const REDUCED_CLOSE = 'Close for everyone';
+
 export default function ApprovalSheet({
-  approval, onAnswer, reduced = false, onCloseShared = null,
+  approval, onAnswer, reduced = false, onCloseShared = null, reducedLine = REDUCED_LINE, closeLabel = REDUCED_CLOSE,
 }) {
   const { addToast } = useToast();
   const questionId = useId();
@@ -225,10 +229,10 @@ export default function ApprovalSheet({
         ref={sheetRef}
       >
         <h2 className="arlo-sheet-question" id={questionId}>{REDUCED_HEADING}</h2>
-        <p className="arlo-sheet-detail" id={detailId}>{REDUCED_LINE}</p>
+        <p className="arlo-sheet-detail" id={detailId}>{reducedLine}</p>
         <div className="arlo-sheet-buttons">
           <Button className="arlo-sheet-button" variant="outline" ref={primaryRef} onClick={closeShared} disabled={busy || closing}>
-            Close for everyone
+            {closeLabel}
           </Button>
           <Button className="arlo-sheet-button" variant="ghost" ref={secondaryRef} onClick={decline} disabled={busy}>
             Not now
