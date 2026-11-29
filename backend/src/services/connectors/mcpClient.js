@@ -12,9 +12,13 @@
  *   else. A redirect is never followed.
  * - Every call ends within `timeoutMs`.
  * - A response of more than `maxResponseBytes` (200 KB) is refused.
- * - A failure is a McpClientError with one of four codes and a fixed
+ * - A failure is a McpClientError with one of five codes and a fixed
  *   sentence. Neither it nor anything logged here carries the headers (the
  *   token is one of them), the URL, a response body or the SDK's own message.
+ *   `unauthorized` is HTTP 401 (the credentials were not taken); `forbidden`
+ *   is HTTP 403 (the credentials were taken and may not do this, for example
+ *   a token that lacks a scope). Neither is tried again, and neither gives
+ *   the connection up.
  * - A call that fails because the server could not be reached is tried once
  *   more on a new connection. A call marked `retry: false` (a write: sending
  *   it twice could do it twice) is tried again only when the first try is
@@ -28,11 +32,12 @@
  * made: a deployment without a connector never loads it.
  */
 
-const CODES = Object.freeze(['unreachable', 'unauthorized', 'timeout', 'bad_response']);
+const CODES = Object.freeze(['unreachable', 'unauthorized', 'forbidden', 'timeout', 'bad_response']);
 
 const SENTENCES = Object.freeze({
   unreachable: 'The MCP server could not be reached.',
   unauthorized: 'The MCP server refused the credentials.',
+  forbidden: 'The MCP server refused the request.',
   timeout: 'The MCP server did not answer in time.',
   bad_response: 'The MCP server gave an answer that could not be used.',
 });
@@ -43,9 +48,10 @@ const MAX_TOOLS = 500;
 const MAX_TEXT_PARTS = 20;
 const CLOSE_WAIT_MS = 1000;
 const TOOL_NAME = /^[A-Za-z0-9_.-]{1,100}$/;
-// A header name and value that cannot end the line or start another header
+// A header name and value that cannot end the line or start another header.
+// The value has room for "Bearer " and an access token of 4000 characters
 const HEADER_NAME = /^[A-Za-z0-9-]{1,60}$/;
-const HEADER_VALUE = /^[\x20-\x7E]{1,1000}$/;
+const HEADER_VALUE = /^[\x20-\x7E]{1,4100}$/;
 
 /** A failure of the connection or of the server's answer: `code` is one of CODES. */
 class McpClientError extends Error {
@@ -61,16 +67,20 @@ class McpClientError extends Error {
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
- * What a failure is, as one of the four codes. The SDK's error is read for
+ * What a failure is, as one of the five codes. The SDK's error is read for
  * its kind only; its message, data and cause are dropped here.
  */
 function toClientError(error, sdk) {
   if (error instanceof McpClientError) return error;
   const { SdkErrorCode: code } = sdk;
   if (sdk.UnauthorizedError.isInstance(error)) return new McpClientError('unauthorized');
+  // A 403 whose WWW-Authenticate says insufficient_scope: the SDK has an error
+  // of its own for it, which is not an SdkError and carries no status
+  if (sdk.InsufficientScopeError.isInstance(error)) return new McpClientError('forbidden');
   if (sdk.SdkError.isInstance(error)) {
     const status = sdk.SdkHttpError.isInstance(error) ? error.status : null;
-    if (status === 401 || status === 403) return new McpClientError('unauthorized');
+    if (status === 401) return new McpClientError('unauthorized');
+    if (status === 403) return new McpClientError('forbidden');
     // The server knows no such session (it restarted): nothing was done
     if (status === 404) return new McpClientError('unreachable', { delivered: false });
     if (status === 400 || status === 406 || status === 415 || status === 422) return new McpClientError('bad_response');
@@ -79,8 +89,9 @@ function toClientError(error, sdk) {
       case code.RequestTimeout:
         return new McpClientError('timeout');
       case code.ClientHttpAuthentication:
-      case code.ClientHttpForbidden:
         return new McpClientError('unauthorized');
+      case code.ClientHttpForbidden:
+        return new McpClientError('forbidden');
       case code.NotConnected:
         return new McpClientError('unreachable', { delivered: false });
       case code.ConnectionClosed:
@@ -252,8 +263,9 @@ function createMcpClient({
 
   /**
    * `work(client, signal)` on the connection, at most twice. The connection
-   * is given up after any failure but a refusal of the credentials, so the
-   * next call starts clean.
+   * is given up after any failure but a refusal (of the credentials, 401, or
+   * of the request, 403), so the next call starts clean. A refusal is never
+   * tried again.
    */
   async function request(work, { retry = true } = {}) {
     for (let attempt = 1; ; attempt += 1) {
@@ -263,7 +275,7 @@ function createMcpClient({
         return await bounded((signal) => work(client, signal));
       } catch (error) {
         const failure = toClientError(error, sdk);
-        if (failure.code !== 'unauthorized') await drop();
+        if (failure.code !== 'unauthorized' && failure.code !== 'forbidden') await drop();
         const again = attempt === 1 && failure.code === 'unreachable' && (retry || failure.delivered === false);
         if (!again) throw failure;
       }

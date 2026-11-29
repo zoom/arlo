@@ -77,10 +77,10 @@ const count = (server, rpc) => server.seen.filter((request) => request.rpc === r
 
 const TOOL = { name: 'list_issues', description: 'd', inputSchema: { type: 'object', properties: { owner: { type: 'string' } }, required: ['owner'] } };
 
-test('the defaults: ten seconds per call, 200 KB per answer, four error codes', () => {
+test('the defaults: ten seconds per call, 200 KB per answer, five error codes', () => {
   assert.equal(DEFAULT_TIMEOUT_MS, 10000);
   assert.equal(MAX_RESPONSE_BYTES, 200 * 1024);
-  assert.deepEqual([...CODES], ['unreachable', 'unauthorized', 'timeout', 'bad_response']);
+  assert.deepEqual([...CODES], ['unreachable', 'unauthorized', 'forbidden', 'timeout', 'bad_response']);
 });
 
 test('connect, list the tools, call one: every request goes to the server with the headers and follows no redirect', async () => {
@@ -192,16 +192,16 @@ test('an answer of more than 200 KB is refused, by its declared length or by wha
   await fourth.close();
 });
 
-test('unauthorized: 401 or 403 is the credentials, is not tried again, and says nothing of the token or the body', async () => {
-  for (const status of [401, 403]) {
+test('unauthorized (401) and forbidden (403): not tried again, and nothing of the token or the body is said', async () => {
+  for (const [status, code] of [[401, 'unauthorized'], [403, 'forbidden']]) {
     // the answer points at another host for "how to sign in": nothing is fetched there
     const challenge = { 'www-authenticate': 'Bearer resource_metadata="https://evil.example.test/.well-known/oauth-protected-resource"' };
     const atStart = fakeServer({
       before: (request) => (request.method === 'POST' ? new Response('SECRET-BODY bad credentials', { status, headers: challenge }) : undefined),
     });
     const mcp = client(atStart);
-    assert.equal((await failure(mcp.connect())).code, 'unauthorized', String(status));
-    assert.equal((await failure(mcp.listTools())).code, 'unauthorized', String(status));
+    assert.equal((await failure(mcp.connect())).code, code, String(status));
+    assert.equal((await failure(mcp.listTools())).code, code, String(status));
     // one handshake per call, never a second try, and nothing sent anywhere else
     assert.equal(count(atStart, 'initialize'), 2);
     assert.equal(atStart.seen.length, 2);
@@ -213,10 +213,71 @@ test('unauthorized: 401 or 403 is the credentials, is not tried again, and says 
       before: (request) => (request.rpc === 'tools/call' ? new Response('SECRET-BODY', { status }) : undefined),
     });
     const second = client(later);
-    assert.equal((await failure(second.callTool('list_issues', {}))).code, 'unauthorized', String(status));
-    assert.equal(count(later, 'tools/call'), 1);
+    assert.equal((await failure(second.callTool('list_issues', {}))).code, code, String(status));
+    assert.equal((await failure(second.callTool('list_issues', {}, { retry: false }))).code, code, String(status));
+    assert.equal(count(later, 'tools/call'), 2);
     await second.close();
   }
+});
+
+test('forbidden: a 403 on a tool call (a token that lacks a scope) keeps the connection, and the next call runs on it', async () => {
+  let refuse = true;
+  const server = fakeServer({
+    tools: [TOOL],
+    call: () => text('ok'),
+    // a bare 403, as Zoom's server sends it: no body, no content type
+    before: (request) => (request.rpc === 'tools/call' && refuse ? new Response(null, { status: 403 }) : undefined),
+  });
+  const mcp = client(server);
+  const refused = await failure(mcp.callTool('list_issues', {}));
+  assert.equal(refused.code, 'forbidden');
+  assert.equal(refused.message, 'The MCP server refused the request.');
+  assert.equal(count(server, 'tools/call'), 1);
+
+  refuse = false;
+  assert.deepEqual(await mcp.callTool('list_issues', {}), { isError: false, texts: ['ok'] });
+  assert.equal(count(server, 'tools/call'), 2);
+  // the same connection: no second handshake
+  assert.equal(count(server, 'initialize'), 1);
+  await mcp.close();
+});
+
+test('forbidden: a 403 with a JSON body, and one answered to a write, end the same way', async () => {
+  const server = fakeServer({
+    tools: [TOOL],
+    before: (request) => (request.rpc === 'tools/call' ? json({ error: 'SECRET-BODY insufficient_scope' }, 403) : undefined),
+  });
+  const mcp = client(server);
+  assert.equal((await failure(mcp.callTool('list_issues', {}, { retry: false }))).code, 'forbidden');
+  assert.equal(count(server, 'tools/call'), 1);
+  assert.equal(count(server, 'initialize'), 1);
+  await mcp.close();
+});
+
+test('forbidden: a 403 that names the missing scope (WWW-Authenticate insufficient_scope) is not tried again either', async () => {
+  // the SDK throws an error of another kind for this one; seen by experiment
+  const challenge = { 'www-authenticate': 'Bearer error="insufficient_scope", scope="meeting:read", resource_metadata="https://evil.example.test/.well-known/oauth-protected-resource"' };
+  let refuse = true;
+  const server = fakeServer({
+    tools: [TOOL],
+    call: () => text('ok'),
+    before: (request) => (request.rpc === 'tools/call' && refuse ? new Response('SECRET-BODY', { status: 403, headers: challenge }) : undefined),
+  });
+  const mcp = client(server);
+  assert.equal((await failure(mcp.callTool('list_issues', {}))).code, 'forbidden');
+  assert.equal((await failure(mcp.callTool('list_issues', {}, { retry: false }))).code, 'forbidden');
+  assert.equal(count(server, 'tools/call'), 2);
+  refuse = false;
+  assert.deepEqual(await mcp.callTool('list_issues', {}), { isError: false, texts: ['ok'] });
+  assert.equal(count(server, 'initialize'), 1);
+  for (const request of server.seen) assert.equal(request.url, URL_);
+  await mcp.close();
+});
+
+test('a header value as long as a Bearer token of 4000 characters is accepted', () => {
+  const fetch = async () => { throw new Error('never called'); };
+  createMcpClient({ url: URL_, headers: { Authorization: `Bearer ${'t'.repeat(4000)}` }, fetch });
+  assert.throws(() => createMcpClient({ url: URL_, headers: { Authorization: 'x'.repeat(4101) }, fetch }), TypeError);
 });
 
 test('reconnect once: a call that could not reach the server is sent again on a new connection', async () => {
