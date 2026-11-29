@@ -12,6 +12,7 @@ import { indicatorTimer, endTimerStoppedElsewhere } from '../lib/indicatorTimer'
 import { parseAction, mergeActions } from '../lib/arloDid';
 import { readThinkingStep, readThinkingChannel } from '../lib/thinkingStep';
 import { parseGithubResult } from '../lib/githubResult';
+import { parseZoomResult } from '../lib/zoomResult';
 import { useZoomSdk } from './ZoomSdkContext';
 import { useServerSettings } from './ServerSettingsContext';
 
@@ -234,6 +235,10 @@ export function ArloProvider({ children }) {
   const githubRepo = typeof features?.github?.repo === 'string' ? features.github.repo : null;
   const githubRepoRef = useRef(githubRepo);
   githubRepoRef.current = githubRepo;
+  // The deployment lets Arlo save notes to Zoom Docs: only then does this panel open a document for it
+  const zoomDocsEnabled = features?.zoomDocs?.enabled === true;
+  const zoomDocsEnabledRef = useRef(zoomDocsEnabled);
+  zoomDocsEnabledRef.current = zoomDocsEnabled;
   // This person's role in the Zoom meeting, as Zoom reports it
   const zoomRole = typeof userContext?.role === 'string' && userContext.role.length > 0
     && userContext.role.length <= MAX_ZOOM_ROLE_CHARS ? userContext.role : 'attendee';
@@ -272,6 +277,9 @@ export function ArloProvider({ children }) {
   // What Arlo last found or did on GitHub for this owner (lib/githubResult.js), or null.
   // Private to them: from their own typed request, or one they approved
   const [githubResult, setGithubResult] = useState(null);
+  // The Zoom Doc Arlo last saved the notes to for this owner (lib/zoomResult.js), or null.
+  // One result at a time: this one and a GitHub result take each other's place
+  const [zoomDocResult, setZoomDocResult] = useState(null);
   // Arlo is handling a request: null, or { step, channel } as the last "on"
   // said. A new object per "on", so each restarts the wait
   const [thinkingNow, setThinkingNow] = useState(null);
@@ -321,6 +329,7 @@ export function ArloProvider({ children }) {
     setActions(NO_ACTIONS);
     setThinkingNow(null);
     setGithubResult(null);
+    setZoomDocResult(null);
     ranActionsRef.current = new Set();
     dropApprovals();
   }, [meetingId, dropApprovals]);
@@ -342,6 +351,7 @@ export function ArloProvider({ children }) {
     setActions(NO_ACTIONS);
     setThinkingNow(null);
     setGithubResult(null);
+    setZoomDocResult(null);
     dropApprovals();
   }, [identity, dropApprovals]);
 
@@ -355,19 +365,34 @@ export function ArloProvider({ children }) {
     endedRef.current = meetingOver;
   }, [meetingOver]);
 
-  // A GitHub result is for the meeting it was asked in: gone when that is over or left
+  // A result is for the meeting it was asked in: gone when that is over or left
   useEffect(() => {
-    if (meetingOver || !meetingId) setGithubResult(null);
+    if (meetingOver || !meetingId) {
+      setGithubResult(null);
+      setZoomDocResult(null);
+    }
   }, [meetingOver, meetingId]);
 
-  // A result from the server, for an owner in a meeting that is not over.
-  // One this panel may not show (lib/githubResult.js) changes nothing
-  const takeGithubResult = useCallback((value) => {
+  // A result from the server, for an owner in a meeting that is not over:
+  // what GitHub answered, or the Zoom Doc the notes were saved to. One this
+  // panel may not show (lib/githubResult.js, lib/zoomResult.js) changes
+  // nothing; one it may show takes the place of the one before, of either kind
+  const takeResult = useCallback((value) => {
     if (stateRef.current.role !== 'owner' || !signedInRef.current || endedRef.current) return;
-    const parsed = parseGithubResult(value, githubRepoRef.current);
-    if (parsed !== null) setGithubResult(parsed);
+    const fromGithub = parseGithubResult(value, githubRepoRef.current);
+    if (fromGithub !== null) {
+      setGithubResult(fromGithub);
+      setZoomDocResult(null);
+      return;
+    }
+    const fromZoom = parseZoomResult(value);
+    if (fromZoom !== null) {
+      setZoomDocResult(fromZoom);
+      setGithubResult(null);
+    }
   }, []);
   const dismissGithubResult = useCallback(() => setGithubResult(null), []);
+  const dismissZoomDocResult = useCallback(() => setZoomDocResult(null), []);
 
   const applyState = useCallback((data) => {
     const parsed = parseState(data);
@@ -537,6 +562,7 @@ export function ArloProvider({ children }) {
       stillAllowed,
       selfParticipantUUID: selfParticipantUUIDRef.current,
       githubRepo: githubRepoRef.current,
+      zoomDocsEnabled: zoomDocsEnabledRef.current,
       // A countdown on Zoom's indicator: the same record the status hook reads (MeetingContext)
       indicatorTimer,
     })
@@ -618,8 +644,8 @@ export function ArloProvider({ children }) {
           break;
         }
         case 'arlo.result':
-          // What a GitHub request this owner approved came to
-          takeGithubResult(data.result);
+          // What a request this owner approved came to (GitHub, or a saved Zoom Doc)
+          takeResult(data.result);
           break;
         case 'arlo.thinking':
           // For owners; anything but `true` is "off"
@@ -638,7 +664,7 @@ export function ArloProvider({ children }) {
       ws.removeEventListener('message', onMessage);
       setAwaitingState(false);
     };
-  }, [ws, serverMeetingId, applyState, applyNotes, addApprovals, closeApproval, runAction, addActions, reportArloDid, takeGithubResult]);
+  }, [ws, serverMeetingId, applyState, applyNotes, addApprovals, closeApproval, runAction, addActions, reportArloDid, takeResult]);
 
   // What Arlo did so far, once the server lets this panel ask and its state is
   // known. Again when the role changes (an owner gets their private ones),
@@ -676,10 +702,10 @@ export function ArloProvider({ children }) {
   const hands = useMemo(
     () => handsFor({
       chatSupported, waitingRoomSupported, invitationSupported, reactionSupported, muteSupported, openUrlSupported, githubRepo,
-      indicatorSupported: dynamicIndicatorSupported, collaborateSupported, zoomRole,
+      zoomDocsEnabled, indicatorSupported: dynamicIndicatorSupported, collaborateSupported, zoomRole,
     }),
     [chatSupported, waitingRoomSupported, invitationSupported, reactionSupported, muteSupported, openUrlSupported, githubRepo,
-      dynamicIndicatorSupported, collaborateSupported, zoomRole],
+      zoomDocsEnabled, dynamicIndicatorSupported, collaborateSupported, zoomRole],
   );
   const hasHands = state.role === 'owner' && isAuthenticated && !meetingOver;
   useEffect(() => {
@@ -895,7 +921,7 @@ export function ArloProvider({ children }) {
       }
       const answer = data.answer.trim().slice(0, MAX_ANSWER_CHARS);
       // What Arlo found or did on GitHub, for the same meeting it was asked in
-      if (data.result !== undefined && serverMeetingIdRef.current === id) takeGithubResult(data.result);
+      if (data.result !== undefined && serverMeetingIdRef.current === id) takeResult(data.result);
       // The request was something to do: how it stands
       const { id: actionId, tool, status } = data.action ?? {};
       const known = typeof actionId === 'string' && actionId.length > 0 && actionId.length <= MAX_ACTION_ID_CHARS
@@ -908,7 +934,7 @@ export function ArloProvider({ children }) {
       askingRef.current = false;
       setAsking(false);
     }
-  }, [takeGithubResult]);
+  }, [takeResult]);
 
   /**
    * The owner's answer: { approve: true | false }. Agreeing is all the panel
@@ -1011,7 +1037,9 @@ export function ArloProvider({ children }) {
   }, [thinkingAloud, setArloThinking]);
   const shownActions = switchingMeeting ? NO_ACTIONS : actions;
   // Only for an owner, and not about a meeting that is over
-  const shownGithubResult = switchingMeeting || role !== 'owner' || !isAuthenticated || meetingOver ? null : githubResult;
+  const resultsHidden = switchingMeeting || role !== 'owner' || !isAuthenticated || meetingOver;
+  const shownGithubResult = resultsHidden ? null : githubResult;
+  const shownZoomDocResult = resultsHidden ? null : zoomDocResult;
 
   // The render between Zoom reporting another meeting and the reset above
   // already shows nothing of the previous one
@@ -1067,7 +1095,9 @@ export function ArloProvider({ children }) {
     thinkingChannel,
     githubResult: shownGithubResult,
     dismissGithubResult,
-  }), [shownGithubResult, dismissGithubResult, shownActions, thinking, thinkingStep, thinkingChannel, shown, everPresent, switchingMeeting, shownNotes, notesPending, awaitingState, meetingOver, afterNotesMeetingId, setWhoCanAsk, setShareNotes, shareNotesForOpening, ask, asking,
+    zoomDocResult: shownZoomDocResult,
+    dismissZoomDocResult,
+  }), [shownGithubResult, dismissGithubResult, shownZoomDocResult, dismissZoomDocResult, shownActions, thinking, thinkingStep, thinkingChannel, shown, everPresent, switchingMeeting, shownNotes, notesPending, awaitingState, meetingOver, afterNotesMeetingId, setWhoCanAsk, setShareNotes, shareNotesForOpening, ask, asking,
     shownApprovals, answerApproval, shownNotesRequest, requestNotes, requestingNotes]);
 
   return (

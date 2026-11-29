@@ -31,7 +31,7 @@ function getAgentRuntime() {
     const {
       sendApprovalOpened, sendArloThinking, sendArloDid, sendArloResult, hasOwnerPanel,
     } = require('../websocket');
-    const { getGithubConnector } = require('../connectors');
+    const { getGithubConnector, getZoomConnector } = require('../connectors');
     const { getGithubConnections } = require('../connectors/githubConnections');
     const { shareNotes } = require('../notesSharing');
     const openrouter = require('../openrouter');
@@ -62,6 +62,19 @@ function getAgentRuntime() {
         call: (tool, args, { userId }) => {
           const connector = getGithubConnector();
           return connector === null ? Promise.resolve({ ok: false, code: 'not_offered' }) : connector.call(tool, args, { userId });
+        },
+      },
+      // Zoom Docs as one person: their own Zoom sign-in, asked for at the time
+      // of each call. With ZOOM_MCP_ENABLED off there is no connector, nobody
+      // has access and nothing is called
+      zoom: {
+        hasDocsAccess: (userId) => {
+          const connector = getZoomConnector();
+          return connector !== null && connector.hasDocsAccess(userId) === true;
+        },
+        saveNotes: (input) => {
+          const connector = getZoomConnector();
+          return connector === null ? Promise.resolve({ ok: false, code: 'not_offered' }) : connector.saveNotes(input);
         },
       },
       send: {

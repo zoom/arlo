@@ -2,13 +2,20 @@
  * What a signed-in user has connected to Arlo, mounted at /api/connectors.
  * GitHub is the first: a user connects their own GitHub account once.
  *
- *   GET    /                 { github: { available, connected, login } }, for the caller only
+ *   GET    /                 { github: { available, connected, login }, zoom: { available, docs } },
+ *                            for the caller only
  *   POST   /github/ticket    {}: a one-time link that starts the flow in the system browser
  *   GET    /github/start     ?ticket=: the page that says whose Arlo is being connected
  *   POST   /github/start     form `ticket`: the click on that page; redirects to GitHub
  *   GET    /github/callback  ?code=&state=: GitHub's redirect back; keeps the tokens
  *   DELETE /github           forget the caller's connection and revoke it at GitHub
  *   POST   /github/undo      the "Not right? Disconnect" button on the connected page
+ *
+ * `zoom` is about saving notes to Zoom Docs (services/connectors/zoom.js),
+ * which needs no connect flow: it runs with the Zoom sign-in Arlo already
+ * has. `available`: the deployment has it on (ZOOM_MCP_ENABLED). `docs`: the
+ * caller's stored Zoom scopes include docs:write:import. Two booleans: never
+ * the scopes, never a token.
  *
  * The panel runs inside Zoom and GitHub's pages open in the system browser,
  * which has no Arlo session. The three browser routes therefore take no
@@ -57,6 +64,7 @@ const {
   getGithubAuth, START_PATH, RANDOM_VALUE, CODE, STATE_TTL_MS, UNDO_TTL_MS,
 } = require('../services/connectors/githubAuth');
 const { getGithubConnections, disconnectGithubUser, tellPanels } = require('../services/connectors/githubConnections');
+const { zoomStatusFor } = require('../services/connectors');
 
 const router = express.Router();
 
@@ -223,10 +231,12 @@ function requireJson(req, res, next) {
 
 /**
  * GET /api/connectors
- * What the caller has connected. The login is the caller's own.
+ * What the caller has connected. The login is the caller's own. `zoom`:
+ * whether notes can be saved to Zoom Docs here, and whether the caller's
+ * Zoom sign-in may do it.
  */
 router.get('/', connectorsLimiter, requireAuth, (req, res) => {
-  res.json({ github: githubFor(req.user.id) });
+  res.json({ github: githubFor(req.user.id), zoom: zoomStatusFor(req.user.id) });
 });
 
 /**

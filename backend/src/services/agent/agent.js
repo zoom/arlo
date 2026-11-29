@@ -107,6 +107,27 @@
  *     chat here, never given to a model, never in the record, a step or a
  *     log line. The record says "Listed GitHub issues" and no more.
  *
+ * Zoom Docs (zoom_save_notes, "open the notes as a doc") is done as one
+ * person too: the owner who pressed the approval, with their own Zoom
+ * sign-in (services/connectors/zoom.js). Always after the sheet, also for an
+ * owner's typed request.
+ *   - The sheet is put only to the owners whose Zoom sign-in may write to
+ *     Zoom Docs right now (the scope, asked of the connector). With none
+ *     there is no sheet; with no notes yet there is none either. Its body is
+ *     the document's title and the start of the notes as they are then.
+ *   - After approval, in this order, as the owner who agreed: their scope is
+ *     asked again; a panel of theirs must have announced the second half
+ *     (`open_doc`, or `post_to_chat`), or nothing is created; the notes are
+ *     read again, as they are now; the connector creates the document, once;
+ *     the link it checked goes to that owner's panels as a result, before
+ *     anything else is done with it; then their panel opens it with the share
+ *     dialog, or posts the one fixed sentence and the link through postLine.
+ *     When that last step fails the document exists: the action ends as
+ *     failed, saying both.
+ *   - The title and the link are that owner's: never in the record, a step
+ *     or a log line. The notes' text goes to Zoom and to the owners' sheet,
+ *     and nowhere else from here.
+ *
  * The notes feed a summary only when the result goes to an owner in private,
  * or while the notes are shared with everyone; otherwise the summary is
  * written from the transcript, which everyone in the meeting can read anyway.
@@ -158,6 +179,8 @@ const {
   getTool, validateToolCall, githubRepo, NO_TOOL_NAME,
 } = require('./tools');
 const { issueUrl } = require('../../lib/github');
+const { hasNotes, notesToText, cutText } = require('../../lib/notesText');
+const { isDocTitle, isZoomDocUrl, defaultTitle } = require('../connectors/zoom');
 const {
   decide, panelMayAsk, voiceIsHeard, typedRequestCovers,
 } = require('./policy');
@@ -167,7 +190,7 @@ const {
   failedReply, INVITE_NOT_SENT, NOTES_NOT_OPENED, ISSUE_SHARE_FAILED_LABEL,
   issueSheetBody, createNotConfirmed, GITHUB_CONNECT_FIRST, GITHUB_NOT_CONFIRMED, GITHUB_NOBODY_CONNECTED_LABEL, GITHUB_NOBODY_CONNECTED,
   MAX_CHAT_ANSWER_CHARS, MAX_CHAT_MESSAGE_CHARS, MAX_SHEET_REQUEST_CHARS, MAX_SHEET_NAME_CHARS,
-  STEPS, toolStep,
+  STEPS, toolStep, DOC_LINK_LINE, zoomFailure,
 } = require('./texts');
 
 const MAX_ID_CHARS = 256;
@@ -193,6 +216,8 @@ const CODE = /^[a-z_]{1,40}$/;
 
 /** A tool that acts outside the meeting, as one person who connected their own account. */
 const viaConnector = (tool) => tool.connector === 'github';
+/** Saving to Zoom Docs: as the one owner who agreed, with their own Zoom sign-in. */
+const viaZoom = (tool) => tool.connector === 'zoom';
 /** Whether people in the meeting see an effect, or something outside it is written. */
 const changes = (tool) => tool.changesMeeting === true || tool.changesOutside === true;
 
@@ -261,10 +286,16 @@ function createAgent({
   //   isConnected(userId) -> whether this user has connected their GitHub account right now
   //   call(tool, args, { userId }) -> Promise<{ ok: true, result } | { ok: false, code }>, with that user's own token
   github = { isConnected: () => false, call: async () => ({ ok: false, code: 'not_offered' }) },
+  // Zoom Docs as one person (services/connectors/zoom.js):
+  //   hasDocsAccess(userId) -> whether this user's Zoom sign-in may write to Zoom Docs right now
+  //   saveNotes({ userId, title, notes }) -> Promise<{ ok: true, result: { kind: 'zoom_doc_created', title, url } }
+  //     | { ok: false, code }>, sent once, with that user's own Zoom sign-in
+  zoom = { hasDocsAccess: () => false, saveNotes: async () => ({ ok: false, code: 'not_offered' }) },
   // What the panels are told. `thinking(meetingId, userIds, on, { step, channel })`
   // (the fourth only with `on` true; `step` is a sentence of texts.js or null),
   // `did(meetingId, action, { everyone, userIds })`, `approval(meetingId, userIds, data)`,
-  // `result(meetingId, userId, { actionId, result })`: what GitHub answered, for that one owner
+  // `result(meetingId, userId, { actionId, result })`: what GitHub answered, or the
+  // Zoom Doc that was created, for that one owner
   send = {},
   // Passed to the tool table: { webSearch, githubRepo } (tests)
   toolOptions,
@@ -278,6 +309,10 @@ function createAgent({
   rateWindowMs = 10 * 60 * 1000,
   chooseLimitMs = 20000,
   runLimitMs = 20000,
+  // Creating a Zoom Doc: room for the MCP client to connect and then call
+  // (10 seconds each, services/connectors/mcpClient.js), so an answer that
+  // does come is not given up on a moment before it arrives
+  zoomSaveLimitMs = 30000,
 } = {}) {
   // meetingId -> {
   //   busy: a request is being handled, queue: [{ job, resolve }] waiting,
@@ -334,6 +369,28 @@ function createAgent({
       return { ok: false, code: known ? answer.code : 'error' };
     } catch (error) {
       return { ok: false, code: error && error.code === 'timeout' ? 'timeout' : 'error' };
+    }
+  }
+
+  /** Whether this person's Zoom sign-in may write to Zoom Docs right now. A check that fails says no. */
+  function docsAccess(userId) {
+    try {
+      return isId(userId) && zoom.hasDocsAccess(userId) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** The owners who could save to Zoom Docs right now: the only people that sheet is put to. */
+  const docsAmong = (meetingId) => ownersOf(meetingId).filter(docsAccess).slice(0, MAX_SHEET_OWNERS);
+
+  /** The meeting's notes as they are now, or null when there are none that say something. */
+  function notesNow(meetingId) {
+    try {
+      const notes = store.getNotes(meetingId);
+      return hasNotes(notes) ? notes : null;
+    } catch {
+      return null;
     }
   }
 
@@ -580,8 +637,56 @@ function createAgent({
     }
   }
 
-  /** Do what the tool does: { ok: true, text? } or { ok: false, code }. Never throws. */
-  async function runTool(ctx, actorUserId) {
+  /**
+   * Save the notes as a Zoom Doc of the owner who agreed, then open it on
+   * their panel or post its link: { ok: true } or { ok: false, code, created? }.
+   * `created`: the document exists and the second half was not done.
+   */
+  async function saveToZoomDocs(ctx, actorUserId, action) {
+    const { meetingId, args, alive } = ctx;
+    // Only an owner's own Zoom, and only that of the owner named here
+    if (!isId(actorUserId) || !ownersOf(meetingId).includes(actorUserId)) return { ok: false, code: 'not_allowed' };
+    if (!isPlainObject(args) || !isDocTitle(args.title) || (args.then !== 'show' && args.then !== 'chat')) return { ok: false, code: 'unsupported' };
+    // The scope once more, now: the sheet was put to them a while ago
+    if (!docsAccess(actorUserId)) return { ok: false, code: 'forbidden' };
+    // The second half must be possible on a panel of theirs, or nothing is created
+    const hand = args.then === 'show' ? 'open_doc' : 'post_to_chat';
+    if (!hostsAmong(meetingId, hand).includes(actorUserId)) return { ok: false, code: 'no_hands' };
+    // The notes as they are now
+    const notes = notesNow(meetingId);
+    if (notes === null) return { ok: false, code: 'no_notes' };
+
+    let saved;
+    try {
+      saved = await limited(() => zoom.saveNotes({ userId: actorUserId, title: args.title, notes }), zoomSaveLimitMs);
+    } catch (error) {
+      // No answer in time does not say that nothing was created; it is not sent again
+      return { ok: false, code: error && error.code === 'timeout' ? 'timeout' : 'error' };
+    }
+    if (!isPlainObject(saved) || saved.ok !== true) {
+      const known = isPlainObject(saved) && saved.ok === false && typeof saved.code === 'string' && CODE.test(saved.code);
+      return { ok: false, code: known ? saved.code : 'error' };
+    }
+    // What the connector answered is checked once more: the link is opened and posted
+    const { result } = saved;
+    if (!isPlainObject(result) || !isZoomDocUrl(result.url) || !isDocTitle(result.title)) return { ok: false, code: 'bad_response' };
+    if (!alive()) return { ok: false, code: 'gone' };
+    const doc = { kind: 'zoom_doc_created', title: result.title, url: result.url };
+    // The owner has the document on their panel before anything else is done with the link
+    if (action) tellResult(meetingId, actorUserId, action.id, doc);
+    const second = args.then === 'show'
+      ? await viaHands(meetingId, { tool: 'open_doc', args: { url: doc.url, share: true } }, actorUserId)
+      // The one fixed sentence and the link, through the way everything is
+      // posted: when cleaning would change the link, nothing is posted
+      : await postLine(meetingId, `${DOC_LINK_LINE}${doc.url}`, MAX_CHAT_ANSWER_CHARS, actorUserId);
+    return second.ok ? { ok: true } : { ok: false, code: second.code, created: true };
+  }
+
+  /**
+   * Do what the tool does: { ok: true, text? } or { ok: false, code }. Never
+   * throws. `action`: the stored action, for a tool that tells a result itself.
+   */
+  async function runTool(ctx, actorUserId, action = null) {
     const {
       meetingId, state, tool, args, req, asker,
     } = ctx;
@@ -589,6 +694,8 @@ function createAgent({
       setStep(meetingId, state, toolStep(tool.name, args));
       // GitHub, as the owner who typed it or agreed to it, with their own connection
       if (viaConnector(tool)) return await viaGithub(meetingId, tool, args, actorUserId);
+      // Zoom Docs, as the owner who agreed to it, with their own Zoom sign-in
+      if (viaZoom(tool)) return await saveToZoomDocs(ctx, actorUserId, action);
       switch (tool.name) {
         case 'answer_from_meeting':
           // From the transcript only, which everyone in the meeting can read
@@ -695,6 +802,14 @@ function createAgent({
         failedLabel = GITHUB_NOT_CONFIRMED;
       }
     }
+    if (!outcome.ok && viaZoom(tool)) {
+      // Never the title or the link: the record is read by everyone
+      const said = zoomFailure(outcome.code, args, {
+        created: outcome.created === true, ownerTyped: ctx.asker === 'owner' && req.channel === 'panel',
+      });
+      if (said.label !== null) failedLabel = said.label;
+      if (said.reply !== null) reply = said.reply;
+    }
     const stored = action
       ? finish(meetingId, state, action.id, outcome.ok ? 'done' : 'failed', outcome.ok ? texts.done(args) : failedLabel)
       : null;
@@ -720,7 +835,7 @@ function createAgent({
    * an owner approved that posts nothing a model wrote.
    */
   async function runAndFinish(ctx, action, actorUserId, { approved = false } = {}) {
-    const result = await runTool(ctx, actorUserId);
+    const result = await runTool(ctx, actorUserId, action);
     if (!ctx.alive()) return GONE;
     // Only someone at a panel is handed a text; nothing spoken gets here with one
     const text = result.ok && typeof result.text === 'string' && ctx.req.channel === 'panel' ? result.text : undefined;
@@ -818,12 +933,22 @@ function createAgent({
     // the owners who have one open. It would run on the panel of whoever agrees.
     // For GitHub, only the owners who are connected right now: it would run
     // with the account of whoever agrees
-    const some = tool.needsHost === true || viaConnector(tool);
+    // For Zoom Docs, only the owners whose Zoom sign-in may write there right
+    // now: the document would be created in the account of whoever agrees
+    const some = tool.needsHost === true || viaConnector(tool) || viaZoom(tool);
     let audience = ownersOf(meetingId);
     if (viaConnector(tool)) audience = connectedAmong(meetingId);
+    else if (viaZoom(tool)) audience = docsAmong(meetingId);
     else if (tool.needsHost === true) audience = hostsAmong(meetingId, tool.name);
-    const nobody = viaConnector(tool) ? 'nobody_connected' : 'no_hands';
-    const why = audience.length === 0 ? nobody : (roomForSheet(meetingId) ? null : 'busy');
+    let nobody = 'no_hands';
+    if (viaConnector(tool)) nobody = 'nobody_connected';
+    else if (viaZoom(tool)) nobody = 'no_zoom_access';
+    // The notes that would be saved, as they are now: without any there is nothing to ask about
+    const notesToSave = viaZoom(tool) ? notesNow(meetingId) : null;
+    let why = null;
+    if (audience.length === 0) why = nobody;
+    else if (viaZoom(tool) && (notesToSave === null || !isDocTitle(args.title))) why = notesToSave === null ? 'no_notes' : 'unsupported';
+    else if (!roomForSheet(meetingId)) why = 'busy';
     if (why !== null) {
       // No sheet: nobody could do it, or the owners have as many open as they take
       if (answer !== null) return ended(ctx, answer.action, { ok: false, code: why });
@@ -844,6 +969,9 @@ function createAgent({
     if (answer !== null) body = answer.body;
     else if (tool.name === 'post_to_chat') body = args.message;
     else if (tool.name === 'github_create_issue') body = issueSheetBody(args);
+    // For a Zoom Doc: its title and the start of the notes that are saved (as
+    // they are now; they are read again when an owner agrees). Owners only
+    else if (viaZoom(tool)) body = cutText(`${args.title}\n\n${notesToText(notesToSave)}`, MAX_CHAT_ANSWER_CHARS);
     const opened = approvals.open(meetingId, {
       kind: 'agent_action',
       askedByUserId: req.userId,
@@ -980,10 +1108,15 @@ function createAgent({
     }
     if (outcome === 'silent') return { status: 'none' };
     if (outcome === 'refuse') return tool === null ? { status: 'none' } : refused('not_allowed');
+    // A Zoom Doc nobody named gets the server's title, here and once: the
+    // sheet shows it, and the document that is created has it
+    if (viaZoom(tool) && !isDocTitle(args.title)) args = { ...args, title: defaultTitle(now()) };
     // An owner typed it, but a model wrote what would be done: when that is
     // not in the owner's own words, they get the sheet like anyone else
     // (read from the request as the model got it: cleaned, nothing invisible in it)
     if (outcome === 'run' && changes(tool) && (request === null || !typedRequestCovers(request, tool.name, args))) outcome = 'sheet';
+    // A document in someone's Zoom account is never created without the sheet, whoever typed what
+    if (outcome === 'run' && viaZoom(tool)) outcome = 'sheet';
     // GitHub is asked as one owner, with their own account. Only an owner's
     // own typed read runs at once, as them; anything else (spoken, typed by
     // someone who is not an owner, or a create) waits for an owner who is

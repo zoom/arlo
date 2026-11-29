@@ -28,6 +28,7 @@ import { useZoomSdk } from '../contexts/ZoomSdkContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useConnectors } from '../contexts/ConnectorsContext';
 import GithubConnector from '../components/GithubConnector';
+import ZoomDocsConnector from '../components/ZoomDocsConnector';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Textarea from '../components/ui/Textarea';
@@ -67,7 +68,7 @@ export default function SettingsView() {
   const { runningContext } = useZoomSdk();
   // Connected accounts are a signed-in person's: a guest has none
   const { isAuthenticated } = useAuth();
-  const { github } = useConnectors();
+  const { github, zoom } = useConnectors();
   const inMeeting = runningContext === 'inMeeting' && Boolean(meetingId);
   const [apiStartSuccess, setApiStartSuccess] = useState(false);
   const [autoOpen, setAutoOpen] = useState(true);
@@ -419,6 +420,13 @@ export default function SettingsView() {
           <Card>
             <div className="settings-card-inner">
               <GithubConnector />
+              {/* Only on a deployment that lets Arlo save notes to Zoom Docs */}
+              {zoom?.available === true && (
+                <>
+                  <hr className="settings-separator" />
+                  <ZoomDocsConnector />
+                </>
+              )}
             </div>
           </Card>
         </section>

@@ -13,11 +13,13 @@
  * (services/connectors/githubConnections.js) and sent to api.github.com
  * (services/connectors/githubRest.js). It goes nowhere else.
  *
- * services/connectors/mcpClient.js is a generic MCP client that no connector
- * uses in this build (GitHub is called through its REST API).
- *
- * A second connector: its settings and a create function here, its tools in a
- * file of its own beside github.js, with the same `call(name, args, { userId })`.
+ * Zoom is the second (services/connectors/zoom.js): "save the notes as a
+ * Zoom Doc", through Zoom's MCP server, as one user with the Zoom access
+ * token Arlo holds for them from its own sign-in. It exists only with
+ * ZOOM_MCP_ENABLED=true. Its MCP clients are a pool, one per user
+ * (mcpPool.js over mcpClient.js), made the first time something is saved and
+ * once per process: a deployment with the flag off, or where nobody saves
+ * notes, never loads the MCP SDK. GitHub is called through its REST API.
  */
 
 const { createGithubConnector } = require('./github');
@@ -68,6 +70,78 @@ function _setForTests(replacement) {
   github = replacement;
 }
 
+// --- Zoom ------------------------------------------------------------------------------
+
+let zoom; // undefined until asked for; null when the deployment has it off
+let zoomPool = null; // made with the first call that needs it, and only then
+
+/** The pool of MCP clients for Zoom, one per signed-in user. Made once per process. */
+function getZoomPool() {
+  if (zoomPool === null) {
+    /* eslint-disable global-require */
+    const { createMcpPool } = require('./mcpPool');
+    const { ZOOM_MCP_URL } = require('./zoomConfig');
+    const { getAccessToken } = require('../zoomApi');
+    /* eslint-enable global-require */
+    zoomPool = createMcpPool({ url: ZOOM_MCP_URL, tokenFor: getAccessToken });
+  }
+  return zoomPool;
+}
+
+/** The deployment's Zoom connector (one per process), or null when ZOOM_MCP_ENABLED is not on. */
+function getZoomConnector() {
+  if (zoom === undefined) {
+    /* eslint-disable global-require */
+    const config = require('../../config');
+    if (config.zoomMcpEnabled !== true) {
+      zoom = null;
+    } else {
+      const { createZoomConnector } = require('./zoom');
+      const { tokenStore } = require('../../lib/memoryStore');
+      zoom = createZoomConnector({
+        pool: getZoomPool,
+        scopesOf: (userId) => {
+          const stored = tokenStore.get(userId);
+          return stored ? stored.scopes : null;
+        },
+      });
+    }
+    /* eslint-enable global-require */
+  }
+  return zoom;
+}
+
+/**
+ * What a user's Settings show about Zoom Docs: { available, docs }.
+ * `available`: the deployment has it on. `docs`: this user's stored Zoom
+ * scopes include the one saving a document needs. Never a scope list, never a token.
+ */
+function zoomStatusFor(userId) {
+  const connector = getZoomConnector();
+  return { available: connector !== null, docs: connector !== null && connector.hasDocsAccess(userId) === true };
+}
+
+/**
+ * A user signed out or removed the app: their MCP client is closed and
+ * forgotten (it was made with their token). Nothing when no pool was ever
+ * made. Not waited for, and never throws or rejects.
+ */
+function forgetZoomUser(userId) {
+  if (zoomPool === null) return;
+  try {
+    Promise.resolve(zoomPool.close(userId)).catch(() => {});
+  } catch {
+    // A client that cannot be closed is let go of all the same
+  }
+}
+
+/** Tests: put another Zoom connector and pool in place, or none (undefined: built again from the configuration). */
+function _setZoomForTests(replacement, pool = null) {
+  zoom = replacement;
+  zoomPool = pool;
+}
+
 module.exports = {
   githubStatus, createGithub, getGithubConnector, _setForTests,
+  getZoomConnector, zoomStatusFor, forgetZoomUser, _setZoomForTests,
 };

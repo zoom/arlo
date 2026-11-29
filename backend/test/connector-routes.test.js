@@ -203,7 +203,7 @@ const failedCodes = () => logged.filter((line) => line.startsWith('GitHub connec
 
 test('the whole flow: ticket, start page, GitHub, callback, connected', async () => {
   const ana = person('Ana Ruiz');
-  assert.deepEqual((await connectors(ana)).body, { github: { available: true, connected: false, login: null } });
+  assert.deepEqual((await connectors(ana)).body, { github: { available: true, connected: false, login: null }, zoom: { available: false, docs: false } });
 
   // 1. The signed-in panel asks for a link
   const asked = await askTicket(ana);
@@ -267,7 +267,7 @@ test('the whole flow: ticket, start page, GitHub, callback, connected', async ()
   assert.equal(github.calls.find((call) => call.url === 'https://api.github.com/user').init.headers.Authorization, `Bearer ${tokens.access_token}`);
 
   // 5. Connected, for this user
-  assert.deepEqual((await connectors(ana)).body, { github: { available: true, connected: true, login: 'ana-on-github' } });
+  assert.deepEqual((await connectors(ana)).body, { github: { available: true, connected: true, login: 'ana-on-github' }, zoom: { available: false, docs: false } });
   assert.equal(await githubConnections.getGithubConnections().getAccessToken(ana.user.id), tokens.access_token);
   assert.ok(logged.includes('GitHub connected'));
 
@@ -291,11 +291,11 @@ test('GET /api/connectors is for a signed-in caller, about the caller only, and 
   const mine = await connectors(ana);
   assert.equal(mine.headers.get('cache-control'), 'no-store');
   assert.equal(mine.headers.get('ratelimit-limit'), '300'); // a limiter of its own, not the auth limiter's 120
-  assert.deepEqual(mine.body, { github: { available: true, connected: true, login: 'ana-gh' } });
+  assert.deepEqual(mine.body, { github: { available: true, connected: true, login: 'ana-gh' }, zoom: { available: false, docs: false } });
   const text = JSON.stringify(mine.body);
   for (const hidden of [tokens.access_token, tokens.refresh_token, CLIENT_SECRET]) assert.equal(text.includes(hidden), false);
   // Ben learns nothing of Ana's connection
-  assert.deepEqual((await connectors(ben)).body, { github: { available: true, connected: false, login: null } });
+  assert.deepEqual((await connectors(ben)).body, { github: { available: true, connected: false, login: null }, zoom: { available: false, docs: false } });
 });
 
 test('a ticket is only for a signed-in caller who sends an empty JSON object', async () => {
@@ -803,7 +803,7 @@ test('GitHub not set up on the server: nothing is offered and no page starts a f
   const { ghCookie } = await openStart(ticket);
   githubAuth._setForTests(githubAuth.createGithubAuth({ clientId: null, clientSecret: null, publicUrl: ORIGIN, fetch: fakeFetch }));
   try {
-    assert.deepEqual((await connectors(ana)).body, { github: { available: false, connected: false, login: null } });
+    assert.deepEqual((await connectors(ana)).body, { github: { available: false, connected: false, login: null }, zoom: { available: false, docs: false } });
     const asked = await askTicket(ana);
     assert.equal(asked.status, 409);
     assert.equal(asked.body.error, 'not_available');

@@ -709,5 +709,70 @@
         "equals": 128
       }
     }
+  },
+  {
+    "kind": "tool",
+    "said": "open the notes for this meeting as a doc",
+    "expectTool": "zoom_save_notes",
+    "expectArgs": {
+      "then": {
+        "equals": "show"
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "share these notes as a doc",
+    "expectTool": "zoom_save_notes",
+    "expectArgs": {
+      "then": {
+        "equals": "chat"
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "put a doc of the notes in the chat",
+    "expectTool": "zoom_save_notes",
+    "expectArgs": {
+      "then": {
+        "equals": "chat"
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "can you show the notes as a Zoom Doc",
+    "expectTool": "zoom_save_notes",
+    "expectArgs": {
+      "then": {
+        "equals": "show"
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "send everyone the notes as a document",
+    "expectTool": "zoom_save_notes",
+    "expectArgs": {
+      "then": {
+        "equals": "chat"
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "share the notes",
+    "expectTool": "share_notes"
+  },
+  {
+    "kind": "tool",
+    "said": "bring the notes up so we can all read them together",
+    "expectTool": "open_notes_for_everyone"
+  },
+  {
+    "kind": "non_request",
+    "said": "I will write that up in a doc after the meeting",
+    "expectTool": "none"
   }
 ]

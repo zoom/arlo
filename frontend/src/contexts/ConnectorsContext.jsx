@@ -9,8 +9,8 @@ import {
 const ConnectorsContext = createContext();
 
 /**
- * The signed-in person's connected accounts (GET /api/connectors): today one,
- * GitHub. Read when someone signs in, dropped at once when they sign out or
+ * The signed-in person's connected accounts (GET /api/connectors): GitHub,
+ * and whether Arlo may save notes to their Zoom Docs. Read when someone signs in, dropped at once when they sign out or
  * someone else is signed in, and read again when the server says it changed
  * (`connectors.updated` on the meeting's socket: about the person, not about
  * a meeting, and nothing in it is used) and when the panel comes back into
@@ -21,6 +21,11 @@ const ConnectorsContext = createContext();
  * may never lose the focus.
  *
  *   github          null (not known), or { available, connected, login }
+ *   zoom            null (not known), or { available, docs }: the deployment
+ *                   has Zoom Docs on, and this person's Zoom sign-in lets
+ *                   Arlo create documents. Read with the rest and never
+ *                   waited for: access is added in the browser and shows the
+ *                   next time Arlo is opened (components/ZoomDocsConnector.jsx)
  *   githubConnect   null | 'starting' (a ticket is asked for) | 'waiting'
  *                   (the browser was opened: "Finish in your browser…") |
  *                   'timeout' (CONNECT_WAIT_MS passed without word)
@@ -50,6 +55,7 @@ export function ConnectorsProvider({ children }) {
   inZoomRef.current = !isTestMode;
 
   const [github, setGithub] = useState(null);
+  const [zoom, setZoom] = useState(null);
   const [githubConnect, setGithubConnect] = useState(null);
   const connectRef = useRef(null);
   const putConnect = useCallback((value) => {
@@ -73,9 +79,12 @@ export function ConnectorsProvider({ children }) {
         const answer = await readConnectors();
         // Signed out or someone else meanwhile: not theirs
         if (identityRef.current !== asked) continue;
-        if (answer === 'signed_out') setGithub(null);
-        else if (answer !== null) {
+        if (answer === 'signed_out') {
+          setGithub(null);
+          setZoom(null);
+        } else if (answer !== null) {
           setGithub(answer.github);
+          setZoom(answer.zoom);
           // Word that the account is connected: the wait for the browser is over
           if (answer.github.connected && connectRef.current === 'waiting') putConnect(null);
         }
@@ -88,6 +97,7 @@ export function ConnectorsProvider({ children }) {
   // Signed in: read. Signed out, or another person: nothing of the one before stays
   useEffect(() => {
     setGithub(null);
+    setZoom(null);
     putConnect(null);
     if (identity !== null) refresh();
   }, [identity, refresh, putConnect]);
@@ -175,10 +185,11 @@ export function ConnectorsProvider({ children }) {
   const value = useMemo(() => ({
     github: identity === null ? null : github,
     githubConnect: identity === null ? null : githubConnect,
+    zoom: identity === null ? null : zoom,
     connectGithub,
     cancelGithubConnect,
     disconnectGithub,
-  }), [identity, github, githubConnect, connectGithub, cancelGithubConnect, disconnectGithub]);
+  }), [identity, github, githubConnect, zoom, connectGithub, cancelGithubConnect, disconnectGithub]);
 
   return (
     <ConnectorsContext.Provider value={value}>

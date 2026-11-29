@@ -18,6 +18,7 @@ const apiTokens = require('../lib/apiTokens');
 const { createDeeplink } = require('../services/deeplink');
 const { setRestoreCookie, clearRestoreCookie } = require('../services/sessionRestore');
 const { forgetGithubUser } = require('../services/connectors/githubConnections');
+const { forgetZoomUser } = require('../services/connectors');
 
 const router = express.Router();
 
@@ -547,6 +548,9 @@ router.get('/settings', optionalAuth, (req, res) => {
       // or null: the panel opens an issue only at exactly
       // https://github.com/ + this + /issues/ + the number. Signed-in only
       github: { repo: signedIn ? config.githubRepo : null },
+      // Whether Arlo can save a meeting's notes as a Zoom Doc on this
+      // deployment (ZOOM_MCP_ENABLED). For everyone: nothing secret
+      zoomDocs: { enabled: config.zoomMcpEnabled === true },
     },
     privacyNotice: 'Arlo keeps this meeting\'s transcript and notes in memory while the meeting is running, and they are deleted when the meeting ends. Nothing is written to disk or kept between meetings.',
   });
@@ -566,6 +570,9 @@ router.post('/logout', async (req, res) => {
       });
     });
 
+    // Their MCP client for Zoom was made with their token: closed and
+    // forgotten (not waited for; nothing when none was ever made)
+    forgetZoomUser(req.user.id);
     // Delete user tokens from memory, and revoke their API tokens
     tokenStore.delete(req.user.id);
     apiTokens.revokeAllFor(req.user.id);

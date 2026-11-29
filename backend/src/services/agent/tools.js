@@ -43,11 +43,19 @@
  * long, and a new issue's title and description must fit the approval sheet
  * together, which shows all of what is sent.
  *
+ * zoom_save_notes ("open the notes as a doc") is in the table only with
+ * ZOOM_MCP_ENABLED=true. A model gives it a title (optional) and what happens
+ * with the document (`then`: 'show' or 'chat'), and nothing else: never the
+ * notes' text, a URL, a folder or a file id. Its arguments are checked by
+ * the connector's own reader (readArgs, services/connectors/zoom.js). It
+ * always needs the approval sheet.
+ *
  * This file has no code that runs a tool.
  */
 const { showableName } = require('../../lib/displayName');
 const { readGithubRepo, normalizeIssueNumber, MAX_ISSUE_NUMBER } = require('../../lib/github');
 const { readArgs: readGithubArgs } = require('../connectors/github');
+const { readArgs: readZoomArgs, THEN: ZOOM_THEN, MAX_TITLE_CHARS: MAX_DOC_TITLE_CHARS } = require('../connectors/zoom');
 const {
   NOT_IN_TEXT, chatText, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_ANSWER_CHARS, REACTION_NAMES, TIMER_MIN_MINUTES, TIMER_MAX_MINUTES, issueSheetBody,
 } = require('./texts');
@@ -217,6 +225,21 @@ const TABLE = deepFreeze([
     connector: 'github',
   },
   {
+    name: 'zoom_save_notes',
+    // Always after the approval sheet. The server writes the notes into a new
+    // Zoom Doc of the owner who agreed, with that owner's own Zoom sign-in;
+    // then that owner's panel opens it with the share dialog, or posts its
+    // link in the chat. Only with ZOOM_MCP_ENABLED (listTools below)
+    description: 'Save Arlo\'s notes of this meeting as a Zoom Doc, a document in Zoom Docs. Use only when a doc, a document or a Zoom Doc of the notes is asked for, like open the notes for this meeting as a doc, or share these notes as a doc. Not for sharing the notes without a document (that is sharing the notes, visible in Arlo), not for opening the notes for everyone to look at together in Arlo, and not for posting a message in the chat.',
+    parameters: parameters({
+      title: text('A title for the document, only when the asker gave one. 3 to 120 characters. Otherwise leave it out.', MAX_DOC_TITLE_CHARS),
+      then: oneOf('What happens with the document: show when asked to open, show or put up the notes as a doc; chat when asked to share, send or post the notes as a doc, or to put a doc of the notes in the chat.', ZOOM_THEN),
+    }, ['title']),
+    runs: 'server',
+    changesMeeting: true,
+    connector: 'zoom',
+  },
+  {
     name: 'web_search',
     description: 'Look something up on the web. Use only for a question about the world outside this meeting.',
     parameters: parameters({ query: text('What to search for.', 200) }),
@@ -274,15 +297,27 @@ function githubConnectOn(options) {
 }
 
 /**
+ * Whether this deployment saves notes to Zoom Docs (ZOOM_MCP_ENABLED=true).
+ * Read when asked. `{ zoomDocs }` overrides the setting (tests, the
+ * evaluation script).
+ */
+function zoomDocsOn(options) {
+  if (options && typeof options.zoomDocs === 'boolean') return options.zoomDocs;
+  // eslint-disable-next-line global-require
+  return require('../../config').zoomMcpEnabled === true;
+}
+
+/**
  * The tools of this deployment, in the table's order. Frozen.
- * `{ webSearch, githubRepo, githubConnect }` override the settings (tests).
+ * `{ webSearch, githubRepo, githubConnect, zoomDocs }` override the settings (tests).
  */
 function listTools(options) {
   const search = webSearchOn(options);
   const issues = githubRepo(options) !== null;
   const connect = githubConnectOn(options);
+  const docs = zoomDocsOn(options);
   return TABLE.filter((tool) => (tool.name !== 'web_search' || search) && (tool.name !== 'open_issue' || issues)
-    && (tool.connector !== 'github' || connect));
+    && (tool.connector !== 'github' || connect) && (tool.connector !== 'zoom' || docs));
 }
 
 const toolNames = (options) => listTools(options).map((tool) => tool.name);
@@ -343,6 +378,11 @@ function validateToolCall(name, args, options) {
     if (tool.name === 'github_create_issue' && issueSheetBody(read).length > MAX_CHAT_ANSWER_CHARS) return { ok: false };
     return { ok: true, args: read };
   }
+  if (tool.connector === 'zoom') {
+    // The connector's own reader: a title or none, and what happens next. Nothing else is a call
+    const read = readZoomArgs(args);
+    return read === null ? { ok: false } : { ok: true, args: read };
+  }
   const known = Object.keys(tool.parameters.properties);
   const given = Object.keys(args);
   if (given.length !== known.length || !given.every((key) => known.includes(key))) return { ok: false };
@@ -356,5 +396,5 @@ function validateToolCall(name, args, options) {
 }
 
 module.exports = {
-  listTools, toolNames, getTool, validateToolCall, githubRepo, ALL_TOOL_NAMES, NO_TOOL_NAME, PANEL_TOOL_NAMES, HOST_TOOL_NAMES,
+  listTools, toolNames, getTool, validateToolCall, githubRepo, zoomDocsOn, ALL_TOOL_NAMES, NO_TOOL_NAME, PANEL_TOOL_NAMES, HOST_TOOL_NAMES,
 };

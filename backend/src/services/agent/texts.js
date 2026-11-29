@@ -30,6 +30,13 @@
  * things of it in a sentence are the repository (the deployment's setting)
  * and a number the server rebuilt, and only in what that one owner is told.
  *
+ * Saving the notes as a Zoom Doc (zoom_save_notes) is in the record without
+ * the document's title or its link: both are the owner's, and everyone reads
+ * the record. The title is on the sheet, which only owners see; the link goes
+ * to the one owner who agreed, as a result. The one line Arlo writes for the
+ * chat itself is DOC_LINK_LINE and that link, after an owner agreed to
+ * exactly that on the sheet ("… and post its link in the meeting chat?").
+ *
  * Arlo posts no line of its own to the chat: not "I am busy", not "the host
  * declined". A line nobody approved is unapproved content; those outcomes are
  * in the record only.
@@ -157,6 +164,13 @@ function issueSheetBody(args) {
   if (args === null || typeof args !== 'object' || typeof args.title !== 'string') return '';
   return typeof args.body === 'string' && args.body.length > 0 ? `${args.title}\n\n${args.body}` : args.title;
 }
+
+/** Whether the new Zoom Doc's link goes to the chat; otherwise it is opened with the share dialog. */
+const docToChat = (args) => args !== null && typeof args === 'object' && args.then === 'chat';
+// Saving the notes to Zoom Docs, as the record says it while it waits and when it was declined or ran out
+const ZOOM_ASKED = 'Asked to save the notes to Zoom Docs';
+// What is posted for a new Zoom Doc, before its link: one fixed sentence
+const DOC_LINK_LINE = 'Meeting notes as a Zoom Doc: ';
 
 // The sheet for text a model wrote (an answer, a summary): the text is the body
 const POST_ANSWER_QUESTION = 'Post Arlo\'s answer in the meeting chat?';
@@ -287,6 +301,19 @@ const TOOL_TEXTS = Object.freeze({
       ? `Done: created issue #${result.number}.`
       : 'Done: created the issue.'),
   }),
+  // The record is read by everyone in the meeting: never the document's title or its link
+  zoom_save_notes: Object.freeze({
+    asked: () => ZOOM_ASKED,
+    done: (args) => (docToChat(args) ? 'Saved the notes to Zoom Docs and posted the link' : 'Saved the notes to Zoom Docs and opened the share dialog'),
+    // "your account": the document is created as the owner who agrees, and is theirs alone
+    question: (args) => (docToChat(args)
+      ? 'Save the notes as a Zoom Doc in your account and post its link in the meeting chat? People can open it once you give them access in Zoom Docs.'
+      : 'Save the notes as a Zoom Doc in your account, open it and share your screen?'),
+    primary: (args) => (docToChat(args) ? 'Save and post' : 'Save and open'),
+    reply: (args) => (docToChat(args)
+      ? 'Done: saved the notes to Zoom Docs and posted the link.'
+      : 'Done: saved the notes to Zoom Docs and opened the share dialog.'),
+  }),
   web_search: Object.freeze({
     asked: () => 'Asked for a web search',
     done: () => 'Searched the web',
@@ -396,6 +423,49 @@ const INVITE_NOT_SENT = 'Shared the notes. Couldn\'t send the invitation.';
 const NOTES_NOT_OPENED = 'Shared the notes. Couldn\'t open them for everyone.';
 
 /**
+ * Saving the notes as a Zoom Doc, as one owner with their own Zoom sign-in.
+ * The record's sentences (read by everyone: no title, no link), and what a
+ * panel that typed the request is answered.
+ */
+// No owner could be asked: none of them has given Arlo the Zoom scope
+const ZOOM_NOBODY = 'Nobody who brought Arlo in has given Arlo access to Zoom Docs.';
+const ZOOM_NOBODY_LABEL = `${ZOOM_ASKED}. ${ZOOM_NOBODY}`;
+// What an owner is answered then: adding the access is theirs to do
+const ZOOM_ADD_ACCESS = 'Add Zoom Docs access in Settings to let Arlo do that.';
+const ZOOM_NO_NOTES_LABEL = `${ZOOM_ASKED}. There are no notes yet.`;
+// Zoom refused the owner who agreed (no scope, or the sign-in is not taken): nothing was created
+const ZOOM_NO_ACCESS = 'Arlo doesn\'t have access to Zoom Docs.';
+const ZOOM_NO_ACCESS_LABEL = `${ZOOM_ASKED}. ${ZOOM_NO_ACCESS}`;
+// The create may have arrived all the same, and it is never sent a second time
+const ZOOM_NOT_CONFIRMED = 'Zoom didn\'t confirm. Check Zoom Docs for the document.';
+// Codes after which nothing was created, because Zoom did not take the sign-in for it
+const ZOOM_REFUSED = new Set(['forbidden', 'not_signed_in', 'unauthorized']);
+// Codes that do not say that no document was created
+const ZOOM_MAYBE_CREATED = new Set(['timeout', 'unreachable', 'bad_response', 'error']);
+/**
+ * The document exists and the second half was not done: it was not opened, or
+ * its link was not posted. The owner who agreed has the link on their panel.
+ */
+const docHalfDone = (args) => (docToChat(args)
+  ? 'Saved the notes to Zoom Docs. Couldn\'t post the link.'
+  : 'Saved the notes to Zoom Docs. Couldn\'t open it.');
+
+/**
+ * How a failed save to Zoom Docs is said: { label, reply }, each a sentence
+ * or null when the outcome has none of its own (then it is said as for any
+ * tool). `created`: the document exists. `ownerTyped`: the asker is an owner
+ * at their own panel.
+ */
+function zoomFailure(code, args, { created = false, ownerTyped = false } = {}) {
+  if (created === true) return { label: docHalfDone(args), reply: docHalfDone(args) };
+  if (code === 'no_zoom_access') return { label: ZOOM_NOBODY_LABEL, reply: ownerTyped ? ZOOM_ADD_ACCESS : ZOOM_NOBODY };
+  if (code === 'no_notes') return { label: ZOOM_NO_NOTES_LABEL, reply: null };
+  if (ZOOM_REFUSED.has(code)) return { label: ZOOM_NO_ACCESS_LABEL, reply: ZOOM_NO_ACCESS };
+  if (ZOOM_MAYBE_CREATED.has(code)) return { label: ZOOM_NOT_CONFIRMED, reply: ZOOM_NOT_CONFIRMED };
+  return { label: null, reply: null };
+}
+
+/**
  * No panel of the owner who typed or approved it can do it: what the record
  * and the asker's panel say. An action runs only on that owner's own panel.
  */
@@ -408,7 +478,7 @@ const NO_HANDS = Object.freeze({
 // table; a test holds the two lists together), and the ones any panel of the
 // owner runs that post nothing to the chat
 const NEEDS_HOST_PANEL = new Set(['admit_from_waiting_room', 'mute_participant']);
-const NEEDS_OWN_PANEL = new Set(['invite_everyone', 'open_notes_for_everyone', 'send_reaction', 'open_issue', 'set_timer', 'stop_timer']);
+const NEEDS_OWN_PANEL = new Set(['invite_everyone', 'open_notes_for_everyone', 'send_reaction', 'open_issue', 'set_timer', 'stop_timer', 'zoom_save_notes']);
 function noHands(toolName) {
   if (NEEDS_HOST_PANEL.has(toolName)) return NO_HANDS.host;
   return NEEDS_OWN_PANEL.has(toolName) ? NO_HANDS.panel : NO_HANDS.chat;
@@ -449,6 +519,8 @@ const STEPS = Object.freeze({
   lookingAtGithub: 'Looking at GitHub issues',
   creatingGithubIssue: 'Creating a GitHub issue',
   stoppingTimer: 'Stopping the timer',
+  // Neither the title nor what happens with the document
+  savingToZoomDocs: 'Saving the notes to Zoom Docs',
 });
 // The name came with the request: shown only when it is a name (lib/displayName.js), and short
 const stepName = (args) => cleanName(args !== null && typeof args === 'object' ? args.name : null, MAX_STEP_NAME_CHARS);
@@ -475,6 +547,7 @@ const TOOL_STEPS = Object.freeze({
   github_list_issues: () => STEPS.lookingAtGithub,
   github_get_issue: () => STEPS.lookingAtGithub,
   github_create_issue: () => STEPS.creatingGithubIssue,
+  zoom_save_notes: () => STEPS.savingToZoomDocs,
   // The number only as the tool table rebuilt it; whether it is shared is not part of the step
   open_issue: (args) => (issueName(args) === AN_ISSUE ? STEPS.openingIssue : `Opening ${issueName(args)}`),
 });
@@ -508,6 +581,15 @@ module.exports = {
   GITHUB_NO_ANSWER,
   GITHUB_NOBODY_CONNECTED_LABEL,
   GITHUB_NOBODY_CONNECTED,
+  DOC_LINK_LINE,
+  zoomFailure,
+  docHalfDone,
+  ZOOM_NOBODY,
+  ZOOM_NOBODY_LABEL,
+  ZOOM_ADD_ACCESS,
+  ZOOM_NO_NOTES_LABEL,
+  ZOOM_NO_ACCESS_LABEL,
+  ZOOM_NOT_CONFIRMED,
   REACTIONS,
   REACTION_NAMES,
   TIMER_MIN_MINUTES,

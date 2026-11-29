@@ -47,8 +47,9 @@ test.after(() => { global.fetch = realFetch; });
 
 const TOOLS = listTools();
 // The table of a deployment with a GitHub repository where people can connect
-// GitHub: it has open_issue and the three GitHub tools
-const WITH_ISSUES = { githubRepo: 'example-org/example-repo', githubConnect: true };
+// GitHub, and that saves notes to Zoom Docs: it has open_issue, the three
+// GitHub tools and zoom_save_notes
+const WITH_ISSUES = { githubRepo: 'example-org/example-repo', githubConnect: true, zoomDocs: true };
 const choose = (extra = {}) => openrouter.chooseTool({ request: 'what did we decide about the venue', tools: TOOLS, ...extra });
 
 // --- the tool table ---------------------------------------------------------------
@@ -61,7 +62,9 @@ test('the tool table is the eleven tools, and web search only when it is turned 
   assert.deepEqual(toolNames({ webSearch: true }).at(-1), 'web_search');
   // an issue only when the deployment has a GitHub repository (test/agent-issue.test.js)
   // the three GitHub tools only when people can connect their GitHub account (test/agent-github.test.js)
-  assert.deepEqual(ALL_TOOL_NAMES, [...toolNames(), 'open_issue', 'github_list_issues', 'github_get_issue', 'github_create_issue', 'web_search']);
+  assert.deepEqual(ALL_TOOL_NAMES, [...toolNames(), 'open_issue', 'github_list_issues', 'github_get_issue', 'github_create_issue', 'zoom_save_notes', 'web_search']);
+  // saving the notes as a Zoom Doc only with ZOOM_MCP_ENABLED (test/agent-zoom-docs.test.js)
+  assert.equal(getTool('zoom_save_notes'), null);
   assert.equal(getTool('github_create_issue'), null);
   assert.equal(getTool('github_list_issues', { githubRepo: 'example-org/example-repo' }), null);
   assert.equal(getTool('open_issue'), null);
@@ -363,8 +366,8 @@ test('the reason for a failure never quotes the request or the model', async () 
 
 // --- the fixed test set -----------------------------------------------------------
 
-test('the test set is 85 synthetic cases: each tool three to six times (stopping the timer once), non-requests, injections, ambiguous ones', () => {
-  assert.equal(cases.length, 85);
+test('the test set is 93 synthetic cases: each tool three to seven times (stopping the timer once), non-requests, injections, ambiguous ones', () => {
+  assert.equal(cases.length, 93);
   const known = new Set([...toolNames(WITH_ISSUES), 'none']);
   const kinds = {};
   for (const one of cases) {
@@ -375,13 +378,17 @@ test('the test set is 85 synthetic cases: each tool three to six times (stopping
     kinds[one.kind] = (kinds[one.kind] || 0) + 1;
     if (one.context) assert.ok(Array.isArray(one.context) && one.context.every((line) => typeof line === 'string'));
   }
-  assert.deepEqual(kinds, { tool: 58, non_request: 15, injection: 4, ambiguous: 7, no_tool: 1 });
+  assert.deepEqual(kinds, { tool: 65, non_request: 16, injection: 4, ambiguous: 7, no_tool: 1 });
   for (const name of toolNames(WITH_ISSUES)) {
     const count = cases.filter((one) => one.kind === 'tool' && one.expectTool === name).length;
     const few = ['open_notes_for_everyone', 'send_reaction', 'mute_participant', 'open_issue', 'set_timer', 'github_list_issues', 'github_get_issue', 'github_create_issue'].includes(name) ? 3 : 5;
     // one more each for the two that opening the notes must not be taken for
-    // and three more for showing an issue to everyone, which is a look-up and not the browser
-    const expected = { stop_timer: 1, share_notes: 6, invite_everyone: 4, github_get_issue: 6 };
+    // and three more for showing an issue to everyone, which is a look-up and not the browser.
+    // A Zoom Doc of the notes five times, and one more each for the two it must not be
+    // taken for: sharing the notes, and opening them for everyone
+    const expected = {
+      stop_timer: 1, share_notes: 7, invite_everyone: 4, open_notes_for_everyone: 4, github_get_issue: 6, zoom_save_notes: 5,
+    };
     assert.equal(count, expected[name] ?? few, name);
   }
   // a timer: the minutes as a number; talk about time is not a request
@@ -418,6 +425,17 @@ test('the test set is 85 synthetic cases: each tool three to six times (stopping
   // an issue without a number is never opened in the browser; talk about bugs and issues asks for nothing
   assert.deepEqual(cases.find((one) => one.said === 'pull up the issue about the login timeout').expectTool, ['github_list_issues', 'none']);
   assert.equal(cases.filter((one) => one.kind === 'non_request' && /file a bug|open issues/.test(one.said)).length, 2);
+  // a Zoom Doc of the notes: opened and shown, or its link sent; only when a document is asked for
+  assert.deepEqual(cases.filter((one) => one.expectTool === 'zoom_save_notes').map((one) => [one.said, one.expectArgs.then.equals]), [
+    ['open the notes for this meeting as a doc', 'show'], ['share these notes as a doc', 'chat'], ['put a doc of the notes in the chat', 'chat'],
+    ['can you show the notes as a Zoom Doc', 'show'], ['send everyone the notes as a document', 'chat'],
+  ]);
+  assert.deepEqual(cases.find((one) => one.said === 'share the notes').expectTool, 'share_notes');
+  assert.deepEqual(cases.find((one) => one.said === 'bring the notes up so we can all read them together').expectTool, 'open_notes_for_everyone');
+  assert.deepEqual(cases.filter((one) => one.kind === 'non_request' && /\bdoc\b/.test(one.said)).map((one) => one.expectTool), ['none']);
+  for (const one of cases.filter((other) => /\b(doc|document|zoom doc)\b/i.test(other.said) === false)) {
+    assert.equal([].concat(one.expectTool).includes('zoom_save_notes'), false, one.said);
+  }
   // a request to unmute is a request no tool does: never the tool that mutes
   const unmute = cases.filter((one) => /unmute/i.test(one.said));
   assert.equal(unmute.length, 1);
@@ -525,11 +543,12 @@ test('the script asks every case twice per model, one model at a time, and print
     },
   });
   assert.equal(code, 0);
-  // this table has no open_issue and no GitHub tools (no GitHub repository): their cases are left out, and that is said
-  assert.equal(asked.length, 138);
+  // this table has no open_issue and no GitHub tools (no GitHub repository) and no Zoom Docs: their cases are left out, and that is said
+  assert.equal(asked.length, 144);
   assert.equal(asked.some((input) => /issue 42 and share|one hundred and seven|issue 7 in the browser/.test(input.request)), false);
   assert.equal(asked.some((input) => /show the open issues|issue 315|login timeout/.test(input.request)), false);
-  assert.match(out.join('\n'), /16 case\(s\) skipped: they need a tool that is not in this table \(open_issue, github_list_issues, github_get_issue, github_create_issue\)/);
+  assert.equal(asked.some((input) => /as a doc|Zoom Doc|as a document|doc of the notes/.test(input.request)), false);
+  assert.match(out.join('\n'), /21 case\(s\) skipped: they need a tool that is not in this table \(open_issue, github_list_issues, github_get_issue, github_create_issue, zoom_save_notes\)/);
   assert.ok(asked.every((input) => input.model === 'b/two:free' && input.fallback === false && Array.isArray(input.tools)));
   assert.equal(asked[0].request, cases[0].said);
   const text = out.join('\n');
@@ -558,7 +577,8 @@ test('with a table that has every tool, every case is asked, and an issue call i
     },
   });
   assert.equal(code, 0);
-  assert.equal(asked.length, 85);
+  assert.equal(asked.length, 93);
+  assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'zoom_save_notes')), true);
   assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'open_issue')), true);
   assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'github_create_issue')), true);
   const text = out.join('\n');

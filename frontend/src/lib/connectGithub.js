@@ -35,9 +35,23 @@ export function connectStartUrl(url, origin = window.location.origin) {
 }
 
 /**
+ * What GET /api/connectors says about Zoom Docs, rebuilt: { available, docs }.
+ * `available`: the deployment has it on; `docs`: this person's Zoom sign-in
+ * lets Arlo create documents (only where it is on, only exactly `true`).
+ * Anything not in that form is "off": an older server says nothing of it.
+ */
+function parseZoom(zoom) {
+  if (zoom === null || typeof zoom !== 'object' || Array.isArray(zoom) || typeof zoom.available !== 'boolean') {
+    return { available: false, docs: false };
+  }
+  return { available: zoom.available, docs: zoom.available && zoom.docs === true };
+}
+
+/**
  * GET /api/connectors, rebuilt from known fields: { github: { available,
- * connected, login } }, or null when it is not that. Connected only on a
- * server where GitHub is set up; a login that is not a GitHub login is none.
+ * connected, login }, zoom: { available, docs } }, or null when it is not
+ * that. Connected only on a server where GitHub is set up; a login that is
+ * not a GitHub login is none.
  */
 export function parseConnectors(data) {
   const github = data?.github;
@@ -45,7 +59,7 @@ export function parseConnectors(data) {
   if (typeof github.available !== 'boolean' || typeof github.connected !== 'boolean') return null;
   const connected = github.available && github.connected;
   const login = connected && typeof github.login === 'string' && LOGIN.test(github.login) ? github.login : null;
-  return { github: { available: github.available, connected, login } };
+  return { github: { available: github.available, connected, login }, zoom: parseZoom(data.zoom) };
 }
 
 /** The connectors of the signed-in person: the parsed answer, 'signed_out' (401), or null (not known). */

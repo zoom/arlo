@@ -16,8 +16,10 @@ import Button from '../ui/Button';
  * like above (titles are cut, a list is five rows). So the question shows
  * `message` itself, the one string that is then sent, as the approval sheet
  * shows its `body`: the owner posts what they read. Never logged.
+ * `label`: the button's words; `note`: one line under the message, about
+ * what posting it means (components/arlo/ZoomDocResult.jsx uses both).
  */
-function PostResultToChat({ message }) {
+export function PostResultToChat({ message, label = 'Post to chat', note = null }) {
   const { zoomSdk } = useZoomSdk();
   const { addToast } = useToast();
   const questionId = useId();
@@ -58,7 +60,7 @@ function PostResultToChat({ message }) {
     <div className="arlo-post">
       <span className="arlo-post-status" role="status">{step === 'posted' ? 'Posted to chat just now' : ''}</span>
       {step === 'idle' && (
-        <Button variant="link" size="sm" onClick={() => setStep('confirming')}>Post to chat</Button>
+        <Button variant="link" size="sm" onClick={() => setStep('confirming')}>{label}</Button>
       )}
       {(step === 'confirming' || step === 'sending') && (
         // onKeyDown: Escape from either button
@@ -66,6 +68,7 @@ function PostResultToChat({ message }) {
           <span className="arlo-post-question" id={questionId}>Post this to everyone in the chat?</span>
           {/* The string that is sent, as one text node (CSS keeps its line breaks) */}
           <p className="arlo-post-message" role="region" aria-label="What will be posted" tabIndex={0}>{message}</p>
+          {note !== null && <span className="arlo-share-status">{note}</span>}
           <Button variant="outline" size="sm" ref={postRef} onClick={post} disabled={step === 'sending'}>Post</Button>
           <Button variant="ghost" size="sm" onClick={() => setStep('idle')} disabled={step === 'sending'}>Cancel</Button>
         </div>

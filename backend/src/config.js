@@ -343,6 +343,13 @@ module.exports = {
     return Boolean(this.githubAppClientId && this.githubAppClientSecret && this.githubRepo);
   },
 
+  // "Arlo, open the notes as a doc": Arlo writes a meeting's notes into a new
+  // Zoom Doc of the owner who agreed, through Zoom's MCP server, with that
+  // owner's own Zoom sign-in (services/connectors/zoom.js). Off unless
+  // ZOOM_MCP_ENABLED is exactly "true": the Zoom app needs the scope
+  // docs:write:import, and without the flag Arlo has no such tool
+  zoomMcpEnabled: process.env.ZOOM_MCP_ENABLED === 'true',
+
   // Feature Flags
   extractionEnabled: process.env.EXTRACTION_ENABLED === 'true',
   publicLinksEnabled: process.env.PUBLIC_LINKS_ENABLED === 'true',

@@ -4,6 +4,7 @@ import StatusLine from './StatusLine';
 import NotesDocument from './NotesDocument';
 import AskArlo from './AskArlo';
 import GithubResult from './GithubResult';
+import ZoomDocResult from './ZoomDocResult';
 import WhoCanAsk from './WhoCanAsk';
 import PostNotesToChat from './PostNotesToChat';
 import ShareNotes from './ShareNotes';
@@ -18,7 +19,8 @@ import OpenNotesForEveryone from './OpenNotesForEveryone';
  * document (Zoom's Collaborate mode; while it lasts this screen gives way to
  * components/arlo/CollaborateNotes.jsx).
  * Above the input: what Arlo last found or did on GitHub for this owner
- * (components/arlo/GithubResult.jsx), private like an answer.
+ * (components/arlo/GithubResult.jsx), or the Zoom Doc it saved the notes to
+ * (components/arlo/ZoomDocResult.jsx), private like an answer.
  * When someone asks the owner for something, a sheet rises over this screen
  * as over any other (components/arlo/ApprovalHost.jsx, in the app shell).
  * `actions`: what Arlo was asked and did, listed at the end of the notes.
@@ -53,6 +55,8 @@ export default function LiveNotes({
       </div>
       {/* What Arlo found on GitHub for this owner: private, so on this screen only */}
       <GithubResult />
+      {/* The Zoom Doc Arlo saved the notes to: the owner's own, on this screen only */}
+      <ZoomDocResult />
       <AskArlo />
       {canControl && <WhoCanAsk value={whoCanAsk} onChange={onWhoCanAskChange} />}
     </div>

@@ -50,6 +50,11 @@ test('without GITHUB_DEFAULT_REPO the settings say there is no repository', asyn
   assert.deepEqual(body.features.github, { repo: null });
 });
 
+test('without ZOOM_MCP_ENABLED the settings say that notes are not saved to Zoom Docs here', async () => {
+  const body = await (await fetch(`${srv.base}/api/auth/settings`)).json();
+  assert.deepEqual(body.features.zoomDocs, { enabled: false });
+});
+
 test('the privacy notice says what is held and when it is deleted', async () => {
   const body = await (await fetch(`${srv.base}/api/auth/settings`)).json();
   assert.match(body.privacyNotice, /in memory while the meeting is running/);

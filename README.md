@@ -95,10 +95,13 @@ A model picks one tool from a fixed table (`backend/src/services/agent/tools.js`
 | Admit from the waiting room | "Arlo, let Danny Lee in" | Host or co-host only. One named person |
 | Set a timer | "Arlo, set a five minute timer" | 1 to 120 minutes. A countdown everyone sees |
 | Stop the timer | "Arlo, stop the timer" | |
+| Save the notes as a Zoom Doc | "Arlo, open the notes as a doc", "Arlo, share these notes as a doc" | Only with `ZOOM_MCP_ENABLED=true`. Always after the owner's approval. Created in that owner's own Zoom Docs; then opened with the share dialog, or its link posted in the chat |
 | Open a GitHub issue | "Arlo, open issue 42 and share it" | Only with `GITHUB_DEFAULT_REPO` set. Opens the issue in the owner's browser; "share" brings up Zoom's share dialog, where the owner picks the window |
 
 
 To open an issue, Arlo takes a number and nothing else. The server builds the URL from the configured repository; a model or a speaker never supplies a URL or a repository. Nothing calls the GitHub API.
+
+To save the notes as a Zoom Doc, the server writes the meeting's current notes into a new document through Zoom's MCP server (`https://mcp.zoom.us/mcp/zoom/streamable`), as the owner who approved the sheet and with the Zoom access token Arlo already holds for that owner from its own sign-in. There is no token of the deployment's and no separate connect step: the Zoom app needs the scope `docs:write:import`, and Settings shows whether your sign-in has it. A model picks only a title and whether the document is opened or its link posted; the notes text is escaped so it stays text, the document is created once and never retried, and Zoom's answer is used only if it is a link under `zoom.us`. The new document is private to its creator: people can open a posted link once the owner gives them access in Zoom Docs. The title and the link go to that owner's panel and are never in the meeting record or the logs.
 
 ### The Approval Rule
 
@@ -232,6 +235,7 @@ Optional:
 | `NOTES_INTERVAL_MS` | `45000` | How often the notes are rewritten while people talk (15000 to 600000). Each run is a model call |
 | `APPROVAL_EXPIRY_MS` | `60000` | How long an approval sheet waits for an answer (100 to 600000) |
 | `GITHUB_DEFAULT_REPO` | none | `owner/name`. With it Arlo can open an issue of that repository by number. Without it there is no such tool |
+| `ZOOM_MCP_ENABLED` | `false` | `true` lets Arlo save the notes as a Zoom Doc in the approving owner's account. Needs the Zoom scope `docs:write:import`. Without it there is no such tool |
 | `AUTO_START_RTMS` | `false` | `true` requests transcription as soon as someone opens Arlo. Off by default: a person clicks first |
 | `ALLOW_OWN_ARLO_STREAM` | `true` | `false` hides "Take notes yourself" for people in a meeting where someone else runs Arlo. See [Known Limits](#known-limits) |
 | `MEETING_FLUSH_GRACE_MS` | `120000` | How long a meeting's data is kept after its stream stopped and the last panel disconnected |
@@ -265,6 +269,7 @@ In [Zoom Marketplace](https://marketplace.zoom.us/) → Your App. Replace `YOUR-
 - `user:read:user` — Read user profile (optional)
 - `meeting:write:open_app` / `meeting:delete:open_app` — Auto-open in a meeting (optional; needs the database version)
 - `meeting:update:participant_rtms_app_status` — Start and stop RTMS through Zoom's REST API (optional; used by the developer tools)
+- `docs:write:import` — Create a Zoom Doc from the notes (optional; only with `ZOOM_MCP_ENABLED=true`). People who installed the app before the scope was added authorize again from Settings
 
 </details>
 
@@ -305,7 +310,7 @@ Switch Collaborate mode on for the app (Zoom asks for a resubmission for review)
 | Setting | Value |
 |---------|-------|
 | Home URL | `https://YOUR-NGROK-URL` |
-| Domain Allow List | `YOUR-NGROK-URL`, `appssdk.zoom.us`, and `github.com` when `GITHUB_DEFAULT_REPO` is set (for a domain that is not listed Zoom shows its "Accessing Untrusted Web Site" page first) |
+| Domain Allow List | `YOUR-NGROK-URL`, `appssdk.zoom.us`, the host of your Zoom Docs links (for example `us01docs.zoom.us`) when `ZOOM_MCP_ENABLED` is set, and `github.com` when `GITHUB_DEFAULT_REPO` is set (for a domain that is not listed Zoom shows its "Accessing Untrusted Web Site" page first) |
 
 </details>
 

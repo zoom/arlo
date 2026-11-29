@@ -19,6 +19,8 @@ const defaultFeatures = {
   ownStream: false,
   // The deployment's GitHub repository ("owner/name"), where Arlo opens an issue; none by default
   github: { repo: null },
+  // Whether the deployment lets Arlo save notes to Zoom Docs; off by default
+  zoomDocs: { enabled: false },
 };
 
 export function ServerSettingsProvider({ children }) {

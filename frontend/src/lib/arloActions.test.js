@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import { runArloAction, handsFor, githubRepoOf, REACTIONS, comparable } from './arloActions';
+import { runArloAction, handsFor, githubRepoOf, zoomDocUrl, REACTIONS, comparable } from './arloActions';
 import { createIndicatorTimer } from './indicatorTimer';
 import { INDICATOR_STRINGS } from './dynamicIndicator';
 
@@ -68,16 +68,21 @@ describe('handsFor: what a panel announces', () => {
     for (const collaborateSupported of [false, undefined, 'yes', 1]) expect(handsFor({ collaborateSupported, zoomRole: 'host' })).toEqual([]);
   });
 
-  test('never more names than the server takes: a host whose client has everything announces nine', () => {
+  test('never more names than the server takes: a host whose client has everything announces ten', () => {
     const all = {
       chatSupported: true, waitingRoomSupported: true, invitationSupported: true, reactionSupported: true, muteSupported: true,
-      openUrlSupported: true, githubRepo: 'acme/arlo-app', indicatorSupported: true, collaborateSupported: true,
+      openUrlSupported: true, githubRepo: 'acme/arlo-app', zoomDocsEnabled: true, indicatorSupported: true, collaborateSupported: true,
     };
     expect(handsFor({ ...all, zoomRole: 'host' })).toEqual([
+      'post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant', 'open_issue', 'open_doc',
+      'set_timer', 'stop_timer', 'open_notes_for_everyone',
+    ]);
+    expect(handsFor({ ...all, zoomRole: 'host' })).toHaveLength(10);
+    // Without Zoom Docs on the deployment: the nine as before
+    expect(handsFor({ ...all, zoomDocsEnabled: false, zoomRole: 'host' })).toEqual([
       'post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant', 'open_issue', 'set_timer', 'stop_timer',
       'open_notes_for_everyone',
     ]);
-    expect(handsFor({ ...all, zoomRole: 'host' }).length).toBeLessThanOrEqual(10);
   });
 });
 
@@ -878,6 +883,191 @@ describe('open_issue', () => {
       openUrlSupported: true, githubRepo: REPO,
     };
     expect(handsFor({ ...all, zoomRole: 'host' })).toHaveLength(6);
+  });
+});
+
+describe('open_doc', () => {
+  const DOC = 'https://us01docs.zoom.us/doc/AbC-123_xyz';
+  const browserSdk = () => ({
+    openUrl: vi.fn(async () => ({ message: 'Success' })),
+    promptShareScreen: vi.fn(async () => ({ message: 'Success' })),
+  });
+  const openDoc = (sdk, args, extra = {}) => (
+    runArloAction(sdk, { tool: 'open_doc', args }, { stillAllowed: yes, zoomDocsEnabled: true, ...extra })
+  );
+  const doc = (extra = {}) => ({ url: DOC, share: true, ...extra });
+
+  test('opens the document in the browser, then Zoom\'s share dialog, with no options', async () => {
+    const sdk = browserSdk();
+    const order = [];
+    sdk.openUrl.mockImplementation(async (...given) => { order.push(['open', given]); });
+    sdk.promptShareScreen.mockImplementation(async (...given) => { order.push(['share', given]); });
+    expect(await openDoc(sdk, doc())).toEqual({ ok: true });
+    expect(order).toEqual([['open', [{ url: DOC }]], ['share', []]]);
+  });
+
+  test.each([
+    ['zoom.us itself', 'https://zoom.us/docs/abc'],
+    ['a host under zoom.us', 'https://docs.zoom.us/doc/abc'],
+    ['a host two levels under zoom.us', 'https://a.b.zoom.us/doc/abc?x=1#top'],
+    ['300 characters', `https://us01docs.zoom.us/${'a'.repeat(300 - 'https://us01docs.zoom.us/'.length)}`],
+  ])('%s is opened as it came', async (_name, url) => {
+    const sdk = browserSdk();
+    expect(zoomDocUrl(url)).toBe(url);
+    expect(await openDoc(sdk, doc({ url }))).toEqual({ ok: true });
+    expect(sdk.openUrl).toHaveBeenCalledWith({ url });
+  });
+
+  test.each([
+    ['another site', 'https://evil.example/doc/abc'],
+    ['a host that only ends like it', 'https://evilzoom.us/doc/abc'],
+    ['a host that only starts like it', 'https://zoom.us.evil.example/doc/abc'],
+    ['zoom.us as a path', 'https://evil.example/zoom.us/doc'],
+    ['zoom.us after a fragment', 'https://evil.example/#@docs.zoom.us/'],
+    ['a user name', 'https://ana@docs.zoom.us/doc/abc'],
+    ['a user name and a password', 'https://ana:secret@docs.zoom.us/doc/abc'],
+    ['zoom.us as the user name', 'https://docs.zoom.us@evil.example/doc'],
+    ['plain http', 'http://docs.zoom.us/doc/abc'],
+    ['another scheme', 'javascript:alert(1)//docs.zoom.us'],
+    ['zoommtg:', 'zoommtg://docs.zoom.us/join'],
+    ['no scheme', 'docs.zoom.us/doc/abc'],
+    ['a relative URL', '/doc/abc'],
+    ['a port', 'https://docs.zoom.us:8443/doc/abc'],
+    ['a dot after the host', 'https://docs.zoom.us./doc/abc'],
+    ['a comma in the host', 'https://evil.example,.zoom.us/doc/1'],
+    ['a semicolon in the host', 'https://evil.example;.zoom.us/doc/1'],
+    ['a bracket in the host', 'https://evil.example(.zoom.us/doc/1'],
+    ['an apostrophe in the host', "https://evil.example'.zoom.us/doc/1"],
+    ['an underscore in the host', 'https://a_b.zoom.us/doc/1'],
+    ['an empty first label', 'https://.zoom.us/doc/1'],
+    ['an empty label', 'https://a..zoom.us/doc/1'],
+    ['a label that is a dash', 'https://-.zoom.us/doc/1'],
+    ['an empty user name', 'https://@docs.zoom.us/x'],
+    ['no slashes after the scheme', 'https:docs.zoom.us/x'],
+    ['one slash after the scheme', 'https:/docs.zoom.us/x'],
+    ['three slashes after the scheme', 'https:///docs.zoom.us/x'],
+    ["https's own port", 'https://docs.zoom.us:443/x'],
+    ['a backslash', 'https://docs.zoom.us\\@evil.example/doc'],
+    ['a space', 'https://docs.zoom.us/doc/a bc'],
+    ['a space before it', ' https://docs.zoom.us/doc/abc'],
+    ['a line break', 'https://docs.zoom.us/doc/abc\n'],
+    ['a tab inside', 'https://docs.zo\tom.us/doc/abc'],
+    ['a control character', 'https://docs.zoom.us/doc/abc\u0000'],
+    ['an invisible character', 'https://docs.zoom.us/doc/\u200Babc'],
+    ['look-alike letters in the host', 'https://docs.zo\u043Em.us/doc/abc'],
+    ['full-width letters in the host', 'https://docs.\uFF5Aoom.us/doc/abc'],
+    ['301 characters', `https://us01docs.zoom.us/${'a'.repeat(301 - 'https://us01docs.zoom.us/'.length)}`],
+    ['nothing', ''],
+    ['a number', 5],
+    ['a URL object', new URL(DOC)],
+    ['an object that reads like one', { toString: () => DOC }],
+    ['a list', [DOC]],
+    ['null', null],
+  ])('%s is not opened: not_allowed, and nothing is shared', async (_name, url) => {
+    const sdk = browserSdk();
+    expect(zoomDocUrl(url)).toBeNull();
+    expect(await openDoc(sdk, doc({ url }))).toEqual({ ok: false, code: 'not_allowed' });
+    expect(sdk.openUrl).not.toHaveBeenCalled();
+    expect(sdk.promptShareScreen).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['no arguments', undefined],
+    ['null', null],
+    ['a list', [DOC, true]],
+    ['the URL as text', DOC],
+    ['no share', { url: DOC }],
+    ['no URL', { share: true }],
+    ['share: false', { url: DOC, share: false }],
+    ['share as text', { url: DOC, share: 'true' }],
+    ['share as a number', { url: DOC, share: 1 }],
+    ['one field more', { url: DOC, share: true, title: 'Meeting notes' }],
+    ['an option of Zoom\'s', { url: DOC, share: true, shareSound: true }],
+  ])('%s: exactly { url, share: true } or nothing', async (_name, args) => {
+    const sdk = browserSdk();
+    expect(await openDoc(sdk, args)).toEqual({ ok: false, code: 'unsupported' });
+    expect(sdk.openUrl).not.toHaveBeenCalled();
+    expect(sdk.promptShareScreen).not.toHaveBeenCalled();
+  });
+
+  test('a deployment without Zoom Docs opens nothing, whatever the server sends', async () => {
+    const sdk = browserSdk();
+    for (const zoomDocsEnabled of [false, undefined, null, 'true', 1]) {
+      expect(await openDoc(sdk, doc(), { zoomDocsEnabled })).toEqual({ ok: false, code: 'unsupported' });
+    }
+    expect(await runArloAction(sdk, { tool: 'open_doc', args: doc() }, { stillAllowed: yes })).toEqual({ ok: false, code: 'unsupported' });
+    expect(sdk.openUrl).not.toHaveBeenCalled();
+  });
+
+  test('the panel may no longer act: not_allowed, nothing opened and nothing shared', async () => {
+    for (const stillAllowed of [() => false, () => 'yes', null, undefined]) {
+      const sdk = browserSdk();
+      expect(await openDoc(sdk, doc(), { stillAllowed })).toEqual({ ok: false, code: 'not_allowed' });
+      expect(sdk.openUrl).not.toHaveBeenCalled();
+      expect(sdk.promptShareScreen).not.toHaveBeenCalled();
+    }
+  });
+
+  test('stillAllowed is asked before the browser opens and again before the share dialog', async () => {
+    const sdk = browserSdk();
+    const order = [];
+    sdk.openUrl.mockImplementation(async () => { order.push('open'); });
+    sdk.promptShareScreen.mockImplementation(async () => { order.push('share'); });
+    const stillAllowed = () => { order.push('allowed?'); return true; };
+    expect(await openDoc(sdk, doc(), { stillAllowed })).toEqual({ ok: true });
+    expect(order).toEqual(['allowed?', 'open', 'allowed?', 'share']);
+  });
+
+  test('the panel stops being allowed while the browser opens: the document is open, the share dialog is not asked for', async () => {
+    const sdk = browserSdk();
+    let allowed = true;
+    sdk.openUrl.mockImplementation(async () => { allowed = false; });
+    expect(await openDoc(sdk, doc(), { stillAllowed: () => allowed })).toEqual({ ok: false, code: 'share_failed' });
+    expect(sdk.openUrl).toHaveBeenCalledTimes(1);
+    expect(sdk.promptShareScreen).not.toHaveBeenCalled();
+  });
+
+  test('this client has no share dialog, or it rejects, or throws at once: share_failed, and the document was opened once each time', async () => {
+    const without = browserSdk();
+    delete without.promptShareScreen;
+    expect(await openDoc(without, doc())).toEqual({ ok: false, code: 'share_failed' });
+    expect(without.openUrl).toHaveBeenCalledWith({ url: DOC });
+
+    const sdk = browserSdk();
+    sdk.promptShareScreen.mockRejectedValueOnce(Object.assign(new Error('Failed to prompt share screen'), { code: '10143' }));
+    expect(await openDoc(sdk, doc())).toEqual({ ok: false, code: 'share_failed' });
+    sdk.promptShareScreen.mockImplementationOnce(() => { throw new Error('not in a meeting'); });
+    expect(await openDoc(sdk, doc())).toEqual({ ok: false, code: 'share_failed' });
+    expect(sdk.openUrl).toHaveBeenCalledTimes(2);
+  });
+
+  test('Zoom refuses to open the browser (the host is not on the app\'s allowlist), or throws: sdk_error, and nothing is shared', async () => {
+    const sdk = browserSdk();
+    sdk.openUrl.mockRejectedValueOnce(Object.assign(new Error('Request to open URL failed'), { code: '10015' }));
+    expect(await openDoc(sdk, doc())).toEqual({ ok: false, code: 'sdk_error' });
+    sdk.openUrl.mockImplementationOnce(() => { throw new Error('boom'); });
+    expect(await openDoc(sdk, doc())).toEqual({ ok: false, code: 'sdk_error' });
+    expect(sdk.promptShareScreen).not.toHaveBeenCalled();
+  });
+
+  test('a client without openUrl: unsupported', async () => {
+    const sdk = browserSdk();
+    delete sdk.openUrl;
+    expect(await openDoc(sdk, doc())).toEqual({ ok: false, code: 'unsupported' });
+    expect(sdk.promptShareScreen).not.toHaveBeenCalled();
+  });
+
+  test('announced when the client opens URLs and the deployment has Zoom Docs on, whatever the Zoom role', () => {
+    expect(handsFor({ openUrlSupported: true, zoomDocsEnabled: true, zoomRole: 'attendee' })).toEqual(['open_doc']);
+    expect(handsFor({ openUrlSupported: true, zoomDocsEnabled: true, zoomRole: null })).toEqual(['open_doc']);
+    expect(handsFor({ chatSupported: true, openUrlSupported: true, zoomDocsEnabled: true, zoomRole: 'host' })).toEqual(['post_to_chat', 'open_doc']);
+    expect(handsFor({ openUrlSupported: false, zoomDocsEnabled: true, zoomRole: 'host' })).toEqual([]);
+    for (const zoomDocsEnabled of [false, undefined, null, 'true', 1, {}]) {
+      expect(handsFor({ openUrlSupported: true, zoomDocsEnabled, zoomRole: 'host' })).toEqual([]);
+    }
+    // Neither needs the other: an issue without Zoom Docs, a document without a repository
+    expect(handsFor({ openUrlSupported: true, githubRepo: 'acme/arlo-app', zoomDocsEnabled: true, zoomRole: 'host' })).toEqual(['open_issue', 'open_doc']);
+    expect(handsFor({ openUrlSupported: true, githubRepo: 'acme/arlo-app', zoomRole: 'host' })).toEqual(['open_issue']);
   });
 });
 

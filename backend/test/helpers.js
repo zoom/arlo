@@ -52,6 +52,8 @@ function setTestEnv(extra = {}) {
   for (const name of ['GITHUB_TOKEN', 'GITHUB_MCP_URL', 'GITHUB_APP_CLIENT_ID', 'GITHUB_APP_CLIENT_SECRET']) {
     if (!Object.prototype.hasOwnProperty.call(extra, name)) delete process.env[name];
   }
+  // Zoom Docs is a tool of the table too: only a test that turns it on has it
+  if (!Object.prototype.hasOwnProperty.call(extra, 'ZOOM_MCP_ENABLED')) delete process.env.ZOOM_MCP_ENABLED;
   delete process.env.INTERNAL_API_SECRET;
   delete process.env.ALLOW_DEV_AUTH_BYPASS;
   delete process.env.ENABLE_DEBUG_ROUTES;

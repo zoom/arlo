@@ -48,13 +48,21 @@
  * `args` were checked against the tool table by the caller. Nothing here is
  * logged: an action's arguments are what someone asked for.
  *
+ * One thing a panel does is not a tool of the table: `open_doc` (HAND_ONLY).
+ * The server created a Zoom Doc as the owner who agreed (zoom_save_notes,
+ * services/connectors/zoom.js) and that owner's panel opens its link and
+ * brings up the share dialog. Its `args` are { url, share: true }, built by
+ * the agent from what the connector checked. No host needed. A panel may
+ * announce it, and be sent it, only on a deployment that saves notes to Zoom
+ * Docs (ZOOM_MCP_ENABLED).
+ *
  * Kept per meeting: the actions waiting for a result (at most
  * `maxPendingPerMeeting`), and for two minutes who reported what (at most
  * `maxReported` in all, the oldest dropped first). Gone with the meeting
  * (forget()).
  */
 const crypto = require('node:crypto');
-const { PANEL_TOOL_NAMES, HOST_TOOL_NAMES } = require('./tools');
+const { PANEL_TOOL_NAMES, HOST_TOOL_NAMES, zoomDocsOn } = require('./tools');
 
 const MAX_ID_CHARS = 256;
 const MAX_ROLE_CHARS = 32;
@@ -66,6 +74,19 @@ const MAY_ADMIT = new Set(['host', 'coHost']);
 // What a panel may report when it did not do it
 // 'share_failed': an issue was opened and the share dialog was not (open_issue)
 const RESULT_CODES = Object.freeze(['not_found', 'several_match', 'no_notes', 'sdk_error', 'unsupported', 'not_allowed', 'share_failed']);
+// What a panel does that no tool of the table is: the second half of a server's tool
+const OPEN_DOC = 'open_doc';
+const HAND_ONLY = Object.freeze([OPEN_DOC]);
+
+/**
+ * Every name a panel may announce and be sent on this deployment: the
+ * table's panel tools, and `open_doc` when notes are saved to Zoom Docs.
+ * `{ zoomDocs }` overrides the setting (tests).
+ */
+function handNames(options) {
+  return zoomDocsOn(options) ? [...PANEL_TOOL_NAMES, OPEN_DOC] : [...PANEL_TOOL_NAMES];
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const isId = (value) => typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_CHARS;
@@ -82,16 +103,18 @@ const defaultSchedule = (fn, ms) => {
  * What a panel announced, rebuilt: { zoomRole, can }, or null when it is not
  * an announcement: not exactly those two fields, a role that is not a short
  * string, or a list with more than ten entries or with anything that is not a
- * panel tool's name. Refused as a whole, never cleaned up.
+ * panel tool's name (or `open_doc` where the deployment has it). Refused as a
+ * whole, never cleaned up. `options`: as for handNames (tests).
  */
-function readHandsAnnouncement(payload) {
+function readHandsAnnouncement(payload, options) {
   if (!isPlainObject(payload)) return null;
   const keys = Object.keys(payload);
   if (keys.length !== 2 || !keys.includes('zoomRole') || !keys.includes('can')) return null;
   const { zoomRole, can } = payload;
   if (typeof zoomRole !== 'string' || zoomRole.length > MAX_ROLE_CHARS) return null;
   if (!Array.isArray(can) || can.length > MAX_ANNOUNCED_TOOLS) return null;
-  if (!can.every((name) => typeof name === 'string' && PANEL_TOOL_NAMES.includes(name))) return null;
+  const allowed = handNames(options);
+  if (!can.every((name) => typeof name === 'string' && allowed.includes(name))) return null;
   return { zoomRole: ZOOM_ROLES.has(zoomRole) ? zoomRole : 'attendee', can: [...new Set(can)] };
 }
 
@@ -107,6 +130,8 @@ function createHands({
   maxPendingPerMeeting = 10,
   resultRepeatMs = 2 * 60 * 1000,
   maxReported = 500,
+  // Passed to handNames: { zoomDocs } (tests)
+  toolOptions,
 } = {}) {
   // actionId -> { meetingId, userId, settle(result) }
   const pending = new Map();
@@ -140,14 +165,14 @@ function createHands({
 
   /** The owners who have a panel open now that may run this tool. No one for anything that is not a panel's tool. */
   function whoCan(meetingId, tool) {
-    if (!isId(meetingId) || typeof tool !== 'string' || !PANEL_TOOL_NAMES.includes(tool)) return [];
+    if (!isId(meetingId) || typeof tool !== 'string' || !handNames(toolOptions).includes(tool)) return [];
     return [...new Set(candidates(meetingId, tool).map((panel) => panel.userId))];
   }
 
   const waitingIn = (meetingId) => [...pending.values()].filter((one) => one.meetingId === meetingId).length;
 
   function run(meetingId, call) {
-    if (!isPlainObject(call) || typeof call.tool !== 'string' || !PANEL_TOOL_NAMES.includes(call.tool) || !isPlainObject(call.args)) {
+    if (!isPlainObject(call) || typeof call.tool !== 'string' || !handNames(toolOptions).includes(call.tool) || !isPlainObject(call.args)) {
       return Promise.resolve(fail('unsupported'));
     }
     // Without the owner who typed or approved it there is nobody's panel to use
@@ -261,5 +286,5 @@ function getHands() {
 }
 
 module.exports = {
-  createHands, getHands, readHandsAnnouncement, RESULT_CODES,
+  createHands, getHands, readHandsAnnouncement, handNames, RESULT_CODES, HAND_ONLY,
 };

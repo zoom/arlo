@@ -233,7 +233,9 @@ if (require.main === module) {
   // no difference to a model (it is in nothing a model is given), so a
   // stand-in puts them all in the table for this run. Nothing calls GitHub
   const repo = githubRepo();
-  const toolOptions = { githubRepo: repo === null ? 'stand-in/stand-in' : repo, githubConnect: true };
+  // zoom_save_notes is in the table only with ZOOM_MCP_ENABLED: on for this
+  // run, so a model is tested on it too. Nothing calls Zoom
+  const toolOptions = { githubRepo: repo === null ? 'stand-in/stand-in' : repo, githubConnect: true, zoomDocs: true };
   if (repo === null) log('GITHUB_DEFAULT_REPO is not set: the issue tools are tested all the same, with a stand-in repository that no model sees.');
   main({
     argv: process.argv.slice(2),

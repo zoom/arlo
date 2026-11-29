@@ -11,6 +11,8 @@
  *   mute_participant         { name }      host or co-host only; mutes, never unmutes
  *   open_issue               { url, number, share }  the GitHub issue in the system browser,
  *                                          then Zoom's share dialog when `share` is true
+ *   open_doc                 { url, share: true }  the Zoom Doc Arlo saved the notes to, in the
+ *                                          system browser, then Zoom's share dialog
  *   set_timer                { minutes }   a countdown on Zoom's Dynamic Indicator, for everyone
  *   stop_timer               {}            takes it down again
  *   open_notes_for_everyone  {}            Zoom's Collaborate mode: Arlo opens for everyone in
@@ -25,7 +27,7 @@
  * the name is how someone else's begins, or it mixes look-alike scripts: Arlo
  * then asks for the full name), 'sdk_error' (Zoom refused or failed, or the
  * list of people is longer than is looked through), 'share_failed' (the
- * issue was opened in the browser and the share dialog was not).
+ * issue or the document was opened in the browser and the share dialog was not).
  *
  * Opening the notes for everyone: the server has shared the notes before it
  * asks. Collaborate is started with the screen share (lib/collaborate.js,
@@ -39,6 +41,12 @@
  * given as `githubRepo`), "/issues/" and the number, and opens it only when
  * the two are the same text. Zoom's SDK cannot pick the window that is
  * shared: the share dialog opens and this person picks the browser.
+ *
+ * A document's URL is the one thing here that cannot be built again: Zoom
+ * made it when the document was created. It is opened only when it is a
+ * plain https link to zoom.us or a host under it (zoomDocUrl below);
+ * anything else is 'not_allowed' and nothing opens. And only on a deployment
+ * whose settings say Zoom Docs is on (`zoomDocsEnabled`).
  *
  * A timer is Zoom's own countdown on the Dynamic Indicator. What is sent for
  * it (the unit of `timer.start`, the text beside it) is a guess, kept with
@@ -70,6 +78,7 @@ export const HAND_TOOLS = Object.freeze({
   reaction: 'send_reaction',
   mute: 'mute_participant',
   issue: 'open_issue',
+  doc: 'open_doc',
   setTimer: 'set_timer',
   stopTimer: 'stop_timer',
   openNotes: 'open_notes_for_everyone',
@@ -124,6 +133,13 @@ const GITHUB_REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/[A-Za-z0-9_
 const MAX_ISSUE_NUMBER = 9999999;
 const MAX_ISSUE_URL_CHARS = 300;
 
+// Where a Zoom Doc lives: zoom.us itself or a host under it ("us01docs.zoom.us")
+const ZOOM_HOST = 'zoom.us';
+const MAX_DOC_URL_CHARS = 300;
+// Visible ASCII and nothing else: no space, line break, control or invisible
+// character, and no letter of another script that only looks like one of these
+const URL_CHARS = /^[\x21-\x7E]+$/;
+
 const ok = Object.freeze({ ok: true });
 const fail = (code) => ({ ok: false, code });
 const has = (zoomSdk, method) => typeof zoomSdk?.[method] === 'function';
@@ -169,20 +185,47 @@ export function githubIssueUrl(githubRepo, number) {
   return parsed !== null && parsed.hostname === GITHUB_HOST && parsed.port === '' && parsed.href === url ? url : null;
 }
 
+const ZOOM_DOC_URL_AS_WRITTEN = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*zoom\.us(?:[/?#]|$)/i;
+
+/**
+ * A link to a Zoom Doc as this panel may open it, or null. Untrusted: the
+ * server passes on what Zoom's MCP server answered. A string of at most 300
+ * visible ASCII characters without a backslash (a URL parser reads one as
+ * "/"), that parses as https without user name, password or port, at exactly
+ * zoom.us or a host that ends in ".zoom.us". Returned as it came: what was
+ * checked is what is opened, shown and posted. Used for the document Arlo
+ * opens (`open_doc`) and for the owner's own card (lib/zoomResult.js).
+ */
+export function zoomDocUrl(value) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_DOC_URL_CHARS) return null;
+  if (!URL_CHARS.test(value) || value.includes('\\')) return null;
+  // As written, before any parser is lenient about it: "https://", then DNS
+  // labels only up to zoom.us, then the path or the end. No user name, no
+  // port, no other punctuation in the host (a chat's link reader may end a
+  // host at "," or ";" and make "evil.com,.zoom.us" a link to evil.com)
+  if (!ZOOM_DOC_URL_AS_WRITTEN.test(value)) return null;
+  const parsed = httpsUrl(value);
+  if (parsed === null || parsed.port !== '') return null;
+  const host = parsed.hostname;
+  return host === ZOOM_HOST || host.endsWith(`.${ZOOM_HOST}`) ? value : null;
+}
+
 /**
  * What this panel tells the server it can do (`arlo.hands`): the chat, the
  * invitation and a reaction when the client accepted each; the waiting room
  * and muting when the client accepted their APIs and Zoom says this person is
  * the host or a co-host; an issue when the client opens URLs and the
  * settings name a GitHub repository (the share dialog is not needed to
- * announce it: an issue can be opened without it); a timer, to start and to stop, when the
+ * announce it: an issue can be opened without it); a Zoom Doc when the
+ * client opens URLs and the settings say Zoom Docs is on
+ * (`features.zoomDocs.enabled`); a timer, to start and to stop, when the
  * client accepted the Dynamic Indicator APIs; opening the notes for everyone
  * when the client accepted startCollaborate (whether Zoom then starts it is
- * only known when it is tried). At most nine names (the server takes ten).
+ * only known when it is tried). At most ten names, which is what the server takes.
  */
 export function handsFor({
   chatSupported, waitingRoomSupported, invitationSupported, reactionSupported, muteSupported, openUrlSupported, githubRepo,
-  indicatorSupported, collaborateSupported, zoomRole,
+  zoomDocsEnabled, indicatorSupported, collaborateSupported, zoomRole,
 }) {
   const can = [];
   if (chatSupported === true) can.push(HAND_TOOLS.chat);
@@ -191,6 +234,7 @@ export function handsFor({
   if (reactionSupported === true) can.push(HAND_TOOLS.reaction);
   if (muteSupported === true && MAY_MUTE.has(zoomRole)) can.push(HAND_TOOLS.mute);
   if (openUrlSupported === true && githubRepoOf(githubRepo) !== null) can.push(HAND_TOOLS.issue);
+  if (openUrlSupported === true && zoomDocsEnabled === true) can.push(HAND_TOOLS.doc);
   if (indicatorSupported === true) can.push(HAND_TOOLS.setTimer, HAND_TOOLS.stopTimer);
   if (collaborateSupported === true) can.push(HAND_TOOLS.openNotes);
   return can;
@@ -359,6 +403,35 @@ async function openIssue(zoomSdk, args, stillAllowed, githubRepo) {
   return ok;
 }
 
+async function openDoc(zoomSdk, args, stillAllowed, zoomDocsEnabled) {
+  // Not a tool of a deployment without Zoom Docs, whatever is sent
+  if (zoomDocsEnabled !== true) return fail('unsupported');
+  // Exactly these two, and always with the share: that is what the sheet said
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) return fail('unsupported');
+  const keys = Object.keys(args);
+  if (keys.length !== 2 || !['url', 'share'].every((name) => keys.includes(name)) || args.share !== true) return fail('unsupported');
+  // The one link this panel opens for it: plain https at zoom.us or under it
+  const url = zoomDocUrl(args.url);
+  if (url === null) return fail('not_allowed');
+  if (!has(zoomSdk, 'openUrl')) return fail('unsupported');
+  if (typeof stillAllowed !== 'function' || stillAllowed() !== true) return fail('not_allowed');
+
+  // As for an issue: Zoom opens the system browser, and refuses a host that
+  // is not on the app's Marketplace allowlist ('sdk_error')
+  await zoomSdk.openUrl({ url });
+
+  // From here the document is open: whatever keeps the share dialog from
+  // coming up is 'share_failed', never a plain failure
+  if (!has(zoomSdk, 'promptShareScreen') || stillAllowed() !== true) return fail('share_failed');
+  try {
+    // No options; this person picks the window in Zoom's dialog
+    await zoomSdk.promptShareScreen();
+  } catch {
+    return fail('share_failed');
+  }
+  return ok;
+}
+
 const isTimer = (value) => value !== null && typeof value === 'object'
   && typeof value.start === 'function' && typeof value.end === 'function';
 
@@ -426,12 +499,15 @@ async function openNotesForEveryone(zoomSdk, args, stillAllowed) {
  * Zoom acts. Without it nobody is admitted or muted and nothing is opened. `selfParticipantUUID`:
  * this person's participant UUID in the meeting, when Zoom gave one.
  * `githubRepo`: the deployment's GitHub repository ("owner/name") from the
- * server's settings; without it no issue is opened. `indicatorTimer`: this panel's record of a
+ * server's settings; without it no issue is opened. `zoomDocsEnabled`: the
+ * settings say Zoom Docs is on for the deployment; without it no document is
+ * opened. `indicatorTimer`: this panel's record of a
  * countdown it started (lib/indicatorTimer.js); without it no timer is
  * started or stopped. Never rejects.
  */
 export async function runArloAction(zoomSdk, action, {
-  zoomRole = null, stillAllowed = null, selfParticipantUUID = null, githubRepo = null, indicatorTimer = null,
+  zoomRole = null, stillAllowed = null, selfParticipantUUID = null, githubRepo = null, zoomDocsEnabled = false,
+  indicatorTimer = null,
 } = {}) {
   try {
     switch (action?.tool) {
@@ -447,6 +523,8 @@ export async function runArloAction(zoomSdk, action, {
         return await muteParticipant(zoomSdk, action.args, zoomRole, stillAllowed, selfParticipantUUID);
       case HAND_TOOLS.issue:
         return await openIssue(zoomSdk, action.args, stillAllowed, githubRepo);
+      case HAND_TOOLS.doc:
+        return await openDoc(zoomSdk, action.args, stillAllowed, zoomDocsEnabled);
       case HAND_TOOLS.setTimer:
         return await setTimer(zoomSdk, action.args, stillAllowed, indicatorTimer);
       case HAND_TOOLS.stopTimer:
