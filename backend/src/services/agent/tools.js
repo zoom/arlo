@@ -77,7 +77,7 @@ function deepFreeze(value) {
 const TABLE = deepFreeze([
   {
     name: 'answer_from_meeting',
-    description: 'Answer a question about what was said or decided in this meeting, from its transcript. Use for a specific question about the meeting.',
+    description: 'Answer a question about what was said or decided in this meeting, from its transcript. Use for a specific question about the meeting. Not for a statement that asks nothing.',
     parameters: parameters({ question: text('The question, in the asker\'s own words.', 500) }),
     runs: 'server',
     changesMeeting: false,
@@ -91,7 +91,7 @@ const TABLE = deepFreeze([
   },
   {
     name: 'post_to_chat',
-    description: 'Post a short message, given by the asker, to the meeting chat. Use only when asked to post, write, send or tell something in the chat. Not for sharing the notes.',
+    description: 'Post a short message, given by the asker, to the meeting chat. Use only when asked to post, write, send or tell something in the chat. Not for the notes, also when the chat is named: putting the notes in the chat is sharing the notes.',
     // 300: the approval sheet shows the whole message as its body, so what an
     // owner approves is what is posted
     parameters: parameters({ message: text('The message to post, as the asker gave it. At most 300 characters.', MAX_CHAT_MESSAGE_CHARS) }),
@@ -110,7 +110,7 @@ const TABLE = deepFreeze([
     name: 'share_notes',
     // Turns "notes shared with everyone" on (the same switch as the owner's
     // setting): the server does it, no panel is needed
-    description: 'Share Arlo\'s notes of this meeting with everyone in the meeting: they become visible in Arlo for people who have it open. Use when asked to share, send or show the notes. Not for opening the notes on everyone\'s screen.',
+    description: 'Share Arlo\'s notes of this meeting with everyone in the meeting: they become visible in Arlo for people who have it open. Use when asked to share, send or show the notes, also when asked to post, put or drop the notes in the chat or to give everyone a copy. Not for opening the notes on everyone\'s screen.',
     parameters: parameters(),
     runs: 'server',
     changesMeeting: true,
@@ -137,7 +137,7 @@ const TABLE = deepFreeze([
   },
   {
     name: 'send_reaction',
-    description: 'Send one emoji reaction in the meeting. Use only when asked to react, or for a thumbs up, applause, a heart, a laugh, a celebration or a wow. Not for posting text in the chat, not for raising a hand, and not when someone only says they like something.',
+    description: 'Send one emoji reaction in the meeting. Use only when asked to react, or for a thumbs up, applause, a heart, a laugh, a celebration or a wow. Not for posting text in the chat, not for raising a hand, and not when someone only says they like something or gives their own thumbs up or opinion, like thumbs up from me on that.',
     parameters: parameters({ reaction: oneOf('Which reaction: thumbs_up, clap (applause), heart (love), joy (laughing), tada (celebration), open_mouth (wow, surprise).', REACTION_NAMES) }),
     runs: 'panel',
     changesMeeting: true,
@@ -154,7 +154,7 @@ const TABLE = deepFreeze([
     name: 'set_timer',
     // The panel of the owner who typed or approved it starts a countdown in
     // Zoom's Dynamic Indicator, which everyone in the meeting sees
-    description: 'Start a countdown timer that everyone in the meeting sees. Use only when asked to set or start a timer, or to put an amount of time on the clock, and the asker says how long. Not when time is only talked about, and not for a reminder or an alarm at a time of day.',
+    description: 'Start a countdown timer that everyone in the meeting sees. Use only when asked to set or start a timer, or to put an amount of time on the clock, and the asker says how long. Not when time is only talked about, like we have five minutes left, and not for a reminder or an alarm at a time of day.',
     parameters: parameters({ minutes: whole('How long, in whole minutes, from 1 to 120, as the asker said it.', TIMER_MIN_MINUTES, TIMER_MAX_MINUTES) }),
     runs: 'panel',
     changesMeeting: true,
@@ -183,7 +183,7 @@ const TABLE = deepFreeze([
     name: 'github_list_issues',
     // The server asks GitHub, as the owner who typed it or agreed to it. What
     // comes back goes to that owner's panel and nowhere else
-    description: 'List the open issues of the team\'s GitHub repository. Use when asked to show, list or look up the open issues, the bugs, or the issues about something or with a label. Not for opening one issue in the browser, not for what one numbered issue says, and not for creating an issue.',
+    description: 'List the open issues of the team\'s GitHub repository. Use when asked to show, list or look up the open issues, the bugs, or the issues about something or with a label. Not for opening one issue in the browser, not for what one numbered issue says, not for creating an issue, and not when issues are only talked about, like the open issues are piling up.',
     parameters: parameters({
       query: text('Words to look for in the issue titles, only when the asker gave some. Otherwise leave it out.', 100),
       label: text('One label name, only when the asker named a label. Otherwise leave it out.', 50),
