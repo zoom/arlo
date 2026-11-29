@@ -101,8 +101,11 @@ const URL_CHARS = /^[\x21-\x7E]+$/;
 function isZoomDocUrl(value) {
   if (typeof value !== 'string' || value.length === 0 || value.length > MAX_URL_CHARS) return false;
   if (!URL_CHARS.test(value) || value.includes('\\')) return false;
-  // As written, before any parser is lenient about it
-  if (!/^https:\/\/[^/?#]/i.test(value)) return false;
+  // As written, before any parser is lenient about it: "https://", DNS labels
+  // only up to zoom.us, then the path or the end. No user name, no port and no
+  // other punctuation in the host: a chat's link reader may end a host at ","
+  // or ";" and make "evil.example,.zoom.us" a link to evil.example
+  if (!/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*zoom\.us(?:[/?#]|$)/i.test(value)) return false;
   let url;
   try {
     url = new URL(value);

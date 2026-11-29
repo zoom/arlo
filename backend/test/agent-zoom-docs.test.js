@@ -227,7 +227,10 @@ test('what the record, the sheet, the step and the asker\'s panel say', () => {
   assert.deepEqual(zoomFailure('no_notes', show), { label: NO_NOTES_LABEL, reply: null });
   for (const code of ['forbidden', 'not_signed_in', 'unauthorized']) assert.equal(zoomFailure(code, show).label, NO_ACCESS_LABEL, code);
   for (const code of ['timeout', 'unreachable', 'bad_response', 'error']) assert.equal(zoomFailure(code, chat).label, NOT_CONFIRMED, code);
-  for (const code of ['no_hands', 'busy', 'not_allowed', 'unsupported', 'gone']) assert.deepEqual(zoomFailure(code, show), { label: null, reply: null }, code);
+  for (const code of ['no_hands', 'not_allowed', 'unsupported', 'gone']) assert.deepEqual(zoomFailure(code, show), { label: null, reply: null }, code);
+  // No room for the call: nothing was sent, and the record says so in its own words
+  const busy = 'Asked to save the notes to Zoom Docs. Zoom is busy right now. Try again in a moment.';
+  assert.deepEqual(zoomFailure('busy', show), { label: busy, reply: busy });
   // the document exists and the second half was not done: whatever the code
   for (const code of ['share_failed', 'sdk_error', 'timeout', 'no_hands', 'not_allowed', 'empty', 'error']) {
     assert.equal(zoomFailure(code, show, { created: true }).label, 'Saved the notes to Zoom Docs. Couldn\'t open it.', code);

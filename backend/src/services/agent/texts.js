@@ -450,6 +450,8 @@ const docHalfDone = (args) => (docToChat(args)
   ? 'Saved the notes to Zoom Docs. Couldn\'t post the link.'
   : 'Saved the notes to Zoom Docs. Couldn\'t open it.');
 
+const ZOOM_BUSY = 'Asked to save the notes to Zoom Docs. Zoom is busy right now. Try again in a moment.';
+
 /**
  * How a failed save to Zoom Docs is said: { label, reply }, each a sentence
  * or null when the outcome has none of its own (then it is said as for any
@@ -462,6 +464,8 @@ function zoomFailure(code, args, { created = false, ownerTyped = false } = {}) {
   if (code === 'no_notes') return { label: ZOOM_NO_NOTES_LABEL, reply: null };
   if (ZOOM_REFUSED.has(code)) return { label: ZOOM_NO_ACCESS_LABEL, reply: ZOOM_NO_ACCESS };
   if (ZOOM_MAYBE_CREATED.has(code)) return { label: ZOOM_NOT_CONFIRMED, reply: ZOOM_NOT_CONFIRMED };
+  // The pool had no room for the call: nothing was sent to Zoom
+  if (code === 'busy') return { label: ZOOM_BUSY, reply: ZOOM_BUSY };
   return { label: null, reply: null };
 }
 

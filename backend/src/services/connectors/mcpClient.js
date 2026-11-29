@@ -150,6 +150,7 @@ function createMcpClient({
 
   let connection = null; // { client }
   let opening = null; // the connect() that is under way
+  let closes = 0; // how often close() was called: a call that began before one does not go on after it
   const waiting = new Set(); // reject functions of the calls under way
 
   /** Fails every call under way: the answer on its way cannot be used. */
@@ -268,13 +269,24 @@ function createMcpClient({
    * tried again.
    */
   async function request(work, { retry = true } = {}) {
+    // close() while this call was still connecting ends the call: nothing is
+    // sent for someone who has just signed out, and it is not tried again
+    const calledIn = closes;
     for (let attempt = 1; ; attempt += 1) {
       try {
         await connect();
+        if (closes !== calledIn) {
+          await drop();
+          throw new McpClientError('unreachable', { delivered: false });
+        }
         const { client } = connection;
         return await bounded((signal) => work(client, signal));
       } catch (error) {
         const failure = toClientError(error, sdk);
+        if (closes !== calledIn) {
+          await drop();
+          throw failure;
+        }
         if (failure.code !== 'unauthorized' && failure.code !== 'forbidden') await drop();
         const again = attempt === 1 && failure.code === 'unreachable' && (retry || failure.delivered === false);
         if (!again) throw failure;
@@ -314,6 +326,7 @@ function createMcpClient({
   }
 
   async function close() {
+    closes += 1;
     await drop();
   }
 

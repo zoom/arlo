@@ -411,3 +411,24 @@ test('only https, no credentials in the URL, plain headers; a refusal never prin
   for (const timeoutMs of [0, -1, 1.5, '10', 120001]) assert.throws(() => createMcpClient({ url: URL_, fetch, timeoutMs }), TypeError);
   assert.throws(() => createMcpClient({ url: URL_, fetch: 'fetch' }), TypeError);
 });
+
+test('close() while a call is still connecting ends that call: the tool is never called', async () => {
+  let letGo = null;
+  const held = new Promise((resolve) => { letGo = resolve; });
+  const server = fakeServer({ before: async (request) => { if (request.rpc === 'initialize') await held; } });
+  const one = client(server);
+  const calling = one.callTool('create_thing', { a: 1 }, { retry: false });
+  const settled = failure(calling);
+  await new Promise((resolve) => setImmediate(resolve));
+  await one.close();
+  letGo();
+  const error = await settled;
+  assert.equal(error.code, 'unreachable');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(count(server, 'tools/call'), 0);
+  // The client can be used again afterwards
+  const again = await one.callTool('create_thing', { a: 1 });
+  assert.equal(again.isError, false);
+  assert.equal(count(server, 'tools/call'), 1);
+  await one.close();
+});

@@ -109,6 +109,8 @@ test('a link is a Zoom address written in visible ASCII: https, no credentials, 
     'https://evil.example\\@docs.zoom.us/x', 'https://docs.zoom.us\\@evil.example/x', 'https://docs.zoom.us/a\\b', 'https://evil.example#@docs.zoom.us',
     'https://docs.zoom.us/a b', ' https://docs.zoom.us/x', 'https://docs.zoom.us/x\n', 'https://docs.zoom.us/x\u0000', 'https://docs.zoom.us/\u202Ex',
     'https://docs.zoom.us/\u200Bx', 'https://docs.zoom.us/é', 'https://docs.zооm.us/x', 'https://docs.zoom.us/😀', 'https:///docs.zoom.us/x',
+    'https://evil.example,.zoom.us/doc/1', 'https://evil.example;.zoom.us/doc/1', 'https://evil.example(.zoom.us/doc/1', "https://evil.example'.zoom.us/doc/1",
+    'https://a_b.zoom.us/x', 'https://.zoom.us/x', 'https://a..zoom.us/x', 'https://-.zoom.us/x', 'https://@docs.zoom.us/x', 'https:docs.zoom.us/x', 'https:/docs.zoom.us/x',
     'https://[::1]/x', 'https://docs.zoom.us./x', `https://docs.zoom.us/${'a'.repeat(300)}`, '', null, undefined, 5, {}, [LINK],
   ]) {
     assert.equal(isZoomDocUrl(bad), false, String(bad).slice(0, 60));
