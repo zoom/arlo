@@ -413,7 +413,11 @@ async function answerFromTranscript({
  * The answer is untrusted too. Here it is only read: the first tool call, when
  * its name is one of the tools offered and its arguments are a JSON object.
  * Anything else (no tool call, an unknown tool, arguments that do not parse)
- * is `{ tool: 'none' }`. The caller still checks the arguments against the
+ * is `{ tool: 'none', why }`, where `why` is a code and never the model's
+ * text: 'no_call' (the message has no tool call, which is also the model
+ * answering "none"), 'unknown_tool' (a call of a name that was not offered),
+ * 'bad_args' (arguments that do not parse, are not an object, or are too
+ * long). Not asked at all (no request, no tools): `{ tool: 'none' }`. The caller still checks the arguments against the
  * tool table (services/agent/tools.js validateToolCall) and decides whether
  * the asker may have it done.
  *
@@ -427,7 +431,7 @@ async function answerFromTranscript({
  * @param {boolean} [input.fallback=true] - false: only `model` is asked (measuring one model)
  * @param {number} [input.timeoutMs=8000] - per model
  * @param {AbortSignal} [input.signal] - Aborts the call (the asker's time limit, or the meeting is gone)
- * @returns {Promise<{ tool: string, args: object } | { tool: 'none' }>} Throws
+ * @returns {Promise<{ tool: string, args: object } | { tool: 'none', why?: string }>} Throws
  *   (with a code: 'rate_limited', 'timeout', 'no_models', …) when no model answered.
  */
 const CHOOSE_TOOL_SYSTEM_PROMPT = `You are Arlo, an assistant in a meeting that is still going on. Someone asked you for something. Decide which one of your tools does what they asked, if any.
@@ -446,6 +450,8 @@ const toolDeadModels = new Set();
 const MAX_TOOL_REQUEST_CHARS = 1000;
 const MAX_TOOL_ARGUMENT_CHARS = 4000;
 const NO_TOOL = Object.freeze({ tool: 'none' });
+// Why a model's message picked no tool: a code, never anything the model wrote
+const noTool = (why) => ({ tool: 'none', why });
 
 /** Text that cannot close the block it is given in, or open the other one. */
 const withoutBlockMarkers = (value) => value.replace(/<\s*\/?\s*request\s*>/gi, ' ');
@@ -454,20 +460,22 @@ const withoutBlockMarkers = (value) => value.replace(/<\s*\/?\s*request\s*>/gi, 
 function readToolChoice(message, offered) {
   const call = Array.isArray(message?.tool_calls) ? message.tool_calls[0] : null;
   const fn = call !== null && typeof call === 'object' ? call.function : null;
-  if (fn === null || typeof fn !== 'object' || typeof fn.name !== 'string' || !offered.includes(fn.name)) return NO_TOOL;
+  // No tool call at all: this is also the model answering "none"
+  if (fn === null || typeof fn !== 'object' || typeof fn.name !== 'string') return noTool('no_call');
+  if (!offered.includes(fn.name)) return noTool('unknown_tool');
   let args = fn.arguments;
   if (args === undefined || args === null || (typeof args === 'string' && args.trim() === '')) {
     args = {};
   } else if (typeof args === 'string') {
-    if (args.length > MAX_TOOL_ARGUMENT_CHARS) return NO_TOOL;
+    if (args.length > MAX_TOOL_ARGUMENT_CHARS) return noTool('bad_args');
     try {
       args = JSON.parse(args);
     } catch {
-      return NO_TOOL;
+      return noTool('bad_args');
     }
   }
-  if (args === null || typeof args !== 'object' || Array.isArray(args)) return NO_TOOL;
-  if (JSON.stringify(args).length > MAX_TOOL_ARGUMENT_CHARS) return NO_TOOL;
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) return noTool('bad_args');
+  if (JSON.stringify(args).length > MAX_TOOL_ARGUMENT_CHARS) return noTool('bad_args');
   return { tool: fn.name, args };
 }
 

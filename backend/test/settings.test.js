@@ -55,6 +55,12 @@ test('without ZOOM_MCP_ENABLED the settings say that notes are not saved to Zoom
   assert.deepEqual(body.features.zoomDocs, { enabled: false });
 });
 
+test('without ZOOM_AI_SERVICES_KEY the settings say that OpenRouter writes the notes, and the privacy notice is the one it was', async () => {
+  const body = await (await fetch(`${srv.base}/api/auth/settings`)).json();
+  assert.deepEqual(body.features.ai, { provider: 'openrouter' });
+  assert.equal(body.privacyNotice, 'Arlo keeps this meeting\'s transcript and notes in memory while the meeting is running, and they are deleted when the meeting ends. Nothing is written to disk or kept between meetings.');
+});
+
 test('the privacy notice says what is held and when it is deleted', async () => {
   const body = await (await fetch(`${srv.base}/api/auth/settings`)).json();
   assert.match(body.privacyNotice, /in memory while the meeting is running/);

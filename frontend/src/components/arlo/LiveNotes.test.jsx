@@ -11,6 +11,7 @@ vi.mock('./NotesDocument', () => ({ default: () => <div data-testid="notes-docum
 vi.mock('./AskArlo', () => ({ default: () => <div data-testid="ask-arlo" /> }));
 vi.mock('./GithubResult', () => ({ default: () => <div data-testid="github-result" /> }));
 vi.mock('./ZoomDocResult', () => ({ default: () => <div data-testid="zoom-doc-result" /> }));
+vi.mock('./ZoomMeetingsResult', () => ({ default: () => <div data-testid="zoom-meetings-result" /> }));
 vi.mock('./WhoCanAsk', () => ({ default: () => <div data-testid="who-can-ask" /> }));
 vi.mock('./PostNotesToChat', () => ({ default: () => <button type="button">Post notes to chat</button> }));
 vi.mock('./OpenNotesForEveryone', () => ({ default: () => <button type="button">Open notes for everyone</button> }));

@@ -157,3 +157,12 @@ describe('notesToChatMessage (the notes as one Zoom chat message)', () => {
     expect(message.startsWith('Notes from Arlo\n')).toBe(true);
   });
 });
+
+test('who wrote the notes is kept only as one of the two known writers', () => {
+  const base = { summary: 'S.', decisions: [], actionItems: [] };
+  expect(cleanNotes({ ...base, by: 'zoom' }).by).toBe('zoom');
+  expect(cleanNotes({ ...base, by: 'openrouter' }).by).toBe('openrouter');
+  for (const by of ['Zoom', '<b>zoom</b>', true, { zoom: 1 }, null, undefined]) {
+    expect(Object.prototype.hasOwnProperty.call(cleanNotes({ ...base, by }), 'by')).toBe(false);
+  }
+});

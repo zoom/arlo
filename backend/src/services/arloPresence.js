@@ -30,6 +30,8 @@
 const { cleanName } = require('../lib/displayName');
 
 const WHO_CAN_ASK = new Set(['owner', 'anyone']);
+// Who can write a meeting's notes (an owner's choice, where the deployment has both)
+const NOTES_WRITERS = new Set(['zoom', 'openrouter']);
 
 const isUserId = (value) => typeof value === 'string' && value.length > 0;
 
@@ -100,6 +102,8 @@ function createArloPresence({ store, streams, findUserByZoomId, streamStatus }) 
       whoCanAsk: meta.whoCanAsk,
       // Whether the owners share the notes with everyone in the meeting
       notesShared: meta.notesShared === true,
+      // Who writes the notes, once an owner chose for this meeting
+      ...(NOTES_WRITERS.has(meta.notesBy) && { notesBy: meta.notesBy }),
     };
   }
 
@@ -125,6 +129,18 @@ function createArloPresence({ store, streams, findUserByZoomId, streamStatus }) 
 
   /** Whether the meeting's notes are shared with everyone in it. False once its data is gone. */
   const notesShared = (meetingId) => store.getMeta(meetingId).notesShared === true;
+
+  /**
+   * Choose who writes this meeting's notes and summaries: 'zoom' or
+   * 'openrouter'. Any owner may. Whether the deployment has both is not known
+   * here (services/aiProvider.js; the route asks it first). 'refused' for
+   * anyone else or another value; 'unchanged' when it was so already.
+   */
+  function setNotesBy(meetingId, userId, value) {
+    if (typeof value !== 'string' || !NOTES_WRITERS.has(value) || !isOwner(meetingId, userId)) return 'refused';
+    if (store.getMeta(meetingId).notesBy === value) return 'unchanged';
+    return store.setMeta(meetingId, { notesBy: value })?.notesBy === value ? 'changed' : 'refused';
+  }
 
   /**
    * Share the notes with everyone in the meeting, or stop. Any owner may.
@@ -202,6 +218,7 @@ function createArloPresence({ store, streams, findUserByZoomId, streamStatus }) 
     setDisplayName,
     setNotesShared,
     notesShared,
+    setNotesBy,
     isOwner,
     ownerUserIds,
     liveStreamOperator,

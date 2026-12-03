@@ -21,7 +21,8 @@ import {
 import { useTheme } from '../contexts/ThemeContext';
 import { useVertical } from '../contexts/VerticalContext';
 import { useDemoData } from '../hooks/useDemoData';
-import { useServerSettings } from '../contexts/ServerSettingsContext';
+import { useServerSettings, useNotesProvider } from '../contexts/ServerSettingsContext';
+import { useArlo } from '../contexts/ArloContext';
 import { useComplianceSettings } from '../hooks/useComplianceSettings';
 import { useMeeting } from '../contexts/MeetingContext';
 import { useZoomSdk } from '../contexts/ZoomSdkContext';
@@ -63,6 +64,27 @@ export default function SettingsView() {
   const { vertical } = useVertical();
   const { showDemoData, setShowDemoData, demoDataAvailable } = useDemoData();
   const { autoStartAvailable } = useServerSettings();
+  // Who writes the notes on this deployment: said only where it is Zoom AI Services
+  const notesProvider = useNotesProvider();
+  // On such a deployment an owner chooses for their meeting: Zoom AI Services
+  // (when nobody chose) or OpenRouter. The server decides who is an owner
+  const { role: arloRole, present: arloPresent, notesBy, setNotesBy } = useArlo();
+  const mayChooseNotesWriter = notesProvider === 'zoom' && arloRole === 'owner' && arloPresent === true;
+  const [notesByBusy, setNotesByBusy] = useState(false);
+  const [notesByFailed, setNotesByFailed] = useState(false);
+  const chooseNotesWriter = async (zoom) => {
+    if (notesByBusy) return;
+    setNotesByBusy(true);
+    setNotesByFailed(false);
+    try {
+      const taken = await setNotesBy(zoom ? 'zoom' : 'openrouter');
+      if (!taken) setNotesByFailed(true);
+    } catch {
+      setNotesByFailed(true);
+    } finally {
+      setNotesByBusy(false);
+    }
+  };
   const { complianceEnabled, setComplianceEnabled } = useComplianceSettings();
   const { meetingId, rtmsActive, rtmsLoading, startRTMSViaAPI, stopRTMSViaAPI, apiActionLoading, apiActionError } = useMeeting();
   const { runningContext } = useZoomSdk();
@@ -532,6 +554,39 @@ export default function SettingsView() {
         <h2 className="text-serif text-xl">AI Configuration</h2>
         <Card>
           <div className="settings-card-inner">
+            {notesProvider === 'zoom' && !mayChooseNotesWriter && (
+              <p className="settings-field-help">
+                Notes and summaries are written by Zoom AI Services. Questions to Arlo are answered through OpenRouter.
+              </p>
+            )}
+            {mayChooseNotesWriter && (
+              <div className="settings-toggle-row">
+                <div className="settings-toggle-text">
+                  <label className="text-sans font-medium" htmlFor="notes-by-zoom">
+                    Notes by Zoom AI Services
+                  </label>
+                  <p className="text-sans text-sm text-muted">
+                    For this meeting. Off: OpenRouter writes the notes and summaries, from the next update on. Questions to Arlo are answered through OpenRouter either way.
+                  </p>
+                  {notesByFailed && (
+                    <p className="text-sans text-sm text-muted" role="alert">
+                      Could not change who writes the notes. Try again.
+                    </p>
+                  )}
+                </div>
+                <label className="settings-toggle">
+                  <input
+                    type="checkbox"
+                    id="notes-by-zoom"
+                    checked={notesBy !== 'openrouter'}
+                    disabled={notesByBusy}
+                    onChange={(e) => chooseNotesWriter(e.target.checked)}
+                  />
+                  <span className="settings-toggle-track" />
+                  <span className="settings-toggle-thumb" />
+                </label>
+              </div>
+            )}
             <div className="settings-field">
               <label className="text-sans font-medium" htmlFor="provider">
                 AI Provider

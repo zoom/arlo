@@ -130,6 +130,12 @@ function setup(options = {}) {
 const onOff = (thinking) => thinking.filter((told, i) => i === 0 || told[2] !== thinking[i - 1][2]);
 
 const ACTION_KEYS = ['id', 'at', 'tool', 'label', 'askedBy', 'channel', 'status', 'public'];
+/**
+ * For JSON.stringify: an owners-only action carries what the speaker said
+ * (`heard`), by design. Left out where a test checks that nothing a model
+ * wrote is in the record; so are ids, which are random.
+ */
+const exceptHeard = (key, value) => (key === 'heard' || key === 'id' ? undefined : value);
 
 /**
  * A spoken request that no tool fits ended as it must: nothing in the meeting
@@ -139,9 +145,11 @@ const ACTION_KEYS = ['id', 'at', 'tool', 'label', 'askedBy', 'channel', 'status'
 function assertNotUnderstood(s, res, message) {
   assert.deepEqual([res.status, res.tool, res.code], ['failed', 'none', 'no_tool'], message);
   assert.deepEqual(Object.keys(res).sort(), ['action', 'code', 'status', 'tool'], message);
+  // what Arlo heard goes with it, for the owners (its text is the caller's to check)
+  assert.equal(typeof res.action.heard, 'string', message);
   assert.deepEqual(
-    { ...res.action, id: null, at: null },
-    { id: null, at: null, tool: 'none', label: 'Could not understand a request', askedBy: 'Ben', channel: 'voice', status: 'failed', public: false },
+    { ...res.action, id: null, at: null, heard: null },
+    { id: null, at: null, tool: 'none', label: 'Could not understand a request', askedBy: 'Ben', channel: 'voice', status: 'failed', public: false, heard: null },
     message,
   );
   assert.deepEqual(s.store.listActions(M).at(-1), res.action, message);
@@ -916,7 +924,7 @@ test('the model that picks fails: a typed question is still answered, a spoken r
   const stored = s.store.listActions(M)[before];
   assert.deepEqual(
     { ...stored, id: null, at: null },
-    { id: null, at: null, tool: 'none', label: 'Could not understand a request', askedBy: 'Ben', channel: 'voice', status: 'failed', public: false },
+    { id: null, at: null, tool: 'none', label: 'Could not understand a request', askedBy: 'Ben', channel: 'voice', status: 'failed', public: false, heard: 'when do we ship?' },
   );
   assert.deepEqual(s.t.handed, []);
   assert.deepEqual(s.t.did.at(-1), { meetingId: M, action: stored, audience: { everyone: false, userIds: ['user-ana'] } });
@@ -938,7 +946,7 @@ test('a spoken request no tool fits: the log says why, with a tool\'s name only 
   // a tool of ours, called with arguments that are not allowed: its name, and nothing of the arguments
   s.picks('post_to_chat', { message: 'SECRET-MESSAGE', to: 'everyone' });
   assertNotUnderstood(s, await s.said('post the SPOKEN-WORDS to the chat'));
-  assert.deepEqual(lines, ['Arlo agent: nothing to do for a spoken request (invalid call of post_to_chat)']);
+  assert.deepEqual(lines, ['Arlo agent: nothing to do for a spoken request (invalid call of post_to_chat; 7 words, closed by unknown)']);
 
   // a name that is no tool of ours is a model's own word: never logged
   for (const pick of [
@@ -953,7 +961,7 @@ test('a spoken request no tool fits: the log says why, with a tool\'s name only 
     lines.length = 0;
     s.t.choose = async () => pick;
     assertNotUnderstood(s, await s.said('do the SPOKEN-WORDS thing'), JSON.stringify(pick));
-    assert.deepEqual(lines, ['Arlo agent: nothing to do for a spoken request (no tool fits)'], JSON.stringify(pick));
+    assert.deepEqual(lines, ['Arlo agent: nothing to do for a spoken request (no tool fits: unknown; 5 words, closed by unknown)'], JSON.stringify(pick));
   }
 
   // a typed request no tool fits is answered as before, and logs no such line
@@ -1706,7 +1714,7 @@ test('a reaction that is not one of the six is no tool: nothing is sent, and no 
   assert.deepEqual(s.t.approval, []);
   assert.equal(s.store.listActions(M).some((action) => action.tool === 'send_reaction' || action.public === true), false);
   // no emoji and no word of a model's in the record, or in what the panels were told
-  assert.equal(/\u{1F480}|skull|thumbs|mute|constructor|__proto__/iu.test(JSON.stringify([s.store.listActions(M), s.t.did, s.t.steps])), false);
+  assert.equal(/\u{1F480}|skull|thumbs|mute|constructor|__proto__/iu.test(JSON.stringify([s.store.listActions(M), s.t.did, s.t.steps], exceptHeard)), false);
 });
 
 test('a reaction, spoken or not in what was typed: the sheet names the reaction, and it is sent as the owner who agreed', async () => {
@@ -1866,7 +1874,7 @@ test('a hostile name to mute is no tool at all: nobody is muted and nothing of i
   assert.deepEqual(s.t.approval, []);
   assert.equal(s.store.listActions(M).some((action) => action.tool === 'mute_participant' || action.public === true), false);
   // nothing of the name in the record, in what the panels were told, or in a step
-  assert.equal(/Danny|reversed|Mute everyone|DDDD/.test(JSON.stringify([s.store.listActions(M), s.t.did, s.t.steps])), false);
+  assert.equal(/Danny|reversed|Mute everyone|DDDD/.test(JSON.stringify([s.store.listActions(M), s.t.did, s.t.steps], exceptHeard)), false);
 
   // a name at the limit is a name: shown whole on the sheet, cut in the step
   const long = `Danny ${'R'.repeat(94)}`;
@@ -2081,7 +2089,7 @@ test('an issue number that is not one, or a URL or a repository from a model, is
     assert.equal(s.store.listActions(M).some((action) => action.tool === 'open_issue' || action.public === true), false);
     // no number and no URL in the record, in what the panels were told, or in a step
     // (ids are random and can contain "4217" by chance: left out)
-    assert.equal(/4217|evil|https?:|github|issues\//i.test(JSON.stringify([s.store.listActions(M), s.t.did, s.t.steps], (key, value) => (key === 'id' ? undefined : value))), false);
+    assert.equal(/4217|evil|https?:|github|issues\//i.test(JSON.stringify([s.store.listActions(M), s.t.did, s.t.steps], exceptHeard)), false);
   }
 });
 
@@ -2097,7 +2105,7 @@ test('without a GitHub repository there is no such tool, whatever a model picks'
     assertNotUnderstood(s, await s.said('open issue 4217 and share it'));
     assert.deepEqual(s.t.handed, []);
     assert.deepEqual(s.t.approval, []);
-    assert.equal(/4217|open_issue|github/i.test(JSON.stringify([s.store.listActions(M), s.t.did, s.t.steps], (key, value) => (key === 'id' ? undefined : value))), false);
+    assert.equal(/4217|open_issue|github/i.test(JSON.stringify([s.store.listActions(M), s.t.did, s.t.steps], exceptHeard)), false);
   }
 });
 

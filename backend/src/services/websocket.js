@@ -608,9 +608,15 @@ function sendArloThinking(meetingId, userIds, on, detail) {
 function sendArloDid(meetingId, action, { everyone = false, userIds = [] } = {}) {
   const told = userIdSet(userIds);
   if (everyone !== true && told.size === 0) return 0;
+  // What Arlo heard of a request (`heard`) is for owners: never in a message to everyone
+  let sent = action;
+  if (everyone === true && action !== null && typeof action === 'object' && 'heard' in action) {
+    const { heard: _heard, ...rest } = action;
+    sent = rest;
+  }
   return sendToMeetingSockets(meetingId, (ws) => (
     ws.allowedMeetingId === meetingId && (everyone === true || told.has(userOf(ws)))
-      ? { type: 'arlo.did', data: { meetingId, action } }
+      ? { type: 'arlo.did', data: { meetingId, action: sent } }
       : null
   ));
 }

@@ -41,7 +41,7 @@ test('a request in one line that ends its sentence is heard at once', () => {
   const { say, heard, pending } = setup();
   say('Arlo, what did we decide about the launch?');
   assert.deepEqual(heard, [{
-    meetingId: M, text: 'what did we decide about the launch?', speakerId: '7', speakerLabel: 'Priya', at: 1_000_000,
+    meetingId: M, text: 'what did we decide about the launch?', speakerId: '7', speakerLabel: 'Priya', at: 1_000_000, closedBy: 'sentence',
   }]);
   assert.equal(pending().length, 0);
 });
@@ -354,4 +354,70 @@ test('nothing is logged', () => {
     Object.assign(console, real);
   }
   assert.deepEqual(seen, []);
+});
+
+// --- what ended the hearing (`closedBy`): for the agent's log, a word and never content ---
+
+const closings = (heard) => heard.map((one) => [one.text, one.closedBy]);
+
+test('closedBy "sentence": a sentence ended and the request has three words or more', () => {
+  const { say, heard } = setup();
+  say('Arlo, share the notes in chat. And then we go on.');
+  assert.deepEqual(closings(heard), [['share the notes in chat.', 'sentence']]);
+});
+
+test('closedBy "quiet": the speaker said nothing more for the settle time', () => {
+  const { say, heard, advance } = setup();
+  say('Arlo summarize the meeting');
+  advance(1800);
+  assert.deepEqual(closings(heard), [['summarize the meeting', 'quiet']]);
+});
+
+test('closedBy "other_speaker": someone else talked, with or without a request of their own', () => {
+  const { say, heard } = setup();
+  say('Arlo, let Tomasz');
+  say('sorry, one second', '9', 'Keiko');
+  assert.deepEqual(closings(heard), [['let Tomasz', 'other_speaker']]);
+  say('Arlo, share the');
+  say('Arlo, summarize the meeting so far.', '9', 'Keiko');
+  assert.deepEqual(closings(heard).slice(1), [['share the', 'other_speaker'], ['summarize the meeting so far.', 'sentence']]);
+});
+
+test('closedBy "again": the same speaker said "Arlo, …" again', () => {
+  const { say, heard, advance } = setup();
+  say('Arlo, wait. Arlo, share the notes');
+  assert.deepEqual(closings(heard), [['wait.', 'again']]);
+  // also in a later line of theirs
+  say('Arlo, post that');
+  assert.deepEqual(closings(heard).slice(1), [['share the notes', 'again']]);
+  advance(1800);
+  assert.deepEqual(closings(heard).slice(2), [['post that', 'quiet']]);
+});
+
+test('closedBy "max_time": the speaker kept talking past the time limit', () => {
+  const { say, heard, advance } = setup();
+  say('Arlo, tell me');
+  for (let i = 0; i < 11; i += 1) { advance(1000); say('and also'); }
+  advance(1000);
+  assert.deepEqual(heard.map((one) => one.closedBy), ['max_time']);
+});
+
+test('closedBy "max_chars": the request is as long as one may be, sentence end or not', () => {
+  const { say, heard } = setup();
+  say(`Arlo, ${'word '.repeat(200)}`);
+  assert.deepEqual(heard.map((one) => one.closedBy), ['max_chars']);
+  const across = setup({ maxChars: 20 });
+  across.say('Arlo, one two');
+  across.say('three four five six seven.');
+  assert.deepEqual(closings(across.heard), [['one two three four f', 'max_chars']]);
+});
+
+test('every request heard says what closed it, as one of six words', () => {
+  const { say, heard, advance } = setup();
+  say('Arlo, what did we decide? Arlo, wait. Arlo, share');
+  say('hm', '9', 'Keiko');
+  say('Arlo summarize');
+  advance(1800);
+  assert.equal(heard.length, 4);
+  for (const one of heard) assert.ok(['sentence', 'quiet', 'other_speaker', 'again', 'max_time', 'max_chars'].includes(one.closedBy), one.closedBy);
 });

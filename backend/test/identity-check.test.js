@@ -51,7 +51,7 @@ test('the store keeps at most 20 identities per meeting, rebuilt from known fiel
   assert.equal(store.listIdentities('M1')[1].participantId, 'p1');
   assert.equal(store.getIdentityCheck('M1').lines, 0);
   // the meeting's other facts are as they were
-  assert.deepEqual(Object.keys(store.getMeta('M1')).sort(), ['notesShared', 'ownerName', 'ownerNames', 'ownerUserId', 'whoCanAsk']);
+  assert.deepEqual(Object.keys(store.getMeta('M1')).sort(), ['notesBy', 'notesShared', 'ownerName', 'ownerNames', 'ownerUserId', 'whoCanAsk']);
 
   store.deleteMeeting('M1');
   assert.deepEqual(store.listIdentities('M1'), []);

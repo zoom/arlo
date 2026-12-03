@@ -3,7 +3,7 @@
  * /api/meetings/by-zoom-id/:zoomMeetingId/arlo
  *
  *   GET  /state     what this panel is told: is Arlo here, and what is this person to it
- *   PUT  /settings  { whoCanAsk?: 'owner' | 'anyone', displayName?: string, shareNotes?: boolean }, owners only
+ *   PUT  /settings  { whoCanAsk?: 'owner' | 'anyone', displayName?: string, shareNotes?: boolean, notesBy?: 'zoom' | 'openrouter' }, owners only
  *   GET  /notes     the live notes: owners, and everyone in the meeting while the notes are shared
  *   POST /ask       { question }: a typed request to Arlo; a question is answered from the stored
  *                   transcript, private to the asker
@@ -44,6 +44,7 @@ const {
 } = require('../services/approvals');
 const { broadcastArloState, sendApprovalOpened } = require('../services/websocket');
 const { shareNotes } = require('../services/notesSharing');
+const { getAiProvider } = require('../services/aiProvider');
 const { getAgentRuntime } = require('../services/agent');
 const { REPLIES, couldNot, noHands } = require('../services/agent/texts');
 const { RESULT_CODES } = require('../services/agent/hands');
@@ -56,7 +57,8 @@ const router = express.Router({ mergeParams: true });
 const WHO_CAN_ASK = new Set(['owner', 'anyone']);
 const MAX_QUESTION_CHARS = 500;
 const MAX_DISPLAY_NAME_CHARS = 100;
-const SETTINGS_FIELDS = ['whoCanAsk', 'displayName', 'shareNotes'];
+const SETTINGS_FIELDS = ['whoCanAsk', 'displayName', 'shareNotes', 'notesBy'];
+const NOTES_WRITERS = new Set(['zoom', 'openrouter']);
 const IDENTITY_FIELDS = ['participantUUID', 'participantId', 'screenName'];
 const MAX_IDENTITY_CHARS = 200;
 // C0 and C1 control characters and DEL
@@ -121,7 +123,10 @@ router.get('/state', optionalAuth, requireMeetingAccess, (req, res) => {
 
 /**
  * PUT /settings
- * { whoCanAsk?, displayName?, shareNotes? }: at least one, nothing else.
+ * { whoCanAsk?, displayName?, shareNotes?, notesBy? }: at least one, nothing else.
+ * `notesBy` ('zoom' or 'openrouter') chooses who writes this meeting's notes
+ * and summaries from the next run on, only on a deployment with Zoom AI
+ * Services (400 elsewhere); the state then carries `notesBy`.
  * `whoCanAsk` changes who may ask Arlo. `shareNotes` (true or false) shares the
  * live notes with everyone in the meeting who has Arlo open, or stops; see
  * shareNotes() above. `displayName` is the caller's own name
@@ -138,7 +143,7 @@ router.put('/settings', requireAuth, requireMeetingAccess, requireJson, (req, re
   }
   // Everything is validated before anything is changed
   if (!hasOnlySomeOf(req.body, SETTINGS_FIELDS)) {
-    return invalid(res, 'Send whoCanAsk, displayName, shareNotes, or several of them, and nothing else');
+    return invalid(res, 'Send whoCanAsk, displayName, shareNotes, notesBy, or several of them, and nothing else');
   }
   const hasOwn = (key) => Object.prototype.hasOwnProperty.call(req.body, key);
   const whoCanAsk = hasOwn('whoCanAsk') ? req.body.whoCanAsk : undefined;
@@ -153,8 +158,25 @@ router.put('/settings', requireAuth, requireMeetingAccess, requireJson, (req, re
   if (sharing !== undefined && typeof sharing !== 'boolean') {
     return invalid(res, 'shareNotes must be true or false');
   }
+  const notesBy = hasOwn('notesBy') ? req.body.notesBy : undefined;
+  if (notesBy !== undefined && (typeof notesBy !== 'string' || !NOTES_WRITERS.has(notesBy))) {
+    return invalid(res, 'notesBy must be "zoom" or "openrouter"');
+  }
+  // Only where the deployment has both writers (services/aiProvider.js decides)
+  if (notesBy !== undefined && getAiProvider().canChoose !== true) {
+    return invalid(res, 'This deployment has one writer for the notes.');
+  }
 
   let changed = false;
+  if (notesBy !== undefined) {
+    const outcome = presence.setNotesBy(meetingId, req.user.id, notesBy);
+    if (outcome === 'refused') return forbidden(res, NOT_AN_OWNER);
+    if (outcome === 'changed') {
+      // That it happened: no name, and the next notes run is the new writer's
+      console.log('Arlo setting changed: who writes the notes');
+      changed = true;
+    }
+  }
   if (whoCanAsk !== undefined) {
     if (!presence.setWhoCanAsk(meetingId, req.user.id, whoCanAsk)) {
       // The meeting's data went between the two checks

@@ -42,9 +42,9 @@ export function connectStartUrl(url, origin = window.location.origin) {
  */
 function parseZoom(zoom) {
   if (zoom === null || typeof zoom !== 'object' || Array.isArray(zoom) || typeof zoom.available !== 'boolean') {
-    return { available: false, docs: false };
+    return { available: false, docs: false, meetings: false };
   }
-  return { available: zoom.available, docs: zoom.available && zoom.docs === true };
+  return { available: zoom.available, docs: zoom.available && zoom.docs === true, meetings: zoom.available && zoom.meetings === true };
 }
 
 /**

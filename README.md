@@ -42,7 +42,7 @@ This version has no database. A meeting's transcript, notes and record are held 
 - Someone who opens Arlo mid-meeting, or reconnects, sees what was said so far.
 - Nothing is written to disk. Nothing carries from one meeting to the next. A server restart clears everything.
 - Meeting history, search across transcripts, highlights, export and the upcoming-meetings list need stored data and are off.
-- Transcript text is sent to the configured AI provider (OpenRouter) to write notes and answers. That provider's retention terms apply to what it receives.
+- Transcript text is sent to the configured AI provider (OpenRouter) to write notes and answers. That provider's retention terms apply to what it receives. With `ZOOM_AI_SERVICES_KEY` set, the notes and summaries are written by Zoom AI Services instead (see [Zoom AI Services mode](#zoom-ai-services-mode)); questions to Arlo still send transcript text to OpenRouter.
 
 To add persistence, put a database behind the meeting store interface in `backend/src/storage/` and store only what users consent to.
 
@@ -100,6 +100,8 @@ A model picks one tool from a fixed table (`backend/src/services/agent/tools.js`
 
 
 To open an issue, Arlo takes a number and nothing else. The server builds the URL from the configured repository; a model or a speaker never supplies a URL or a repository. Nothing calls the GitHub API.
+
+"Arlo, when did we last meet about pricing?" and "what came out of last week's sync?" go to the same MCP server with the same sign-in (`search_meetings`, `get_meeting_assets`). Arlo keeps only each meeting's topic, time and length and the summary's text, shows them to the one owner whose Zoom account was asked, and gives them to no model, the chat or the meeting record.
 
 To save the notes as a Zoom Doc, the server writes the meeting's current notes into a new document through Zoom's MCP server (`https://mcp.zoom.us/mcp/zoom/streamable`), as the owner who approved the sheet and with the Zoom access token Arlo already holds for that owner from its own sign-in. There is no token of the deployment's and no separate connect step: the Zoom app needs the scope `docs:write:import`, and Settings shows whether your sign-in has it. A model picks only a title and whether the document is opened or its link posted; the notes text is escaped so it stays text, the document is created once and never retried, and Zoom's answer is used only if it is a link under `zoom.us`. The new document is private to its creator: people can open a posted link once the owner gives them access in Zoom Docs. The title and the link go to that owner's panel and are never in the meeting record or the logs.
 
@@ -230,18 +232,38 @@ Optional:
 | `OPENROUTER_API_KEY` | none | Free models work without a key, with lower rate limits |
 | `OPENROUTER_MODELS` | see `.env.example` | The models the server may use, comma separated |
 | `DEFAULT_MODEL`, `FALLBACK_MODEL` | see `.env.example` | Must be in `OPENROUTER_MODELS` |
-| `NOTES_MODEL` | `DEFAULT_MODEL` | The model that writes the live notes and answers questions. Must be in `OPENROUTER_MODELS` |
+| `NOTES_MODEL` | `DEFAULT_MODEL` | The model that writes the live notes and answers questions. Must be in `OPENROUTER_MODELS`. In Zoom AI Services mode it only answers questions |
+| `ZOOM_AI_SERVICES_KEY` | none | A secret. A Zoom AI Services API key (20 to 4000 visible ASCII characters). With it the live notes and "summarize so far" are written by Zoom's Summarizer and the notes' decisions graded by Zoom's Decisions API. See [Zoom AI Services mode](#zoom-ai-services-mode) |
 | `AGENT_MODEL` | `DEFAULT_MODEL` | The model that picks a tool when someone asks Arlo for something. Must be in `OPENROUTER_MODELS`. Choose it with the [model test](#choosing-the-agents-model) |
 | `NOTES_INTERVAL_MS` | `45000` | How often the notes are rewritten while people talk (15000 to 600000). Each run is a model call |
 | `APPROVAL_EXPIRY_MS` | `60000` | How long an approval sheet waits for an answer (100 to 600000) |
 | `GITHUB_DEFAULT_REPO` | none | `owner/name`. With it Arlo can open an issue of that repository by number. Without it there is no such tool |
-| `ZOOM_MCP_ENABLED` | `false` | `true` lets Arlo save the notes as a Zoom Doc in the approving owner's account. Needs the Zoom scope `docs:write:import`. Without it there is no such tool |
+| `ZOOM_MCP_ENABLED` | `false` | `true` lets Arlo use Zoom's MCP server as the owner who asks or agrees: save the notes as a Zoom Doc in their account (scope `docs:write:import`), and look up their past meetings and Zoom's summary of one (scopes `meeting:read:search`, `meeting:read:assets`). Without it there are no such tools |
 | `AUTO_START_RTMS` | `false` | `true` requests transcription as soon as someone opens Arlo. Off by default: a person clicks first |
 | `ALLOW_OWN_ARLO_STREAM` | `true` | `false` hides "Take notes yourself" for people in a meeting where someone else runs Arlo. See [Known Limits](#known-limits) |
 | `MEETING_FLUSH_GRACE_MS` | `120000` | How long a meeting's data is kept after its stream stopped and the last panel disconnected |
 | `LOG_LEVEL` | `info` | `debug` adds request shapes. No level logs transcript text, names or tokens |
 
 A value outside its range is ignored with a warning and the default is used.
+
+#### Zoom AI Services mode
+
+With `ZOOM_AI_SERVICES_KEY` set, Arlo is a hybrid. One file decides which provider does which job (`backend/src/services/aiProvider.js`):
+
+| Job | Without the key | With the key |
+|---|---|---|
+| Live notes | OpenRouter (`NOTES_MODEL`) | Zoom Summarizer, task `full_summary`; decisions graded by the Zoom Decisions API |
+| "Arlo, summarize so far" | OpenRouter | Zoom Summarizer, task `recap` |
+| Answers to questions | OpenRouter | OpenRouter |
+| Picking a tool | OpenRouter (`AGENT_MODEL`) | OpenRouter |
+
+- Every notes run sends the meeting's transcript (the newest 90 KB, as "Name: text" lines) to `https://api.zoom.us/v2/aiservices/summarizer/summarize`. The notes are rebuilt from the Markdown Zoom answers with: the summary from `# Recap`, the action items from `# Action Items` (the person in bold above an item is its owner). Zoom writes no decisions: the sentences under `# Summary` (the first 10) are each put to `…/aiservices/decisions/decide`, and one is a decision at a probability of 0.8 or more.
+- No silent fallback: when Zoom fails, the notes there were are kept and the run is tried again later (after a 429, no sooner than `Retry-After`); a summary request fails. OpenRouter is never given the transcript in Zoom's place.
+- What Zoom answers is treated as untrusted text: known sections only, plain text, capped, never HTML.
+- The key is sent only to `https://api.zoom.us`, in the `x-api-key` header, and is never logged. The transcript and Zoom's answers are never logged either: a failed run logs the provider and a code.
+- The panel shows "Notes by Zoom AI Services" under the notes Zoom wrote, and Settings says who writes what. Without the key nothing on screen changes.
+- The person who brought Arlo in can switch "Notes by Zoom AI Services" off in Settings: OpenRouter then writes that meeting's notes and summaries from the next update on. Every meeting starts with it on.
+- `docker-compose exec backend node scripts/zoom-ai-check.js` asks both APIs about a made-up conversation and prints how each call ended, never the key.
 
 ---
 
@@ -269,6 +291,7 @@ In [Zoom Marketplace](https://marketplace.zoom.us/) → Your App. Replace `YOUR-
 - `user:read:user` — Read user profile (optional)
 - `meeting:write:open_app` / `meeting:delete:open_app` — Auto-open in a meeting (optional; needs the database version)
 - `meeting:update:participant_rtms_app_status` — Start and stop RTMS through Zoom's REST API (optional; used by the developer tools)
+- `meeting:read:search`, `meeting:read:assets` — Look up the user's past meetings and Zoom's summary of one (optional; only with `ZOOM_MCP_ENABLED=true`)
 - `docs:write:import` — Create a Zoom Doc from the notes (optional; only with `ZOOM_MCP_ENABLED=true`). People who installed the app before the scope was added authorize again from Settings
 
 </details>
@@ -373,7 +396,7 @@ The gear icon opens Settings. Most of it belongs to the classic dashboard.
 | **Show sample data** | Shown only in demo mode. Example data for the classic dashboard; off by default |
 | **Auto-open in meetings** | Needs the database version |
 | **Start transcription when you open this app** | Shown only when the deployment sets `AUTO_START_RTMS=true` |
-| **AI Configuration** | The provider is OpenRouter. The model chosen here is tried first for the classic dashboard's AI features; the live notes and the agent use the server's `NOTES_MODEL` and `AGENT_MODEL` |
+| **AI Configuration** | The provider is OpenRouter. The model chosen here is tried first for the classic dashboard's AI features; the live notes and the agent use the server's `NOTES_MODEL` and `AGENT_MODEL`. In Zoom AI Services mode the person who brought Arlo in has a switch, "Notes by Zoom AI Services", for the current meeting; everyone else reads one sentence saying that Zoom AI Services write the notes and summaries |
 | **Chat Notifications** | Messages your panel sends to the Zoom chat when your transcription starts, pauses, resumes, stops or restarts, with editable texts |
 | **Show Arlo Responses** | Classic dashboard: show or hide its voice command responses |
 | **Start/Stop via REST API** | Developer tool: control RTMS through Zoom's REST API instead of the client SDK |
@@ -471,9 +494,9 @@ See [docs/TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md) for more. Parts of it d
 ```
 backend/                 Express API, WebSocket server, no database
   src/services/agent/    Arlo's agent: request detection, tool table, policy, texts
-  src/services/          Notes engine, approvals, streams, meeting lifecycle
+  src/services/          Notes engine, approvals, streams, meeting lifecycle, the AI provider switch
   src/storage/           In-memory meeting store
-  scripts/               agent-eval.js (the model test)
+  scripts/               agent-eval.js (the model test), zoom-ai-check.js (Zoom AI Services)
 frontend/                React Zoom App (Vite)
   src/components/arlo/   The Arlo screens
   src/lib/               Screen choice, SDK actions, Dynamic Indicator, Collaborate
@@ -503,7 +526,7 @@ npm run build -w frontend            # Production build
 | Frontend | React 18, Vite, Zoom Apps SDK, Base UI |
 | Backend | Node.js 22, Express |
 | Storage | In memory |
-| AI | OpenRouter (free models available) |
+| AI | OpenRouter (free models available); optionally Zoom AI Services for notes and summaries |
 | Real-time | WebSocket, `@zoom/rtms` |
 
 ### Documentation
@@ -521,6 +544,7 @@ npm run build -w frontend            # Production build
 
 - **Collaborate mode** ("Open notes for everyone") has not been run in a real meeting. Not known: whether the open app switches to Collaborate in place or is loaded anew, whether the meeting id can be read there, and what the app context looks like. If it differs from what the code assumes, the document shows an access notice instead of the notes. A second owner probably cannot end a Collaborate session they did not start.
 - **Dynamic Indicator styling and the timer** rest on guesses about Zoom's API (color format, timer units, how a text update affects a running timer). They are collected in one place, `INDICATOR_GUESSES` in `frontend/src/lib/dynamicIndicator.js`.
+- **Zoom AI Services mode** was built from two real calls with made-up input (`backend/scripts/zoom-ai-check.js`) and has not been run in a real meeting. Not known: how the summarizer's Markdown looks for a long or a non-English meeting, how a refusal from the Decisions API is written, and the rate limits. The notes are asked for in English (`en-US`). Decisions are whole sentences of Zoom's summary, so they read longer than a model's own list, and a meeting longer than 90 KB of transcript is summarized from its newest part.
 - **Several people using Arlo at once.** Arlo learns of a stream, and whose it is, from Zoom's `meeting.rtms_started` webhook. In a test with two users of the app in one meeting, the second person's start produced no second webhook. Without it Arlo cannot tell whose stream it is, so the second person does not become an owner: "Take notes yourself" ends in a message that Arlo has not joined, with "Try again". The first person's Arlo is not affected, and the second person can still ask for the notes. `ALLOW_OWN_ARLO_STREAM=false` hides the action.
 
 **Limits of the platform.**
@@ -551,7 +575,7 @@ npm run build -w frontend            # Production build
 ZOOM_HOST=zoomgov.com
 ```
 
-Create your app in the [Zoom for Government Marketplace](https://marketplace.zoomgov.com/) and use ZfG URLs in your configuration. RTMS availability on ZfG may differ; contact your Zoom representative.
+Create your app in the [Zoom for Government Marketplace](https://marketplace.zoomgov.com/) and use ZfG URLs in your configuration. RTMS availability on ZfG may differ; contact your Zoom representative. Zoom AI Services mode calls `https://api.zoom.us` whatever `ZOOM_HOST` is: leave `ZOOM_AI_SERVICES_KEY` unset on a ZfG deployment.
 
 ---
 

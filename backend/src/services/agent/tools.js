@@ -50,12 +50,18 @@
  * the connector's own reader (readArgs, services/connectors/zoom.js). It
  * always needs the approval sheet.
  *
+ * zoom_find_meetings and zoom_meeting_summary (the asker's past Zoom
+ * meetings) are in the table with the same switch. A model gives words to
+ * search by and one of three time windows, and nothing else: never a meeting
+ * id, a date or a URL (readMeetingArgs, services/connectors/zoomMeetings.js).
+ *
  * This file has no code that runs a tool.
  */
 const { showableName } = require('../../lib/displayName');
 const { readGithubRepo, normalizeIssueNumber, MAX_ISSUE_NUMBER } = require('../../lib/github');
 const { readArgs: readGithubArgs } = require('../connectors/github');
 const { readArgs: readZoomArgs, THEN: ZOOM_THEN, MAX_TITLE_CHARS: MAX_DOC_TITLE_CHARS } = require('../connectors/zoom');
+const { readMeetingArgs, WHEN: ZOOM_WHEN, MAX_QUERY_CHARS: MAX_MEETING_QUERY_CHARS } = require('../connectors/zoomMeetings');
 const {
   NOT_IN_TEXT, chatText, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_ANSWER_CHARS, REACTION_NAMES, TIMER_MIN_MINUTES, TIMER_MAX_MINUTES, issueSheetBody,
 } = require('./texts');
@@ -225,6 +231,31 @@ const TABLE = deepFreeze([
     connector: 'github',
   },
   {
+    name: 'zoom_find_meetings',
+    // The server asks Zoom's MCP server, as the owner who typed it or agreed
+    // to it, with that owner's own Zoom sign-in. What comes back goes to that
+    // owner's panel and nowhere else, and to no model
+    description: 'List the past Zoom meetings of the person who uses Arlo. Use when asked which meetings there were, or when an earlier meeting about something took place, like when did we last meet about pricing, or what meetings did I have last week. Not for anything said in this meeting (that is answering from the meeting), not for what an earlier meeting decided (that is the summary of a past meeting), and not when an earlier meeting is only mentioned, like we met about pricing last week.',
+    parameters: parameters({
+      query: text('Words to look for in the meetings, only when the asker gave some, like pricing. Otherwise leave it out. Never a date.', MAX_MEETING_QUERY_CHARS),
+      when: oneOf('How far back to look, only when the asker said: last_7_days for this or last week, last_30_days for this or last month, last_90_days for longer ago. Otherwise leave it out.', ZOOM_WHEN),
+    }, ['query', 'when']),
+    runs: 'server',
+    changesMeeting: false,
+    connector: 'zoom_meetings',
+  },
+  {
+    name: 'zoom_meeting_summary',
+    description: 'Show the summary Zoom wrote of one earlier meeting. Use when asked what came out of, what was decided in, or for the summary or recap of an earlier meeting, like what came out of last week\'s pricing sync, or what did we decide in the last roadmap meeting. Not for a summary of this meeting (that is summarizing so far), and not for a question about what was said in this meeting.',
+    parameters: parameters({
+      query: text('The words the asker used for which meeting it is, like pricing sync. 2 to 100 characters. Never a date.', MAX_MEETING_QUERY_CHARS),
+      when: oneOf('How far back to look, only when the asker said: last_7_days for this or last week, last_30_days for this or last month, last_90_days for longer ago. Otherwise leave it out.', ZOOM_WHEN),
+    }, ['when']),
+    runs: 'server',
+    changesMeeting: false,
+    connector: 'zoom_meetings',
+  },
+  {
     name: 'zoom_save_notes',
     // Always after the approval sheet. The server writes the notes into a new
     // Zoom Doc of the owner who agreed, with that owner's own Zoom sign-in;
@@ -317,7 +348,9 @@ function listTools(options) {
   const connect = githubConnectOn(options);
   const docs = zoomDocsOn(options);
   return TABLE.filter((tool) => (tool.name !== 'web_search' || search) && (tool.name !== 'open_issue' || issues)
-    && (tool.connector !== 'github' || connect) && (tool.connector !== 'zoom' || docs));
+    && (tool.connector !== 'github' || connect) && (tool.connector !== 'zoom' || docs)
+    // The reads of past meetings come with the same switch: Zoom's MCP server
+    && (tool.connector !== 'zoom_meetings' || docs));
 }
 
 const toolNames = (options) => listTools(options).map((tool) => tool.name);
@@ -381,6 +414,11 @@ function validateToolCall(name, args, options) {
   if (tool.connector === 'zoom') {
     // The connector's own reader: a title or none, and what happens next. Nothing else is a call
     const read = readZoomArgs(args);
+    return read === null ? { ok: false } : { ok: true, args: read };
+  }
+  if (tool.connector === 'zoom_meetings') {
+    // The connector's own reader: words and a time window, and nothing else
+    const read = readMeetingArgs(tool.name, args);
     return read === null ? { ok: false } : { ok: true, args: read };
   }
   const known = Object.keys(tool.parameters.properties);

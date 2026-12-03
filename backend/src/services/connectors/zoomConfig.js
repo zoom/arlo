@@ -1,5 +1,5 @@
 /**
- * Where Zoom's remote MCP server is, and the one Zoom scope Arlo needs there.
+ * Where Zoom's remote MCP server is, and the Zoom scopes Arlo's tools need there.
  *
  * A user's Zoom access token is sent to this URL and to no other
  * (services/connectors/mcpPool.js makes one client per user for it). Seen
@@ -11,4 +11,11 @@ const ZOOM_MCP_URL = 'https://mcp.zoom.us/mcp/zoom/streamable';
 // without it Zoom answers a bare HTTP 403
 const ZOOM_DOCS_SCOPE = 'docs:write:import';
 
-module.exports = { ZOOM_MCP_URL, ZOOM_DOCS_SCOPE };
+// The Zoom scopes the reads of past meetings need: `search_meetings`, and
+// `get_meeting_assets` for a meeting's summary (seen working 2026-11-28)
+const ZOOM_MEETING_SEARCH_SCOPE = 'meeting:read:search';
+const ZOOM_MEETING_ASSETS_SCOPE = 'meeting:read:assets';
+
+module.exports = {
+  ZOOM_MCP_URL, ZOOM_DOCS_SCOPE, ZOOM_MEETING_SEARCH_SCOPE, ZOOM_MEETING_ASSETS_SCOPE,
+};

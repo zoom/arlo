@@ -22,6 +22,7 @@ test('the steps are a fixed table of short sentences', () => {
     creatingGithubIssue: 'Creating a GitHub issue',
     stoppingTimer: 'Stopping the timer',
     savingToZoomDocs: 'Saving the notes to Zoom Docs',
+    lookingAtPastMeetings: 'Looking at past meetings',
   });
   assert.equal(Object.isFrozen(STEPS), true);
   assert.equal(MAX_STEP_CHARS, 120);

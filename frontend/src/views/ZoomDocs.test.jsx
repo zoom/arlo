@@ -443,7 +443,7 @@ describe('Settings → Connectors → Zoom Docs', () => {
   const row = () => screen.queryByText('Zoom Docs');
 
   test('with access: one sentence, and no button', async () => {
-    await openSettings({ zoom: { available: true, docs: true } });
+    await openSettings({ zoom: { available: true, docs: true, meetings: true } });
     expect(await screen.findByText('Zoom Docs')).toBeInTheDocument();
     expect(screen.getByText('Arlo can save notes to your Zoom Docs.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add access in your browser' })).not.toBeInTheDocument();

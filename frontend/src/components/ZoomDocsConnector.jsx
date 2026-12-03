@@ -16,6 +16,10 @@ import Button from './ui/Button';
  * Nothing is waited for and nothing is polled: the row says "Then reopen
  * Arlo.", and the next time the panel opens the server knows.
  *
+ * The same row says whether Arlo may look up this person's past Zoom
+ * meetings (`zoom.meetings`): another permission of the same sign-in, added
+ * by the same button.
+ *
  * Renders nothing unless the deployment has Zoom Docs on.
  */
 export default function ZoomDocsConnector() {
@@ -36,8 +40,12 @@ export default function ZoomDocsConnector() {
         <p className="text-sans text-sm text-muted" role="status">
           {zoom.docs ? 'Arlo can save notes to your Zoom Docs.' : 'Arlo doesn\'t have access to your Zoom Docs yet.'}
         </p>
+        {/* The same Zoom sign-in, another permission: looking up this person's past meetings */}
+        <p className="text-sans text-sm text-muted" role="status">
+          {zoom.meetings ? 'Arlo can look up your past Zoom meetings.' : 'Arlo doesn\'t have access to your past Zoom meetings yet.'}
+        </p>
       </div>
-      {!zoom.docs && (
+      {(!zoom.docs || !zoom.meetings) && (
         <div className="settings-connector-confirm">
           <Button variant="outline" size="sm" onClick={addAccess}>Add access in your browser</Button>
           <span className="text-sans text-sm text-muted">Then reopen Arlo.</span>

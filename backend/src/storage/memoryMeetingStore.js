@@ -44,6 +44,7 @@ const IDENTITY_COUNTERS = Object.freeze(['lines', 'idEqualsParticipantId', 'idEq
 const WHO_CAN_ASK = new Set(['owner', 'anyone']);
 // What Arlo was asked and did (appendAction)
 const MAX_ACTION_LABEL_CHARS = 200;
+const MAX_ACTION_HEARD_CHARS = 200;
 const ACTION_CHANNELS = new Set(['voice', 'panel']);
 const ACTION_STATUSES = new Set(['pending', 'waiting_approval', 'done', 'declined', 'failed', 'expired']);
 // How an action can end. One that ended is not changed again
@@ -68,9 +69,14 @@ const isText = (value) => typeof value === 'string' && value.length > 0;
 const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
+// Who can write a meeting's notes
+const NOTES_WRITERS = new Set(['zoom', 'openrouter']);
 const zeroIdentityCheck = () => Object.fromEntries(IDENTITY_COUNTERS.map((key) => [key, 0]));
 const defaultMeta = () => ({
   ownerUserId: null, ownerName: null, whoCanAsk: 'owner', ownerNames: new Map(), notesShared: false,
+  // Who writes this meeting's notes and summaries, when an owner chose:
+  // 'zoom' or 'openrouter'. null: the deployment's own (services/aiProvider.js)
+  notesBy: null,
 });
 /** A copy to hand out: the Map inside is copied too. */
 const copyMeta = (meta) => ({ ...meta, ownerNames: new Map(meta.ownerNames) });
@@ -96,6 +102,16 @@ function readActionLabel(value) {
   const oneLine = value.replace(NOT_SHOWN, ' ').replace(/\s+/gu, ' ').trim();
   const label = bounded(oneLine, MAX_ACTION_LABEL_CHARS).trim();
   return label.length > 0 ? label : null;
+}
+/**
+ * What Arlo heard, for a request it could not do anything with: one line of
+ * plain text of at most 200 characters; null when it is not a string, nothing
+ * is left of it, or it is longer (never cut here: the caller cuts at a word).
+ */
+function readActionHeard(value) {
+  if (typeof value !== 'string') return null;
+  const oneLine = value.replace(NOT_SHOWN, ' ').replace(/\s+/gu, ' ').trim();
+  return oneLine.length > 0 && oneLine.length <= MAX_ACTION_HEARD_CHARS ? oneLine : null;
 }
 const copyNotes = (notes) => ({
   ...notes,
@@ -221,6 +237,8 @@ function createMemoryMeetingStore(options = {}) {
       actionItems,
       updatedAt: now(),
       throughSeqNo: raw.throughSeqNo,
+      // Who wrote them, when the writer said so: one of two fixed words
+      ...(NOTES_WRITERS.has(raw.by) && { by: raw.by }),
     };
     return copyNotes(entry.notes);
   }
@@ -258,6 +276,9 @@ function createMemoryMeetingStore(options = {}) {
       // Whether the notes are shared with everyone in the meeting: true or false, nothing else
       if (hasOwn(patch, 'notesShared') && typeof patch.notesShared === 'boolean') {
         meta.notesShared = patch.notesShared;
+      }
+      if (hasOwn(patch, 'notesBy') && NOTES_WRITERS.has(patch.notesBy)) {
+        meta.notesBy = patch.notesBy;
       }
       if (hasOwn(patch, 'ownerNameFor') && isPlainObject(patch.ownerNameFor)) {
         const { userId, name } = patch.ownerNameFor;
@@ -323,7 +344,11 @@ function createMemoryMeetingStore(options = {}) {
    * model's text; cleaned to one line of at most 200 characters), `askedBy`
    * (a name or null), `channel` ('voice' | 'panel'), `status` ('pending' when
    * not given), `public` (shown to participants: only `true` is), `at` (now
-   * when not given). What a tool was called with is not kept.
+   * when not given). What a tool was called with is not kept. `heard` (what
+   * Arlo heard of a spoken request it could not do anything with: one line of
+   * at most 200 characters) is kept only on an action that is not public, so
+   * it is never among what participants read; on a public one, or when it is
+   * not such a line, the action has no such field.
    *
    * Only for a meeting already held, like setNotes: an action that ends after
    * the flush must not bring the meeting back. At most 500 per meeting: at
@@ -352,6 +377,9 @@ function createMemoryMeetingStore(options = {}) {
       status,
       public: raw.public === true,
     };
+    // Words someone said: only ever on an action the owners alone are shown
+    const heard = action.public ? null : readActionHeard(raw.heard);
+    if (heard !== null) action.heard = heard;
     // Checked last: nothing is dropped for an action that is refused
     if (entry.actions.length >= limits.maxActionsPerMeeting) {
       const oldestEnded = entry.actions.findIndex((one) => ACTION_ENDED.has(one.status));
@@ -364,7 +392,7 @@ function createMemoryMeetingStore(options = {}) {
 
   /**
    * Change an action's `status`, its `label`, or both; nothing else of it can
-   * change. Returns the stored copy, or null when refused: an unknown meeting
+   * change (not `public`, and not `heard`). Returns the stored copy, or null when refused: an unknown meeting
    * or id, a value that is not allowed (then nothing is changed), nothing to
    * change, or an action that already ended (done, declined, failed, expired).
    */

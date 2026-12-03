@@ -90,7 +90,7 @@ describe('startGithubConnect', () => {
 
 describe('parseConnectors', () => {
   // Zoom Docs is off unless the answer says otherwise (an older server says nothing)
-  const NO_ZOOM = { available: false, docs: false };
+  const NO_ZOOM = { available: false, docs: false, meetings: false };
 
   test('the three states', () => {
     expect(parseConnectors({ github: { available: false, connected: false, login: null } })).toEqual({ github: { available: false, connected: false, login: null }, zoom: NO_ZOOM });
@@ -100,14 +100,18 @@ describe('parseConnectors', () => {
 
   test('Zoom Docs: whether the deployment has it on, and whether this person gave access', () => {
     const github = { available: false, connected: false, login: null };
-    expect(parseConnectors({ github, zoom: { available: true, docs: true } }).zoom).toEqual({ available: true, docs: true });
-    expect(parseConnectors({ github, zoom: { available: true, docs: false } }).zoom).toEqual({ available: true, docs: false });
+    expect(parseConnectors({ github, zoom: { available: true, docs: true } }).zoom).toEqual({ available: true, docs: true, meetings: false });
+    expect(parseConnectors({ github, zoom: { available: true, docs: false } }).zoom).toEqual({ available: true, docs: false, meetings: false });
     expect(parseConnectors({ github, zoom: { available: false, docs: false } }).zoom).toEqual(NO_ZOOM);
     // No access where it is off; only exactly `true` is access; nothing else is kept
     expect(parseConnectors({ github, zoom: { available: false, docs: true } }).zoom).toEqual(NO_ZOOM);
-    expect(parseConnectors({ github, zoom: { available: true, docs: 'true' } }).zoom).toEqual({ available: true, docs: false });
-    expect(parseConnectors({ github, zoom: { available: true } }).zoom).toEqual({ available: true, docs: false });
-    expect(parseConnectors({ github, zoom: { available: true, docs: true, scopes: ['docs:write:import'], login: 'ana' } }).zoom).toEqual({ available: true, docs: true });
+    expect(parseConnectors({ github, zoom: { available: true, docs: 'true' } }).zoom).toEqual({ available: true, docs: false, meetings: false });
+    // Past meetings: another permission of the same sign-in, only exactly true, only where it is on
+    expect(parseConnectors({ github, zoom: { available: true, docs: false, meetings: true } }).zoom).toEqual({ available: true, docs: false, meetings: true });
+    expect(parseConnectors({ github, zoom: { available: true, docs: true, meetings: 'true' } }).zoom.meetings).toBe(false);
+    expect(parseConnectors({ github, zoom: { available: false, meetings: true } }).zoom).toEqual(NO_ZOOM);
+    expect(parseConnectors({ github, zoom: { available: true } }).zoom).toEqual({ available: true, docs: false, meetings: false });
+    expect(parseConnectors({ github, zoom: { available: true, docs: true, scopes: ['docs:write:import'], login: 'ana' } }).zoom).toEqual({ available: true, docs: true, meetings: false });
     // Not in the known form: off, and the rest of the answer stands
     for (const zoom of [undefined, null, [], [true, true], 'yes', true, { available: 'yes', docs: true }, { docs: true }]) {
       expect(parseConnectors({ github, zoom })).toEqual({ github, zoom: NO_ZOOM });
@@ -129,7 +133,7 @@ describe('parseConnectors', () => {
 describe('reading and disconnecting', () => {
   test('readConnectors: the answer, "signed_out" for 401, null otherwise', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ github: { available: true, connected: false, login: null } })));
-    expect(await readConnectors()).toEqual({ github: { available: true, connected: false, login: null }, zoom: { available: false, docs: false } });
+    expect(await readConnectors()).toEqual({ github: { available: true, connected: false, login: null }, zoom: { available: false, docs: false, meetings: false } });
     expect(fetch).toHaveBeenCalledWith('/api/connectors', { credentials: 'include' });
     vi.stubGlobal('fetch', vi.fn(async () => json({ error: 'x' }, 401)));
     expect(await readConnectors()).toBe('signed_out');

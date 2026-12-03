@@ -256,6 +256,10 @@ function getMeetingLifecycle() {
         // Required here: the notes engine's neighbours require this module
         // eslint-disable-next-line global-require
         require('./notesEngine').getNotesEngine().forget(meetingId);
+        // What the notes' writer remembers of the meeting (in Zoom mode:
+        // which sentences were graded as decisions)
+        // eslint-disable-next-line global-require
+        require('./aiProvider').getAiProvider().forget(meetingId);
         // Open requests to the owners, and who asked a moment ago
         // eslint-disable-next-line global-require
         require('./approvals').getApprovals().forget(meetingId);

@@ -1,7 +1,9 @@
 /**
- * The Zoom connector: one thing, "save this meeting's notes as a Zoom Doc",
- * done through Zoom's MCP server as one user, with that user's own Zoom
- * sign-in (the access token Arlo holds for them, services/zoomApi.js).
+ * The Zoom connector, through Zoom's MCP server as one user, with that
+ * user's own Zoom sign-in (the access token Arlo holds for them,
+ * services/zoomApi.js): "save this meeting's notes as a Zoom Doc" (here), and
+ * two reads of the user's past meetings (zoomMeetings.js; `hasMeetingsAccess`
+ * and `call` below are that module's).
  *
  *   zoom_save_notes { title?, then: 'show' | 'chat' }
  *     -> create_new_file_with_markdown { content, file_name }   (a write)
@@ -35,6 +37,7 @@
 
 const { ZOOM_DOCS_SCOPE } = require('./zoomConfig');
 const { plainLine, hasNotes, notesToMarkdown } = require('../../lib/notesText');
+const { createZoomMeetings } = require('./zoomMeetings');
 
 const TOOL_NAME = 'zoom_save_notes';
 const CREATE_TOOL = 'create_new_file_with_markdown';
@@ -140,7 +143,7 @@ function readFileLink(answer) {
  *                  the object, or a function that gives it (so it is made only when first used)
  * @param scopesOf  (userId) -> the Zoom scopes stored for that user, or anything else for none
  */
-function createZoomConnector({ pool, scopesOf } = {}) {
+function createZoomConnector({ pool, scopesOf, now = Date.now } = {}) {
   if (typeof scopesOf !== 'function') throw new TypeError('Zoom connector: scopesOf must be a function');
   const poolIsMade = isPlainObject(pool) && typeof pool.call === 'function';
   if (!poolIsMade && typeof pool !== 'function') throw new TypeError('Zoom connector: an MCP pool is required');
@@ -185,7 +188,18 @@ function createZoomConnector({ pool, scopesOf } = {}) {
     }
   }
 
-  return { name: 'zoom', hasDocsAccess, saveNotes };
+  // The reads of past meetings, with the same pool and the same stored scopes
+  const meetings = createZoomMeetings({ pool, scopesOf, now });
+
+  return {
+    name: 'zoom',
+    hasDocsAccess,
+    saveNotes,
+    /** Whether this user's Zoom sign-in may run this read of past meetings right now. */
+    hasMeetingsAccess: meetings.hasAccess,
+    /** zoom_find_meetings or zoom_meeting_summary as this user: see zoomMeetings.js. */
+    call: meetings.call,
+  };
 }
 
 module.exports = {

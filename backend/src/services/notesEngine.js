@@ -16,9 +16,18 @@
  *   - after that at most one run per interval, and only when there are new lines;
  *   - one run at a time per meeting; lines stored during a run wait for the next;
  *   - a failed run keeps the old notes and is tried again after the interval
- *     (after two minutes when the models are rate limited). After five failed
- *     runs in a row nothing more is tried until a new line is stored; the
- *     count then starts over.
+ *     (after two minutes when the models are rate limited, or after the wait
+ *     the provider named when that is longer: `retryAfterSeconds` on the
+ *     error, at most an hour). After five failed runs in a row nothing more
+ *     is tried until a new line is stored; the count then starts over.
+ *
+ * Who writes the notes is not known here: the writer is given by
+ * services/aiProvider.js, per meeting and asked before every run (an owner
+ * may choose between two, see there); the stored notes say who wrote them (`by`). A writer that keeps no "notes so far" (Zoom's
+ * summarizer) is given the whole stored transcript on every run
+ * (`fullTranscript`), the newest lines within `maxInputChars`; a run still
+ * happens only when lines were stored since the last one. A run that fails
+ * is a failed run whoever the writer is: nobody else is asked in its place.
  *
  * The model's answer is untrusted input. It is rebuilt here from the known
  * fields (validNotes) and bounded again by the store before anything is kept
@@ -34,6 +43,7 @@ const { newestLines } = require('../lib/transcriptLines');
 
 const MAX_ID_CHARS = 256;
 const RATE_LIMIT_WAIT_MS = 2 * 60 * 1000;
+const MAX_RETRY_AFTER_SECONDS = 60 * 60;
 // More than the store keeps (20 decisions, 30 action items); the store cuts the rest
 const MAX_LIST_ENTRIES = 100;
 const DEFAULT_INTERVAL_MS = 45000;
@@ -54,6 +64,12 @@ const textOf = (object, key) => {
 const ownerOf = (item) => {
   const owner = textOf(item, 'owner');
   return owner === null || NOBODY.has(owner.toLowerCase()) ? null : owner;
+};
+/** How long a rate-limited run waits: two minutes, or what the provider asked for when that is longer. */
+const rateLimitWaitMs = (error) => {
+  const seconds = error.retryAfterSeconds;
+  if (!Number.isSafeInteger(seconds) || seconds <= 0) return RATE_LIMIT_WAIT_MS;
+  return Math.max(RATE_LIMIT_WAIT_MS, Math.min(seconds, MAX_RETRY_AFTER_SECONDS) * 1000);
 };
 const defaultSchedule = (fn, ms) => {
   const timer = setTimeout(fn, ms);
@@ -95,6 +111,17 @@ function createNotesEngine({
   intervalMs = DEFAULT_INTERVAL_MS,
   firstRunSegments = 5,
   maxInputChars = 12000,
+  // true: every run is given the stored transcript as a whole (the newest
+  // lines within maxInputChars), not only the lines since the last run
+  fullTranscript = false,
+  // Who writes the notes, for the log line of a failed run (a fixed name, or null)
+  provider = null,
+  // (meetingId) => { generate, fullTranscript?, maxInputChars?, label?, provider? }:
+  // the writer of that meeting's notes right now, asked before every run
+  // (services/aiProvider.js notesFor). Without it the writer is the one
+  // described by the four options above, for every meeting. A lookup that
+  // fails is a failed run: nobody else writes in its place.
+  writerFor = null,
   maxMeetings = 5000,
   enabled = true,
   log = console,
@@ -155,11 +182,38 @@ function createNotesEngine({
     return owners.length > 0 && panelOpen(meetingId, owners);
   }
 
-  /** The lines after `throughSeqNo` as "<speaker>: <text>", newest kept within the size limit. */
-  function inputFor(meetingId, throughSeqNo) {
-    const segments = store.listSegments(meetingId).filter((segment) => segment.seqNo > throughSeqNo);
-    const { lines } = newestLines(segments, maxInputChars);
+  /**
+   * The lines after `throughSeqNo` as "<speaker>: <text>", newest kept within
+   * the size limit. With `fullTranscript`: all stored lines, when there are
+   * any after `throughSeqNo`.
+   */
+  function inputFor(meetingId, throughSeqNo, writer) {
+    const all = store.listSegments(meetingId);
+    const segments = all.filter((segment) => segment.seqNo > throughSeqNo);
+    const { lines } = newestLines(writer.fullTranscript && segments.length > 0 ? all : segments, writer.maxInputChars);
     return { lines, through: segments.length > 0 ? segments[segments.length - 1].seqNo : throughSeqNo };
+  }
+
+  const fixedWriter = {
+    generate, fullTranscript: fullTranscript === true, maxInputChars, label: provider, provider: null,
+  };
+
+  /** The writer of this meeting's notes now, with the engine's limits where it names none. null: not found. */
+  function writerOf(meetingId) {
+    if (typeof writerFor !== 'function') return fixedWriter;
+    try {
+      const writer = writerFor(meetingId);
+      if (!isPlainObject(writer) || typeof writer.generate !== 'function') return null;
+      return {
+        generate: writer.generate,
+        fullTranscript: writer.fullTranscript === true,
+        maxInputChars: Number.isSafeInteger(writer.maxInputChars) && writer.maxInputChars > 0 ? writer.maxInputChars : maxInputChars,
+        label: typeof writer.label === 'string' ? writer.label : null,
+        provider: typeof writer.provider === 'string' ? writer.provider : null,
+      };
+    } catch {
+      return null;
+    }
   }
 
   function arm(meetingId, state, delayMs) {
@@ -185,7 +239,17 @@ function createNotesEngine({
     if (state.running || !hasReader(meetingId)) return false;
 
     const previous = store.getNotes(meetingId);
-    const { lines, through } = inputFor(meetingId, previous ? previous.throughSeqNo : 0);
+    const writer = writerOf(meetingId);
+    if (!writer) {
+      state.attempted = true;
+      state.failures += 1;
+      state.dueAt = now() + interval;
+      log.warn('Live notes were not updated (no_writer); the notes so far are kept');
+      // eslint-disable-next-line no-use-before-define
+      consider(meetingId);
+      return false;
+    }
+    const { lines, through } = inputFor(meetingId, previous ? previous.throughSeqNo : 0, writer);
     if (lines.length === 0) {
       state.waiting = 0;
       return false;
@@ -202,18 +266,18 @@ function createNotesEngine({
     let wait = interval;
     let stored = null;
     try {
-      const answer = await generate({
+      const answer = await writer.generate({
         previous: previous
           ? { summary: previous.summary, decisions: previous.decisions, actionItems: previous.actionItems }
           : null,
         lines,
-      });
+      }, { meetingId });
       const notes = validNotes(answer);
       if (!notes) throw Object.assign(new Error('not notes'), { code: 'bad_answer' });
       // Flushed while the model worked (and perhaps running again under the
       // same id): this answer is about a meeting whose data is gone
       if (meetings.get(meetingId) !== state) return false;
-      stored = store.setNotes(meetingId, { ...notes, throughSeqNo: through });
+      stored = store.setNotes(meetingId, { ...notes, throughSeqNo: through, by: writer.provider });
       if (!stored) {
         forget(meetingId);
         return false;
@@ -223,10 +287,10 @@ function createNotesEngine({
       // The lines of this run are still to be written up
       state.waiting += taken;
       state.failures += 1;
-      if (error && error.code === 'rate_limited') wait = RATE_LIMIT_WAIT_MS;
+      if (error && error.code === 'rate_limited') wait = rateLimitWaitMs(error);
       // The code only: an error message can quote what the model wrote
       const code = error && typeof error.code === 'string' ? error.code : 'error';
-      log.warn(`Live notes were not updated (${code}); the notes so far are kept`);
+      log.warn(`Live notes were not updated (${writer.label !== null ? `${writer.label}: ` : ''}${code}); the notes so far are kept`);
     } finally {
       state.running = false;
       state.dueAt = now() + wait;
@@ -315,13 +379,15 @@ function getNotesEngine() {
     const { getMeetingStore } = require('../storage');
     const { getArloPresence } = require('./arloPresence');
     const { sendNotesUpdated, hasNotesReaderPanel } = require('./websocket');
-    const openrouter = require('./openrouter');
+    const { getAiProvider } = require('./aiProvider');
     /* eslint-enable global-require */
+    // Who writes a meeting's notes, and from what, is decided in one place,
+    // and asked before every run: an owner may have chosen for their meeting
+    const aiProvider = getAiProvider();
     instance = createNotesEngine({
       store: getMeetingStore(),
       presence: getArloPresence(),
-      // Through the module object, so tests can replace the model call
-      generate: (input) => openrouter.generateLiveNotes({ ...input, model: config.notesModel }),
+      writerFor: (meetingId) => aiProvider.notesFor(meetingId),
       send: sendNotesUpdated,
       hasOwnerPanel: hasNotesReaderPanel,
       intervalMs: config.notesIntervalMs,

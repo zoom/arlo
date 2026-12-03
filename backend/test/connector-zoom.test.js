@@ -49,7 +49,7 @@ const connectorOn = (pool, scopes = withScope) => createZoomConnector({ pool, sc
 test('there is one MCP URL, at Zoom, and one scope', () => {
   assert.equal(ZOOM_MCP_URL, 'https://mcp.zoom.us/mcp/zoom/streamable');
   assert.equal(ZOOM_DOCS_SCOPE, 'docs:write:import');
-  assert.deepEqual(Object.keys(require('../src/services/connectors/zoomConfig')), ['ZOOM_MCP_URL', 'ZOOM_DOCS_SCOPE']);
+  assert.deepEqual(Object.keys(require('../src/services/connectors/zoomConfig')), ['ZOOM_MCP_URL', 'ZOOM_DOCS_SCOPE', 'ZOOM_MEETING_SEARCH_SCOPE', 'ZOOM_MEETING_ASSETS_SCOPE']);
 });
 
 test('ZOOM_MCP_ENABLED turns it on, and only the exact value "true" does', () => {
@@ -407,11 +407,11 @@ test('the registry: no connector with the flag off; with it on, one connector an
     }));
   `;
   assert.deepEqual(JSON.parse(run('true', script)), {
-    connector: 'zoom', same: true, u1: { available: true, docs: true }, u2: { available: true, docs: false }, nobody: { available: true, docs: false }, loaded: 0,
+    connector: 'zoom', same: true, u1: { available: true, docs: true, meetings: false }, u2: { available: true, docs: false, meetings: false }, nobody: { available: true, docs: false, meetings: false }, loaded: 0,
   });
   for (const off of [null, 'false', '1']) {
     assert.deepEqual(JSON.parse(run(off, script)), {
-      connector: null, same: true, u1: { available: false, docs: false }, u2: { available: false, docs: false }, nobody: { available: false, docs: false }, loaded: 0,
+      connector: null, same: true, u1: { available: false, docs: false, meetings: false }, u2: { available: false, docs: false, meetings: false }, nobody: { available: false, docs: false, meetings: false }, loaded: 0,
     }, String(off));
   }
 });

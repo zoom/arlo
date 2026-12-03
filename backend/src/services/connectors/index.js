@@ -112,13 +112,19 @@ function getZoomConnector() {
 }
 
 /**
- * What a user's Settings show about Zoom Docs: { available, docs }.
+ * What a user's Settings show about Zoom: { available, docs, meetings }.
  * `available`: the deployment has it on. `docs`: this user's stored Zoom
- * scopes include the one saving a document needs. Never a scope list, never a token.
+ * scopes include the one saving a document needs. `meetings`: they include
+ * the two that looking up past meetings and their summaries needs. Never a scope list, never a token.
  */
 function zoomStatusFor(userId) {
   const connector = getZoomConnector();
-  return { available: connector !== null, docs: connector !== null && connector.hasDocsAccess(userId) === true };
+  return {
+    available: connector !== null,
+    docs: connector !== null && connector.hasDocsAccess(userId) === true,
+    // Both reads of past meetings: the search, and a meeting's summary
+    meetings: connector !== null && connector.hasMeetingsAccess(userId, 'zoom_meeting_summary') === true,
+  };
 }
 
 /**

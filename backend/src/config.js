@@ -305,6 +305,24 @@ module.exports = {
     if (!known) console.warn('AGENT_SPEAKER_MATCH must be none, participant_id or participant_uuid; using none.');
     return mode;
   })(),
+  // Zoom AI Services (services/zoomAi.js): with this key the live notes and
+  // "summarize so far" are written by Zoom's summarizer and the notes'
+  // decisions graded by Zoom's Decisions API; answers and the tool choice
+  // stay with OpenRouter. Which job is whose is decided in one place,
+  // services/aiProvider.js, from `aiProvider` below. The key is a secret:
+  // never logged, never in an error or a response, sent only to
+  // https://api.zoom.us. 20 to 4000 visible ASCII characters; a value that is
+  // set and not accepted is ignored with one warning that does not print it.
+  zoomAiServicesKey: (() => {
+    // eslint-disable-next-line global-require
+    const { key, known } = require('./services/zoomAi').readZoomAiKey(process.env.ZOOM_AI_SERVICES_KEY);
+    if (!known) console.warn('ZOOM_AI_SERVICES_KEY must be 20 to 4000 visible ASCII characters without spaces; ignoring it.');
+    return key;
+  })(),
+  // 'zoom' when the key is set, otherwise 'openrouter'
+  get aiProvider() {
+    return this.zoomAiServicesKey ? 'zoom' : 'openrouter';
+  },
   // Whether Arlo's tool table has web search (services/agent/tools.js). Off
   // unless WEB_SEARCH_ENABLED is exactly "true": it needs a paid model plugin
   webSearchEnabled: process.env.WEB_SEARCH_ENABLED === 'true',

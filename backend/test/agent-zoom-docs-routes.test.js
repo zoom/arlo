@@ -182,13 +182,13 @@ test('GET /api/connectors says whether the caller\'s own Zoom sign-in may write 
   const get = (headers) => request('GET', `${srv.base}/api/connectors`, { headers });
   const mine = await get(cookies(ana.session));
   assert.equal(mine.status, 200);
-  assert.deepEqual(mine.body, { github: { available: false, connected: false, login: null }, zoom: { available: true, docs: true } });
+  assert.deepEqual(mine.body, { github: { available: false, connected: false, login: null }, zoom: { available: true, docs: true, meetings: false } });
   assert.equal(mine.headers.get('cache-control'), 'no-store');
-  assert.deepEqual((await get(cookies(ben.session))).body.zoom, { available: true, docs: false });
+  assert.deepEqual((await get(cookies(ben.session))).body.zoom, { available: true, docs: false, meetings: false });
   // no tokens held for this user (signed in, and the store has nothing): no access
   const eve = person('Eve Adams', [DOCS]);
   tokenStore.delete(eve.user.id);
-  assert.deepEqual((await get(cookies(eve.session))).body.zoom, { available: true, docs: false });
+  assert.deepEqual((await get(cookies(eve.session))).body.zoom, { available: true, docs: false, meetings: false });
   assert.equal((await get({})).status, 401);
   // never a scope list or a token
   assert.equal(/docs:write|zoomapp|zoomaccess|zoomrefresh/.test(JSON.stringify(mine.body)), false);
@@ -465,7 +465,7 @@ test('the stored scopes are what Zoom\'s latest token answer said: the web insta
   assert.equal(web.status, 302);
   const user = userStore.findByZoomId(zoomUserId);
   assert.deepEqual(tokenStore.get(user.id).scopes, ['zoomapp:inmeeting', 'user:read', DOCS]);
-  assert.deepEqual(await connectorsFor(sessionOf(web)), { available: true, docs: true });
+  assert.deepEqual(await connectorsFor(sessionOf(web)), { available: true, docs: true, meetings: false });
 
   // 2. the same Zoom user signs in inside the Zoom client, and Zoom's token answer names fewer scopes
   scope = 'zoomapp:inmeeting user:read';
@@ -477,14 +477,14 @@ test('the stored scopes are what Zoom\'s latest token answer said: the web insta
   // one user record, and the scopes are the latest answer's: the token in use is that one
   assert.equal(userStore.findByZoomId(zoomUserId).id, user.id);
   assert.deepEqual(tokenStore.get(user.id).scopes, ['zoomapp:inmeeting', 'user:read']);
-  assert.deepEqual(await connectorsFor(sessionOf(inClient)), { available: true, docs: false });
+  assert.deepEqual(await connectorsFor(sessionOf(inClient)), { available: true, docs: false, meetings: false });
 
   // 3. the web install again brings it back
   scope = `zoomapp:inmeeting user:read ${DOCS}`;
   const again = await fetch(`${srv.base}/api/auth/start`, { redirect: 'manual', headers: { 'x-forwarded-for': clientIp } });
   const web2 = await fetch(`${srv.base}/api/auth/callback?${new URLSearchParams({ code: 'web-code-2', state: new URL(again.headers.get('location')).searchParams.get('state') })}`, { redirect: 'manual', headers: { 'x-forwarded-for': clientIp } });
   assert.equal(web2.status, 302);
-  assert.deepEqual(await connectorsFor(sessionOf(web2)), { available: true, docs: true });
+  assert.deepEqual(await connectorsFor(sessionOf(web2)), { available: true, docs: true, meetings: false });
 
   // 4. a token refresh whose answer names fewer scopes takes it away as well (POST /api/auth/refresh)
   scope = 'zoomapp:inmeeting';
@@ -492,7 +492,7 @@ test('the stored scopes are what Zoom\'s latest token answer said: the web insta
   const refreshed = await request('POST', `${srv.base}/api/auth/refresh`, { headers: cookies(sessionOf(web2)) });
   assert.equal(refreshed.status, 200);
   assert.deepEqual(tokenStore.get(user.id).scopes, ['zoomapp:inmeeting']);
-  assert.deepEqual(await connectorsFor(sessionOf(web2)), { available: true, docs: false });
+  assert.deepEqual(await connectorsFor(sessionOf(web2)), { available: true, docs: false, meetings: false });
 
   // 5. and so does the refresh the server makes by itself before a call to Zoom (services/zoomApi.js),
   //    while an answer that names no scopes keeps what was stored
@@ -513,7 +513,7 @@ test('the stored scopes are what Zoom\'s latest token answer said: the web insta
   } finally {
     global.fetch = realFetch;
   }
-  assert.deepEqual(await connectorsFor(sessionOf(web2)), { available: true, docs: false });
+  assert.deepEqual(await connectorsFor(sessionOf(web2)), { available: true, docs: false, meetings: false });
 });
 
 // --- the logs --------------------------------------------------------------------------

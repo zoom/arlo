@@ -35,7 +35,11 @@ function getAgentRuntime() {
     const { getGithubConnections } = require('../connectors/githubConnections');
     const { shareNotes } = require('../notesSharing');
     const openrouter = require('../openrouter');
+    const { getAiProvider } = require('../aiProvider');
     /* eslint-enable global-require */
+    // Who writes a summary of a meeting from its transcript is decided in one
+    // place, and asked for every summary: an owner may have chosen
+    const aiProvider = getAiProvider();
     const store = getMeetingStore();
     const hands = getHands();
 
@@ -51,6 +55,7 @@ function getAgentRuntime() {
       answer: ({ question, lines, signal }) => openrouter.answerFromTranscript({
         question, lines, model: config.notesModel, signal,
       }),
+      summaryWriterFor: (meetingId) => aiProvider.summaryFor(meetingId),
       shareNotes: (meetingId, userId) => typeof userId === 'string' && shareNotes(meetingId, userId, true) !== 'refused',
       isVerifiedOwnerSpeaker: createSpeakerMatch({ mode: config.agentSpeakerMatch, store }),
       // A spoken request is looked at only while an owner's panel is open
@@ -76,6 +81,15 @@ function getAgentRuntime() {
           const connector = getZoomConnector();
           return connector === null ? Promise.resolve({ ok: false, code: 'not_offered' }) : connector.saveNotes(input);
         },
+        // The reads of that person's past meetings, with the same sign-in
+        hasMeetingsAccess: (userId, toolName) => {
+          const connector = getZoomConnector();
+          return connector !== null && connector.hasMeetingsAccess(userId, toolName) === true;
+        },
+        call: (toolName, args, who) => {
+          const connector = getZoomConnector();
+          return connector === null ? Promise.resolve({ ok: false, code: 'not_offered' }) : connector.call(toolName, args, who);
+        },
       },
       send: {
         thinking: sendArloThinking, did: sendArloDid, approval: sendApprovalOpened, result: sendArloResult,
@@ -88,6 +102,8 @@ function getAgentRuntime() {
           text: heard.text,
           channel: 'voice',
           askedBy: { speakerId: heard.speakerId, speakerLabel: heard.speakerLabel },
+          // What ended the hearing; the agent takes one of the detector's six words or nothing
+          closedBy: heard.closedBy,
         }).catch(() => {
           // handle() does not reject; this is only so nothing is ever unhandled
         });

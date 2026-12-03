@@ -21,6 +21,9 @@ const defaultFeatures = {
   github: { repo: null },
   // Whether the deployment lets Arlo save notes to Zoom Docs; off by default
   zoomDocs: { enabled: false },
+  // Who writes the notes and summaries on this deployment: 'openrouter', or
+  // 'zoom' (Zoom AI Services). Read through useNotesProvider()
+  ai: { provider: 'openrouter' },
 };
 
 export function ServerSettingsProvider({ children }) {
@@ -94,4 +97,15 @@ export function useServerSettings() {
     throw new Error('useServerSettings must be used within a ServerSettingsProvider');
   }
   return context;
+}
+
+/**
+ * Who writes the notes on this deployment: 'zoom' (Zoom AI Services) only
+ * when the server's settings say exactly that, otherwise 'openrouter'. What
+ * the server sent is read as untrusted input. Outside a provider (a part
+ * rendered on its own) it is 'openrouter': nothing is then added to a screen.
+ */
+export function useNotesProvider() {
+  const context = useContext(ServerSettingsContext);
+  return context?.features?.ai?.provider === 'zoom' ? 'zoom' : 'openrouter';
 }

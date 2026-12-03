@@ -538,6 +538,31 @@
   font-size: 0.8125rem;
 }
 
+/* A spoken request Arlo could not do, under the status line for a moment.
+   The region is always there (a live region must exist before its text is
+   put in it) and takes no room while it is empty. No animation. */
+.arlo-spoken-failure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.arlo-spoken-failure:empty {
+  /* Takes back the screen's gap, so nothing moves while there is nothing to say */
+  margin-top: -12px;
+}
+
+.arlo-spoken-failure p {
+  margin: 0;
+}
+
+.arlo-spoken-failure-heard {
+  overflow-wrap: anywhere;
+}
+
 /* Ask Arlo */
 .arlo-ask {
   display: flex;

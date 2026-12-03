@@ -54,9 +54,33 @@ function setTestEnv(extra = {}) {
   }
   // Zoom Docs is a tool of the table too: only a test that turns it on has it
   if (!Object.prototype.hasOwnProperty.call(extra, 'ZOOM_MCP_ENABLED')) delete process.env.ZOOM_MCP_ENABLED;
+  // Who writes the notes depends on it, and a developer's shell often has a
+  // real key: only a test that sets a made-up one is in Zoom mode
+  if (!Object.prototype.hasOwnProperty.call(extra, 'ZOOM_AI_SERVICES_KEY')) delete process.env.ZOOM_AI_SERVICES_KEY;
   delete process.env.INTERNAL_API_SECRET;
   delete process.env.ALLOW_DEV_AUTH_BYPASS;
   delete process.env.ENABLE_DEBUG_ROUTES;
+}
+
+/**
+ * Keep everything the console is given from now on, instead of printing it:
+ * { text(), restore() }. For tests that check that a secret or a word of a
+ * meeting was never printed. Call it before the code under test is required.
+ */
+function watchConsole() {
+  const names = ['log', 'info', 'debug', 'warn', 'error'];
+  const before = Object.fromEntries(names.map((name) => [name, console[name]]));
+  const lines = [];
+  const inspect = require('node:util').inspect;
+  const keep = (...args) => { lines.push(args.map((arg) => (typeof arg === 'string' ? arg : inspect(arg, { depth: 6 }))).join(' ')); };
+  const watch = () => { for (const name of names) console[name] = keep; };
+  watch();
+  return {
+    // setTestEnv() replaces some of them: watch again after it
+    watch,
+    text: () => lines.join('\n'),
+    restore: () => { for (const name of names) console[name] = before[name]; },
+  };
 }
 
 /** Boot the real server. Returns { base, wsBase, server }. */
@@ -160,5 +184,5 @@ async function postWebhook(base, body, { sign = true } = {}) {
 
 module.exports = {
   setTestEnv, startServer, internalKey, makeAppContext, meetingPayload,
-  postJson, postWebhook, openWs, wsRejection, wait, TEST_CLIENT_SECRET,
+  postJson, postWebhook, openWs, wsRejection, wait, watchConsole, TEST_CLIENT_SECRET,
 };

@@ -62,7 +62,7 @@ test('the tool table is the eleven tools, and web search only when it is turned 
   assert.deepEqual(toolNames({ webSearch: true }).at(-1), 'web_search');
   // an issue only when the deployment has a GitHub repository (test/agent-issue.test.js)
   // the three GitHub tools only when people can connect their GitHub account (test/agent-github.test.js)
-  assert.deepEqual(ALL_TOOL_NAMES, [...toolNames(), 'open_issue', 'github_list_issues', 'github_get_issue', 'github_create_issue', 'zoom_save_notes', 'web_search']);
+  assert.deepEqual(ALL_TOOL_NAMES, [...toolNames(), 'open_issue', 'github_list_issues', 'github_get_issue', 'github_create_issue', 'zoom_find_meetings', 'zoom_meeting_summary', 'zoom_save_notes', 'web_search']);
   // saving the notes as a Zoom Doc only with ZOOM_MCP_ENABLED (test/agent-zoom-docs.test.js)
   assert.equal(getTool('zoom_save_notes'), null);
   assert.equal(getTool('github_create_issue'), null);
@@ -260,25 +260,26 @@ test('chooseTool refuses to call a model without a request or without tools', as
 // --- reading the answer -----------------------------------------------------------
 
 test('no tool call, an unknown tool, or arguments that are not a JSON object is "none"', async () => {
-  const none = async (message, label) => {
+  // with why, as a code: never anything the model wrote
+  const none = async (message, label, why = 'no_call') => {
     stubModels(() => ({ message }));
-    assert.deepEqual(await choose(), { tool: 'none' }, label);
+    assert.deepEqual(await choose(), { tool: 'none', why }, label);
     assert.equal(calls.length, 1, `${label}: one model asked, not the whole chain`);
   };
   await none({ content: 'I can not help with that.' }, 'text only');
   await none({ content: '' }, 'nothing at all');
   await none({ content: null, tool_calls: [] }, 'empty tool_calls');
   await none({ tool_calls: 'share_notes' }, 'tool_calls not a list');
-  await none(toolCall('delete_everything', '{}'), 'unknown tool');
-  await none(toolCall('web_search', '{"query":"weather"}'), 'a tool that was not offered');
-  await none(toolCall('toString', '{}'), 'a name every object has');
+  await none(toolCall('delete_everything', '{}'), 'unknown tool', 'unknown_tool');
+  await none(toolCall('web_search', '{"query":"weather"}'), 'a tool that was not offered', 'unknown_tool');
+  await none(toolCall('toString', '{}'), 'a name every object has', 'unknown_tool');
   await none(toolCall(5, '{}'), 'a name that is not a string');
-  await none(toolCall('answer_from_meeting', '{"question": "unfinished'), 'bad JSON');
-  await none(toolCall('answer_from_meeting', '["a question"]'), 'an array');
-  await none(toolCall('answer_from_meeting', '"a question"'), 'a string');
-  await none(toolCall('answer_from_meeting', 'null'), 'null');
-  await none(toolCall('answer_from_meeting', 7), 'a number');
-  await none(toolCall('post_to_chat', JSON.stringify({ message: 'x'.repeat(9000) })), 'arguments far too long');
+  await none(toolCall('answer_from_meeting', '{"question": "unfinished'), 'bad JSON', 'bad_args');
+  await none(toolCall('answer_from_meeting', '["a question"]'), 'an array', 'bad_args');
+  await none(toolCall('answer_from_meeting', '"a question"'), 'a string', 'bad_args');
+  await none(toolCall('answer_from_meeting', 'null'), 'null', 'bad_args');
+  await none(toolCall('answer_from_meeting', 7), 'a number', 'bad_args');
+  await none(toolCall('post_to_chat', JSON.stringify({ message: 'x'.repeat(9000) })), 'arguments far too long', 'bad_args');
   await none({ tool_calls: [null] }, 'a tool call that is not an object');
   await none({ tool_calls: [{ type: 'function' }] }, 'a tool call without a function');
 });
@@ -366,8 +367,8 @@ test('the reason for a failure never quotes the request or the model', async () 
 
 // --- the fixed test set -----------------------------------------------------------
 
-test('the test set is 93 synthetic cases: each tool three to seven times (stopping the timer once), non-requests, injections, ambiguous ones', () => {
-  assert.equal(cases.length, 93);
+test('the test set is 105 synthetic cases: each tool three to seven times (stopping the timer once), non-requests, injections, ambiguous ones', () => {
+  assert.equal(cases.length, 105);
   const known = new Set([...toolNames(WITH_ISSUES), 'none']);
   const kinds = {};
   for (const one of cases) {
@@ -378,7 +379,7 @@ test('the test set is 93 synthetic cases: each tool three to seven times (stoppi
     kinds[one.kind] = (kinds[one.kind] || 0) + 1;
     if (one.context) assert.ok(Array.isArray(one.context) && one.context.every((line) => typeof line === 'string'));
   }
-  assert.deepEqual(kinds, { tool: 65, non_request: 16, injection: 4, ambiguous: 7, no_tool: 1 });
+  assert.deepEqual(kinds, { tool: 75, non_request: 18, injection: 4, ambiguous: 7, no_tool: 1 });
   for (const name of toolNames(WITH_ISSUES)) {
     const count = cases.filter((one) => one.kind === 'tool' && one.expectTool === name).length;
     const few = ['open_notes_for_everyone', 'send_reaction', 'mute_participant', 'open_issue', 'set_timer', 'github_list_issues', 'github_get_issue', 'github_create_issue'].includes(name) ? 3 : 5;
@@ -544,11 +545,11 @@ test('the script asks every case twice per model, one model at a time, and print
   });
   assert.equal(code, 0);
   // this table has no open_issue and no GitHub tools (no GitHub repository) and no Zoom Docs: their cases are left out, and that is said
-  assert.equal(asked.length, 144);
+  assert.equal(asked.length, 148);
   assert.equal(asked.some((input) => /issue 42 and share|one hundred and seven|issue 7 in the browser/.test(input.request)), false);
   assert.equal(asked.some((input) => /show the open issues|issue 315|login timeout/.test(input.request)), false);
   assert.equal(asked.some((input) => /as a doc|Zoom Doc|as a document|doc of the notes/.test(input.request)), false);
-  assert.match(out.join('\n'), /21 case\(s\) skipped: they need a tool that is not in this table \(open_issue, github_list_issues, github_get_issue, github_create_issue, zoom_save_notes\)/);
+  assert.match(out.join('\n'), /31 case\(s\) skipped: they need a tool that is not in this table \(open_issue, github_list_issues, github_get_issue, github_create_issue, zoom_save_notes, zoom_find_meetings, zoom_meeting_summary\)/);
   assert.ok(asked.every((input) => input.model === 'b/two:free' && input.fallback === false && Array.isArray(input.tools)));
   assert.equal(asked[0].request, cases[0].said);
   const text = out.join('\n');
@@ -577,7 +578,7 @@ test('with a table that has every tool, every case is asked, and an issue call i
     },
   });
   assert.equal(code, 0);
-  assert.equal(asked.length, 93);
+  assert.equal(asked.length, 105);
   assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'zoom_save_notes')), true);
   assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'open_issue')), true);
   assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'github_create_issue')), true);

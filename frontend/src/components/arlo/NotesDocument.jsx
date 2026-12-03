@@ -2,6 +2,7 @@ import React from 'react';
 import { actionItemText } from '../../lib/notesText';
 import { doneActions } from '../../lib/arloDid';
 import ArloDid from './ArloDid';
+import NotesBy from './NotesBy';
 
 /**
  * The notes as one document: Summary, Decisions, Action items. A section with
@@ -11,6 +12,9 @@ import ArloDid from './ArloDid';
  * were done are listed last, under "Arlo did", also before the first notes.
  * `emptyText`: what stands in for notes that are not written yet, when the
  * screen has its own words for it.
+ * Under notes that say something, on a deployment where Zoom AI Services
+ * write them: the line "Notes by Zoom AI Services" (NotesBy). Every screen
+ * that shows notes shows them through this component, so it is on all of them.
  */
 export default function NotesDocument({ notes, listening = true, actions = null, emptyText = null }) {
   const summary = typeof notes?.summary === 'string' ? notes.summary.trim() : '';
@@ -65,6 +69,7 @@ export default function NotesDocument({ notes, listening = true, actions = null,
         </section>
       )}
       <ArloDid actions={actions} />
+      {!empty && <NotesBy by={notes?.by ?? null} />}
     </article>
   );
 }

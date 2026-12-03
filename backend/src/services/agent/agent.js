@@ -107,6 +107,13 @@
  *     chat here, never given to a model, never in the record, a step or a
  *     log line. The record says "Listed GitHub issues" and no more.
  *
+ * Past Zoom meetings (zoom_find_meetings, zoom_meeting_summary) are read as
+ * one person in the same way as GitHub is, with the same rules for who runs
+ * it, who gets the sheet and where the answer goes; "connected" there means
+ * that the owner's Zoom sign-in has the scopes the read needs (asked of the
+ * Zoom connector). What Zoom answered is customer content of other meetings:
+ * that one owner's panel, and nowhere else. No model is given it.
+ *
  * Zoom Docs (zoom_save_notes, "open the notes as a doc") is done as one
  * person too: the owner who pressed the approval, with their own Zoom
  * sign-in (services/connectors/zoom.js). Always after the sheet, also for an
@@ -162,7 +169,10 @@
  * Who sees an action (actionsFor, and the `did` message): a public one,
  * everyone in the meeting; a private answer, the owner who asked and nobody
  * else (not another owner; someone who is not an owner has no list); a spoken
- * request that was not understood, the owners.
+ * request that was not understood, the owners. Only that last kind carries
+ * `heard`, what Arlo heard of the request (cleaned, at most 200 characters,
+ * the text a sheet would show as what was asked): owners only, never logged,
+ * never in a step, never given to a model.
  *
  * Per meeting this module holds a queue, times of recent requests, whose
  * private answers are whose, and whether thinking is on. No request, answer or
@@ -188,7 +198,7 @@ const { approvalMessageData } = require('../approvals');
 const {
   TOOL_TEXTS, NOT_UNDERSTOOD_LABEL, CHAT_PREFIX, isTimerMinutes, chatText, cleanLine, noHands, TOO_MANY_WAITING_LABEL,
   failedReply, INVITE_NOT_SENT, NOTES_NOT_OPENED, ISSUE_SHARE_FAILED_LABEL,
-  issueSheetBody, createNotConfirmed, GITHUB_CONNECT_FIRST, GITHUB_NOT_CONFIRMED, GITHUB_NOBODY_CONNECTED_LABEL, GITHUB_NOBODY_CONNECTED,
+  issueSheetBody, createNotConfirmed, GITHUB_NOT_CONFIRMED, nobodyConnected,
   MAX_CHAT_ANSWER_CHARS, MAX_CHAT_MESSAGE_CHARS, MAX_SHEET_REQUEST_CHARS, MAX_SHEET_NAME_CHARS,
   STEPS, toolStep, DOC_LINK_LINE, zoomFailure,
 } = require('./texts');
@@ -213,13 +223,26 @@ const NO_SPEAKER_NAME = 'Speaker';
 // A sheet names at most this many owners (services/approvals.js)
 const MAX_SHEET_OWNERS = 50;
 const CODE = /^[a-z_]{1,40}$/;
+// Why a model's answer picked no tool (services/openrouter.js readToolChoice),
+// and what ended the hearing of a spoken request (services/agent/commandDetector.js):
+// the only things a log line says about a request nothing was done with
+const NO_TOOL_WHYS = new Set(['no_call', 'unknown_tool', 'bad_args']);
+const CLOSED_BY = new Set(['sentence', 'quiet', 'other_speaker', 'again', 'max_time', 'max_chars']);
+const HEARD_WORD = /[\p{L}\p{N}]+/gu;
 
 /** A tool that acts outside the meeting, as one person who connected their own account. */
-const viaConnector = (tool) => tool.connector === 'github';
+const viaConnector = (tool) => tool.connector === 'github' || tool.connector === 'zoom_meetings';
 /** Saving to Zoom Docs: as the one owner who agreed, with their own Zoom sign-in. */
 const viaZoom = (tool) => tool.connector === 'zoom';
 /** Whether people in the meeting see an effect, or something outside it is written. */
 const changes = (tool) => tool.changesMeeting === true || tool.changesOutside === true;
+
+/** An action as it may leave the owners' circle: never with what Arlo heard. */
+function withoutHeard(action) {
+  if (!Object.prototype.hasOwnProperty.call(action, 'heard')) return action;
+  const { heard: _heard, ...rest } = action;
+  return rest;
+}
 
 const GONE = Object.freeze({ status: 'refused', reason: 'gone' });
 const refused = (reason) => ({ status: 'refused', reason });
@@ -237,7 +260,8 @@ const defaultSchedule = (fn, ms) => {
 
 /**
  * A request rebuilt from its known fields, or null when it is not one.
- * Typed: askedBy { userId, name? }. Spoken: askedBy { speakerId?, speakerLabel? }.
+ * Typed: askedBy { userId, name? }. Spoken: askedBy { speakerId?, speakerLabel? },
+ * and `closedBy` (what ended the hearing, services/agent/commandDetector.js).
  */
 function readRequest(raw) {
   if (!isPlainObject(raw) || typeof raw.text !== 'string' || raw.text.length > MAX_REQUEST_CHARS) return null;
@@ -257,6 +281,8 @@ function readRequest(raw) {
       userId: null,
       name: speakerLabel === NO_SPEAKER_NAME ? null : cleanName(speakerLabel) || null,
       speaker: { speakerId: stringOrNull(raw.askedBy.speakerId), speakerLabel },
+      // What ended the hearing: one of six words, for the log only
+      closedBy: CLOSED_BY.has(raw.closedBy) ? raw.closedBy : null,
     };
   }
   return null;
@@ -270,11 +296,24 @@ function createAgent({
   //   panel of that owner and nobody else's;
   //   whoCan(meetingId, tool) -> the owners who have a panel open that can run it }
   hands,
-  // ({ request, signal }) -> Promise<{ tool, args } | { tool: 'none' }>; rejects when no model answered.
+  // ({ request, signal }) -> Promise<{ tool, args } | { tool: 'none', why? }>; rejects when no model answered.
   // Given the request and nothing of the meeting. `signal` aborts when the time is up or the meeting is gone
   choose,
   // ({ question, lines, signal }) -> Promise<string>
   answer,
+  // Who writes a summary from the transcript (services/aiProvider.js decides):
+  // null: the model that answers, asked one more question. Otherwise
+  // ({ lines, signal }) -> Promise<string>, and `answer` is never asked for a
+  // summary, also not when this one fails
+  summarize = null,
+  // How much of the transcript a summary is written from, in characters
+  summaryMaxChars = MAX_TRANSCRIPT_CHARS,
+  // (meetingId) => { summarize: null | fn, maxInputChars? }: who writes a
+  // summary of that meeting right now (services/aiProvider.js summaryFor; an
+  // owner may have chosen for their meeting). Asked for every summary.
+  // Without it, `summarize` and `summaryMaxChars` above hold for every
+  // meeting. A lookup that fails is a failed summary: nobody else is asked
+  summaryWriterFor = null,
   // (meetingId, ownerUserId) -> whether the notes are shared with everyone now
   shareNotes = () => false,
   // (meetingId, { speakerId, speakerLabel }) -> boolean; see services/agent/speakerMatch.js
@@ -290,7 +329,15 @@ function createAgent({
   //   hasDocsAccess(userId) -> whether this user's Zoom sign-in may write to Zoom Docs right now
   //   saveNotes({ userId, title, notes }) -> Promise<{ ok: true, result: { kind: 'zoom_doc_created', title, url } }
   //     | { ok: false, code }>, sent once, with that user's own Zoom sign-in
-  zoom = { hasDocsAccess: () => false, saveNotes: async () => ({ ok: false, code: 'not_offered' }) },
+  // and the reads of that person's past meetings (services/connectors/zoomMeetings.js):
+  //   hasMeetingsAccess(userId, toolName) -> whether their Zoom sign-in has the scopes that read needs
+  //   call(toolName, args, { userId }) -> Promise<{ ok: true, result } | { ok: false, code }>
+  zoom = {
+    hasDocsAccess: () => false,
+    saveNotes: async () => ({ ok: false, code: 'not_offered' }),
+    hasMeetingsAccess: () => false,
+    call: async () => ({ ok: false, code: 'not_offered' }),
+  },
   // What the panels are told. `thinking(meetingId, userIds, on, { step, channel })`
   // (the fourth only with `on` true; `step` is a sentence of texts.js or null),
   // `did(meetingId, action, { everyone, userIds })`, `approval(meetingId, userIds, data)`,
@@ -342,17 +389,25 @@ function createAgent({
     }
   }
 
-  /** Whether this person has connected their GitHub account right now. A check that fails says no. */
-  function connected(userId) {
+  /**
+   * Whether this person's own account can run this tool right now: they have
+   * connected GitHub, or (past Zoom meetings) their Zoom sign-in has the
+   * scopes the tool needs. A check that fails says no.
+   */
+  function connected(userId, tool) {
     try {
-      return isId(userId) && github.isConnected(userId) === true;
+      if (!isId(userId)) return false;
+      if (tool.connector === 'zoom_meetings') {
+        return typeof zoom.hasMeetingsAccess === 'function' && zoom.hasMeetingsAccess(userId, tool.name) === true;
+      }
+      return github.isConnected(userId) === true;
     } catch {
       return false;
     }
   }
 
-  /** The owners who are connected to GitHub right now: the only people a GitHub sheet is put to. */
-  const connectedAmong = (meetingId) => ownersOf(meetingId).filter(connected).slice(0, MAX_SHEET_OWNERS);
+  /** The owners whose own account can run this tool right now: the only people its sheet is put to. */
+  const connectedAmong = (meetingId, tool) => ownersOf(meetingId).filter((userId) => connected(userId, tool)).slice(0, MAX_SHEET_OWNERS);
 
   /**
    * One GitHub call as this owner, with the run limit: { ok: true, result }
@@ -361,9 +416,11 @@ function createAgent({
    */
   async function viaGithub(meetingId, tool, args, userId) {
     if (!isId(userId) || !ownersOf(meetingId).includes(userId)) return { ok: false, code: 'not_allowed' };
-    if (!connected(userId)) return { ok: false, code: 'not_connected' };
+    if (!connected(userId, tool)) return { ok: false, code: 'not_connected' };
     try {
-      const answer = await limited(() => github.call(tool.name, args, { userId }), runLimitMs);
+      // Past Zoom meetings: the Zoom connector, with that owner's Zoom sign-in
+      const account = tool.connector === 'zoom_meetings' ? zoom : github;
+      const answer = await limited(() => account.call(tool.name, args, { userId }), runLimitMs);
       if (isPlainObject(answer) && answer.ok === true && isPlainObject(answer.result)) return { ok: true, result: answer.result };
       const known = isPlainObject(answer) && answer.ok === false && typeof answer.code === 'string' && CODE.test(answer.code);
       return { ok: false, code: known ? answer.code : 'error' };
@@ -576,7 +633,7 @@ function createAgent({
   function tellDid(meetingId, state, action) {
     const owners = ownersOf(meetingId);
     if (action.public === true) {
-      tellPanels('did', meetingId, action, { everyone: true, userIds: owners });
+      tellPanels('did', meetingId, withoutHeard(action), { everyone: true, userIds: owners });
       return;
     }
     if (action.channel === 'voice') {
@@ -596,12 +653,15 @@ function createAgent({
     return stored;
   }
 
-  /** An answer from the stored transcript: { ok: true, text } or { ok: false, code }. */
-  async function answerWith(meetingId, question) {
-    const { lines } = newestLines(store.listSegments(meetingId), MAX_TRANSCRIPT_CHARS);
+  /**
+   * Text written from the stored transcript by `write(lines, signal)`:
+   * { ok: true, text } or { ok: false, code }.
+   */
+  async function writtenFrom(meetingId, maxChars, write) {
+    const { lines } = newestLines(store.listSegments(meetingId), maxChars);
     if (lines.length === 0) return { ok: false, code: 'no_transcript' };
     try {
-      const text = await limited((signal) => answer({ question, lines, signal }), runLimitMs, meetings.get(meetingId));
+      const text = await limited((signal) => write(lines, signal), runLimitMs, meetings.get(meetingId));
       // The model's answer is untrusted: text only, and bounded
       if (typeof text !== 'string' || text.trim().length === 0) return { ok: false, code: 'model_error' };
       return { ok: true, text: cut(text.trim(), MAX_ANSWER_CHARS) };
@@ -610,6 +670,34 @@ function createAgent({
       return { ok: false, code: error && error.code === 'rate_limited' ? 'model_rate_limited' : 'model_error' };
     }
   }
+
+  /** An answer from the stored transcript: { ok: true, text } or { ok: false, code }. */
+  const answerWith = (meetingId, question) => writtenFrom(
+    meetingId, MAX_TRANSCRIPT_CHARS, (lines, signal) => answer({ question, lines, signal }),
+  );
+
+  /**
+   * A summary from the stored transcript, by whoever writes summaries on this
+   * deployment. When that is not the model that answers and it fails, the
+   * summary has failed: the other one is not asked in its place.
+   */
+  const summaryWith = (meetingId) => {
+    let write = summarize;
+    let maxChars = summaryMaxChars;
+    if (typeof summaryWriterFor === 'function') {
+      try {
+        const writer = summaryWriterFor(meetingId);
+        if (writer === null || typeof writer !== 'object') return Promise.resolve({ ok: false, code: 'model_error' });
+        write = writer.summarize;
+        maxChars = Number.isSafeInteger(writer.maxInputChars) && writer.maxInputChars > 0 ? writer.maxInputChars : MAX_TRANSCRIPT_CHARS;
+      } catch {
+        return Promise.resolve({ ok: false, code: 'model_error' });
+      }
+    }
+    return typeof write === 'function'
+      ? writtenFrom(meetingId, maxChars, (lines, signal) => write({ lines, signal }))
+      : answerWith(meetingId, SUMMARY_QUESTION);
+  };
 
   /** The notes as a summary, when they cover the meeting up to a few lines ago. Otherwise null. */
   function summaryFromNotes(meetingId) {
@@ -702,7 +790,7 @@ function createAgent({
           return await answerWith(meetingId, args.question);
         case 'summarize_so_far': {
           const fromNotes = notesMayFeed(meetingId, req, asker) ? summaryFromNotes(meetingId) : null;
-          return fromNotes !== null ? { ok: true, text: fromNotes } : await answerWith(meetingId, SUMMARY_QUESTION);
+          return fromNotes !== null ? { ok: true, text: fromNotes } : await summaryWith(meetingId);
         }
         case 'post_to_chat':
           return await postLine(meetingId, args.message, MAX_CHAT_MESSAGE_CHARS, actorUserId);
@@ -794,8 +882,9 @@ function createAgent({
     if (!outcome.ok && viaConnector(tool)) {
       if (outcome.code === 'nobody_connected') {
         // No owner could be asked. Connecting is an owner's to do; anyone else is told that nobody has
-        failedLabel = GITHUB_NOBODY_CONNECTED_LABEL;
-        reply = ctx.asker === 'owner' && req.channel === 'panel' ? GITHUB_CONNECT_FIRST : GITHUB_NOBODY_CONNECTED;
+        const nobody = nobodyConnected(tool.name);
+        failedLabel = nobody.label;
+        reply = ctx.asker === 'owner' && req.channel === 'panel' ? nobody.owner : nobody.other;
       } else if (createNotConfirmed(tool.name, outcome.code)) {
         // The issue may exist all the same: the record says so, since the
         // owner who agreed learns how it ended from the record
@@ -937,7 +1026,7 @@ function createAgent({
     // now: the document would be created in the account of whoever agrees
     const some = tool.needsHost === true || viaConnector(tool) || viaZoom(tool);
     let audience = ownersOf(meetingId);
-    if (viaConnector(tool)) audience = connectedAmong(meetingId);
+    if (viaConnector(tool)) audience = connectedAmong(meetingId, tool);
     else if (viaZoom(tool)) audience = docsAmong(meetingId);
     else if (tool.needsHost === true) audience = hostsAmong(meetingId, tool.name);
     let nobody = 'no_hands';
@@ -1041,6 +1130,9 @@ function createAgent({
     // The request alone, as one line of plain text: nothing of the transcript
     // or the notes, so what people said cannot steer the pick
     const request = cleanLine(req.text, MAX_REQUEST_CHARS);
+    // What the owners are shown of a spoken request nothing could be done
+    // with: the same text an approval sheet would show as what was asked
+    const heardText = req.channel === 'voice' ? cleanLine(req.text, MAX_SHEET_REQUEST_CHARS) : null;
     try {
       if (request !== null) {
         setStep(meetingId, state, STEPS.choosing);
@@ -1063,7 +1155,7 @@ function createAgent({
       if (req.channel === 'voice') {
         // Dropped without a word in the meeting; the owners can see that it happened
         const stored = store.appendAction(meetingId, {
-          tool: NO_TOOL_NAME, label: NOT_UNDERSTOOD_LABEL, askedBy: req.name, channel: 'voice', status: 'failed', public: false,
+          tool: NO_TOOL_NAME, label: NOT_UNDERSTOOD_LABEL, askedBy: req.name, channel: 'voice', status: 'failed', public: false, heard: heardText,
         });
         if (stored) tellDid(meetingId, state, stored);
         return {
@@ -1084,9 +1176,13 @@ function createAgent({
       // in the meeting. The log gets the reason and a tool's name only when
       // it is one of ours (a model's other words are never logged)
       const named = isPlainObject(picked) && typeof picked.tool === 'string' && getTool(picked.tool, toolOptions) !== null;
-      log.log(`Arlo agent: nothing to do for a spoken request (${named ? `invalid call of ${picked.tool}` : 'no tool fits'})`);
+      // Why, without a word of the request: a code for what the model's
+      // answer was, how many words were heard, and what ended the hearing
+      const why = isPlainObject(picked) && NO_TOOL_WHYS.has(picked.why) ? picked.why : 'unknown';
+      const tail = `${request.match(HEARD_WORD)?.length ?? 0} words, closed by ${req.closedBy ?? 'unknown'}`;
+      log.log(`Arlo agent: nothing to do for a spoken request (${named ? `invalid call of ${picked.tool}` : `no tool fits: ${why}`}; ${tail})`);
       const stored = store.appendAction(meetingId, {
-        tool: NO_TOOL_NAME, label: NOT_UNDERSTOOD_LABEL, askedBy: req.name, channel: 'voice', status: 'failed', public: false,
+        tool: NO_TOOL_NAME, label: NOT_UNDERSTOOD_LABEL, askedBy: req.name, channel: 'voice', status: 'failed', public: false, heard: heardText,
       });
       if (stored) tellDid(meetingId, state, stored);
       return {
@@ -1226,7 +1322,9 @@ function createAgent({
       // answer is for the owner who asked
       if (action.channel === 'voice') return true;
       return state !== undefined && state.privateAskers.get(action.id) === userId;
-    });
+    // What Arlo heard is for owners, on an action that is not public. The
+    // store keeps it nowhere else; this holds whatever a store hands out
+    }).map((action) => (owner && action.public !== true ? action : withoutHeard(action)));
   }
 
   /** Resolves when nothing of this meeting is being handled or waits for its turn. */

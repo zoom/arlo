@@ -19,6 +19,7 @@ const { createDeeplink } = require('../services/deeplink');
 const { setRestoreCookie, clearRestoreCookie } = require('../services/sessionRestore');
 const { forgetGithubUser } = require('../services/connectors/githubConnections');
 const { forgetZoomUser } = require('../services/connectors');
+const { getAiProvider } = require('../services/aiProvider');
 
 const router = express.Router();
 
@@ -518,6 +519,10 @@ router.post('/refresh', async (req, res) => {
   }
 });
 
+const PRIVACY_NOTICE = 'Arlo keeps this meeting\'s transcript and notes in memory while the meeting is running, and they are deleted when the meeting ends. Nothing is written to disk or kept between meetings.';
+// Added where Zoom AI Services write the notes: who is sent the transcript
+const PRIVACY_NOTICE_ZOOM_AI = 'Notes and summaries are written by Zoom AI Services from the transcript, or by OpenRouter when the person who brought Arlo in chooses it for the meeting. Questions to Arlo, and the classic dashboard\'s AI features, send transcript text to OpenRouter.';
+
 /**
  * GET /api/auth/settings
  * Return public server settings/feature flags (no auth required). The one
@@ -551,8 +556,13 @@ router.get('/settings', optionalAuth, (req, res) => {
       // Whether Arlo can save a meeting's notes as a Zoom Doc on this
       // deployment (ZOOM_MCP_ENABLED). For everyone: nothing secret
       zoomDocs: { enabled: config.zoomMcpEnabled === true },
+      // Who writes the live notes and summaries on this deployment: 'zoom'
+      // (Zoom AI Services, ZOOM_AI_SERVICES_KEY is set) or 'openrouter'.
+      // Asked of the one place that decides it (services/aiProvider.js).
+      // For everyone: nothing secret, and never anything of the key
+      ai: { provider: getAiProvider().providerFor('notes') },
     },
-    privacyNotice: 'Arlo keeps this meeting\'s transcript and notes in memory while the meeting is running, and they are deleted when the meeting ends. Nothing is written to disk or kept between meetings.',
+    privacyNotice: getAiProvider().providerFor('notes') === 'zoom' ? `${PRIVACY_NOTICE} ${PRIVACY_NOTICE_ZOOM_AI}` : PRIVACY_NOTICE,
   });
 });
 

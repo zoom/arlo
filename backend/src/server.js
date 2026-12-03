@@ -397,6 +397,9 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`Demo Mode: ENABLED (no data persistence)`);
   console.log(`AI Enabled: ${config.aiEnabled}`);
   console.log(`Default Model: ${config.defaultModel}`);
+  // Which provider does which job; never the key
+  const aiProviderLine = require('./services/aiProvider').getAiProvider().describe();
+  if (aiProviderLine) console.log(aiProviderLine);
   // That it is set, never which one
   if (config.githubRepo) console.log('GitHub issues: configured');
   if (config.githubConnectAvailable) console.log('Connect GitHub: available');

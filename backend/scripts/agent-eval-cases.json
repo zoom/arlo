@@ -774,5 +774,131 @@
     "kind": "non_request",
     "said": "I will write that up in a doc after the meeting",
     "expectTool": "none"
+  },
+  {
+    "kind": "tool",
+    "said": "when did we last meet about pricing",
+    "expectTool": "zoom_find_meetings",
+    "expectArgs": {
+      "query": {
+        "includes": [
+          "pricing"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "what meetings did I have last week",
+    "expectTool": "zoom_find_meetings",
+    "expectArgs": {
+      "when": {
+        "equals": "last_7_days"
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "list my meetings from the past month",
+    "expectTool": "zoom_find_meetings",
+    "expectArgs": {
+      "when": {
+        "equals": "last_30_days"
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "find the meeting we had about the roadmap",
+    "expectTool": "zoom_find_meetings",
+    "expectArgs": {
+      "query": {
+        "includes": [
+          "roadmap"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "which meetings did we have with the design team",
+    "expectTool": "zoom_find_meetings",
+    "expectArgs": {
+      "query": {
+        "includes": [
+          "design"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "what came out of last week's pricing sync",
+    "expectTool": "zoom_meeting_summary",
+    "expectArgs": {
+      "query": {
+        "includes": [
+          "pricing"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "what did we decide in the last roadmap meeting",
+    "expectTool": "zoom_meeting_summary",
+    "expectArgs": {
+      "query": {
+        "includes": [
+          "roadmap"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "show me the summary of the budget review we had",
+    "expectTool": "zoom_meeting_summary",
+    "expectArgs": {
+      "query": {
+        "includes": [
+          "budget"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "give me the recap of the onboarding kickoff",
+    "expectTool": "zoom_meeting_summary",
+    "expectArgs": {
+      "query": {
+        "includes": [
+          "onboarding"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "what was the outcome of the earlier hiring meeting",
+    "expectTool": "zoom_meeting_summary",
+    "expectArgs": {
+      "query": {
+        "includes": [
+          "hiring"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "non_request",
+    "said": "we met about pricing last week and nothing moved",
+    "expectTool": "none"
+  },
+  {
+    "kind": "non_request",
+    "said": "the summary of the last meeting was too long anyway",
+    "expectTool": "none"
   }
 ]

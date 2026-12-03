@@ -149,6 +149,9 @@ const isTimerMinutes = (value) => Number.isInteger(value) && value >= TIMER_MIN_
 /** "a 5 minute timer", or "a timer" for minutes that are not the tool table's (it lets none through). */
 const aTimer = (args) => (args !== null && typeof args === 'object' && isTimerMinutes(args.minutes) ? `a ${args.minutes} minute timer` : 'a timer');
 
+// Both reads of past Zoom meetings are recorded the same way while they wait or when they fail
+const ZOOM_ASKED_TO_LOOK = 'Asked to look at past meetings';
+const ZOOM_NO_SUMMARY = 'Zoom has no summary for that meeting.';
 // Both reads of GitHub are recorded the same way while they wait or when they fail
 const GITHUB_ASKED_TO_LOOK = 'Asked to look at GitHub issues';
 // The repository in a connector's result: the deployment's own setting, as "owner/name"
@@ -302,6 +305,24 @@ const TOOL_TEXTS = Object.freeze({
       : 'Done: created the issue.'),
   }),
   // The record is read by everyone in the meeting: never the document's title or its link
+  // The asker's past Zoom meetings: nothing of them in the record, the
+  // question or a step. reply(args, result): for the one owner whose Zoom was asked
+  zoom_find_meetings: Object.freeze({
+    asked: () => ZOOM_ASKED_TO_LOOK,
+    done: () => 'Looked up past meetings',
+    question: () => 'Look up your past Zoom meetings with your Zoom account?',
+    primary: () => 'Look up',
+    reply: () => 'Past meetings:',
+  }),
+  zoom_meeting_summary: Object.freeze({
+    asked: () => ZOOM_ASKED_TO_LOOK,
+    done: () => 'Looked up a past meeting',
+    question: () => 'Look up the summary of one of your past Zoom meetings with your Zoom account?',
+    primary: () => 'Look up',
+    reply: (args, result) => (result !== null && typeof result === 'object' && typeof result.summary === 'string' && result.summary.length > 0
+      ? 'From Zoom\'s summary of that meeting:'
+      : ZOOM_NO_SUMMARY),
+  }),
   zoom_save_notes: Object.freeze({
     asked: () => ZOOM_ASKED,
     done: (args) => (docToChat(args) ? 'Saved the notes to Zoom Docs and posted the link' : 'Saved the notes to Zoom Docs and opened the share dialog'),
@@ -389,10 +410,43 @@ function githubFailedReply(toolName, code) {
   return createNotConfirmed(toolName, code) ? GITHUB_NOT_CONFIRMED : GITHUB_NO_ANSWER;
 }
 
+/**
+ * Past Zoom meetings, as one person with their own Zoom sign-in. What their
+ * panel is told when it did not work: their sign-in lacks the scope; nothing
+ * was found; Zoom refused; anything else. Never a word of Zoom's.
+ */
+const ZOOM_MEETINGS_ADD_ACCESS = 'Add access to your past Zoom meetings in Settings to let Arlo do that.';
+const ZOOM_MEETINGS_NOT_FOUND = 'I couldn\'t find a past meeting like that.';
+const ZOOM_MEETINGS_NO_ACCESS = 'Arlo doesn\'t have access to your past Zoom meetings.';
+const ZOOM_MEETINGS_NO_ANSWER = 'Zoom didn\'t answer.';
+// The record of a request no owner could be asked about, and what someone who is not an owner is answered
+const ZOOM_MEETINGS_NOBODY_LABEL = 'Asked to look at past meetings. Nobody who brought Arlo in has given Arlo access to theirs.';
+const ZOOM_MEETINGS_NOBODY = 'Nobody who brought Arlo in has given Arlo access to their past Zoom meetings.';
+const ZOOM_MEETING_TOOLS = new Set(['zoom_find_meetings', 'zoom_meeting_summary']);
+
+function zoomMeetingsFailedReply(code) {
+  if (NOT_GITHUBS.has(code)) return null;
+  if (code === 'not_connected') return ZOOM_MEETINGS_ADD_ACCESS;
+  if (code === 'not_found') return ZOOM_MEETINGS_NOT_FOUND;
+  if (code === 'forbidden' || code === 'unauthorized') return ZOOM_MEETINGS_NO_ACCESS;
+  return ZOOM_MEETINGS_NO_ANSWER;
+}
+
+/**
+ * When no owner could be asked to use their account for this tool: the
+ * record's label, what an owner who typed it is told, and what anyone else is.
+ */
+function nobodyConnected(toolName) {
+  return ZOOM_MEETING_TOOLS.has(toolName)
+    ? { label: ZOOM_MEETINGS_NOBODY_LABEL, owner: ZOOM_MEETINGS_ADD_ACCESS, other: ZOOM_MEETINGS_NOBODY }
+    : { label: GITHUB_NOBODY_CONNECTED_LABEL, owner: GITHUB_CONNECT_FIRST, other: GITHUB_NOBODY_CONNECTED };
+}
+
 /** The sentence of its own for this tool and code, or null when there is none. */
 function failedReply(toolName, code, args) {
   if (typeof toolName !== 'string' || typeof code !== 'string') return null;
   if (GITHUB_TOOLS.has(toolName)) return githubFailedReply(toolName, code);
+  if (ZOOM_MEETING_TOOLS.has(toolName)) return zoomMeetingsFailedReply(code);
   if (!Object.prototype.hasOwnProperty.call(TOOL_FAILURES, toolName)) return null;
   const byCode = TOOL_FAILURES[toolName];
   return Object.prototype.hasOwnProperty.call(byCode, code) ? byCode[code](args) : null;
@@ -525,6 +579,8 @@ const STEPS = Object.freeze({
   stoppingTimer: 'Stopping the timer',
   // Neither the title nor what happens with the document
   savingToZoomDocs: 'Saving the notes to Zoom Docs',
+  // Nothing of what is looked up, and not whose: every owner is told the step of a spoken request
+  lookingAtPastMeetings: 'Looking at past meetings',
 });
 // The name came with the request: shown only when it is a name (lib/displayName.js), and short
 const stepName = (args) => cleanName(args !== null && typeof args === 'object' ? args.name : null, MAX_STEP_NAME_CHARS);
@@ -552,6 +608,8 @@ const TOOL_STEPS = Object.freeze({
   github_get_issue: () => STEPS.lookingAtGithub,
   github_create_issue: () => STEPS.creatingGithubIssue,
   zoom_save_notes: () => STEPS.savingToZoomDocs,
+  zoom_find_meetings: () => STEPS.lookingAtPastMeetings,
+  zoom_meeting_summary: () => STEPS.lookingAtPastMeetings,
   // The number only as the tool table rebuilt it; whether it is shared is not part of the step
   open_issue: (args) => (issueName(args) === AN_ISSUE ? STEPS.openingIssue : `Opening ${issueName(args)}`),
 });
@@ -585,6 +643,7 @@ module.exports = {
   GITHUB_NO_ANSWER,
   GITHUB_NOBODY_CONNECTED_LABEL,
   GITHUB_NOBODY_CONNECTED,
+  nobodyConnected,
   DOC_LINK_LINE,
   zoomFailure,
   docHalfDone,

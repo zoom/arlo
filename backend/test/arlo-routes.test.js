@@ -176,6 +176,16 @@ test('only an owner changes who can ask; every panel is told', async () => {
   });
 });
 
+test('without Zoom AI Services there is no writer to choose: notesBy is refused and nothing is kept', async () => {
+  const m = await meetingWith('ARLO-NOTES-BY-NONE==');
+  for (const notesBy of ['zoom', 'openrouter']) {
+    const res = await call('PUT', m.meetingId, 'settings', { headers: m.owner, body: { notesBy } });
+    assert.equal(res.status, 400, notesBy);
+  }
+  assert.equal(getMeetingStore().getMeta(m.meetingId).notesBy, null);
+  assert.equal(Object.prototype.hasOwnProperty.call((await call('GET', m.meetingId, 'state', { headers: m.owner })).body, 'notesBy'), false);
+});
+
 test('settings accept exactly { whoCanAsk: "owner" | "anyone" }', async () => {
   const m = await meetingWith('ARLO-SETTINGS-BAD==');
   const bad = [

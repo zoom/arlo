@@ -7,6 +7,9 @@
 
 const isText = (value) => typeof value === 'string' && value.trim().length > 0;
 
+/** Who can write a meeting's notes. */
+export const NOTES_WRITERS = new Set(['zoom', 'openrouter']);
+
 /**
  * Notes from the server, rebuilt from the known fields. Anything else is
  * dropped. null when the value is not notes at all.
@@ -24,6 +27,8 @@ export function cleanNotes(value) {
     actionItems,
     updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : null,
     throughSeqNo: Number.isFinite(value.throughSeqNo) ? value.throughSeqNo : null,
+    // Who wrote them, when the server said so: one of two fixed words
+    ...(NOTES_WRITERS.has(value.by) && { by: value.by }),
   };
 }
 

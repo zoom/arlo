@@ -447,11 +447,12 @@ test('talk about Arlo does nothing at all; a wake word no tool fits is recorded 
   assert.equal(chosen.length, 1);
   const mine = (await actions(m, m.owner)).body.actions;
   assert.equal(mine.length, 1);
-  assert.deepEqual(Object.keys(mine[0]), ACTION_KEYS);
+  // with what Arlo heard, for the owner
+  assert.deepEqual(Object.keys(mine[0]), [...ACTION_KEYS, 'heard']);
   assert.match(mine[0].id, UUID);
   assert.deepEqual(
     { ...mine[0], id: null, at: null },
-    { id: null, at: null, tool: 'none', label: 'Could not understand a request', askedBy: 'Ben', channel: 'voice', status: 'failed', public: false },
+    { id: null, at: null, tool: 'none', label: 'Could not understand a request', askedBy: 'Ben', channel: 'voice', status: 'failed', public: false, heard: 'you are great today.' },
   );
   // the owner's panel is told once how it ended; no sheet, and nothing for a panel to do
   assert.deepEqual(of(ownerPanel, 'arlo.did').map((msg) => msg.data.action), mine);
@@ -464,8 +465,9 @@ test('talk about Arlo does nothing at all; a wake word no tool fits is recorded 
   for (const type of ['arlo.did', 'arlo.thinking', 'arlo.approval', 'arlo.action']) {
     assert.deepEqual(others.flatMap((ws) => of(ws, type)), [], type);
   }
-  // and nothing of what was said is in what the owner's panel was told
-  assert.equal(JSON.stringify([of(ownerPanel, 'arlo.did'), of(ownerPanel, 'arlo.thinking')]).includes('great'), false);
+  // what was said is in the owner's `arlo.did` and nowhere else: not in a step, not on anyone else's socket
+  assert.equal(JSON.stringify(of(ownerPanel, 'arlo.thinking')).includes('great'), false);
+  assert.equal(JSON.stringify(others.flatMap((ws) => ws.messages.filter((msg) => msg.type.startsWith('arlo.')))).includes('great'), false);
   closeAll(ownerPanel, ...others);
 });
 

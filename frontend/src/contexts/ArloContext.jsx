@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { useMeeting } from './MeetingContext';
 import { useAuth } from './AuthContext';
-import { cleanNotes } from '../lib/notesText';
+import { cleanNotes, NOTES_WRITERS } from '../lib/notesText';
 import { readMeetingMessage } from '../lib/meetingMessage';
 import { usableName } from '../lib/ownerName';
 import { identityReport } from '../lib/arloIdentity';
@@ -9,10 +9,11 @@ import { parseApproval, approvalTimeLeft, approvalTexts } from '../lib/approvalK
 import { createApprovalNotifier } from '../lib/approvalNotice';
 import { handsFor, runArloAction } from '../lib/arloActions';
 import { indicatorTimer, endTimerStoppedElsewhere } from '../lib/indicatorTimer';
-import { parseAction, mergeActions } from '../lib/arloDid';
+import { parseAction, mergeActions, spokenFailureOf } from '../lib/arloDid';
 import { readThinkingStep, readThinkingChannel } from '../lib/thinkingStep';
 import { parseGithubResult } from '../lib/githubResult';
 import { parseZoomResult } from '../lib/zoomResult';
+import { parseZoomMeetingsResult } from '../lib/zoomMeetingsResult';
 import { useZoomSdk } from './ZoomSdkContext';
 import { useServerSettings } from './ServerSettingsContext';
 
@@ -89,6 +90,12 @@ import { useServerSettings } from './ServerSettingsContext';
  *   panel may still act; Zoom is never asked twice. Only an owner's panel
  *   runs anything, and not after the meeting is over.
  *
+ * - `spokenFailure`: a request that was said aloud and that Arlo just could
+ *   not do, for an owner: null, or { id, label, heard } (the server's
+ *   sentence, and what Arlo heard when the server sent that). Only from an
+ *   `arlo.did` that arrives while the panel is open, for SPOKEN_FAILURE_MS or
+ *   until the next one; gone with the meeting, its end, and sign-out. For the
+ *   owner's notes screen only (components/arlo/SpokenFailure.jsx).
  * - `actions`: what Arlo was asked and did in this meeting, oldest first
  *   (lib/arloDid.js). Read from GET …/arlo/actions once access is verified
  *   and the state is known, kept in step by `arlo.did`; one entry per id. The
@@ -124,7 +131,7 @@ const STATE_AFTER_START_MS = 3000;
 // `present` and `role` are null until the server answered: "not known" is not "not here"
 const NOT_LOADED = Object.freeze({
   loaded: false, present: null, paused: false, myStreamPaused: false, myStreamLive: null, role: null, ownerName: null, whoCanAsk: 'owner',
-  notesShared: false,
+  notesShared: false, notesBy: null,
 });
 
 /** Who holds notes: an owner, and everyone while the owners share them. */
@@ -177,6 +184,9 @@ function parseState(data) {
     whoCanAsk: WHO_CAN_ASK.has(data.whoCanAsk) ? data.whoCanAsk : 'owner',
     // Absent from a server that does not share notes yet: not shared
     notesShared: data.notesShared === true,
+    // Who writes the notes, once an owner chose for the meeting. null: nobody
+    // chose, the deployment's own writer does
+    notesBy: NOTES_WRITERS.has(data.notesBy) ? data.notesBy : null,
   };
 }
 
@@ -189,6 +199,8 @@ const MAX_ACTIONS_REMEMBERED = 200;
 const SOCKET_OPEN = 1;
 // "Arlo is thinking…" ends by itself this long after the last "on"
 const THINKING_MS = 30 * 1000;
+// How long the notes screen says that a spoken request could not be done
+const SPOKEN_FAILURE_MS = 10 * 1000;
 const NO_ACTIONS = Object.freeze([]);
 // How a typed request for something to do can stand when the server answers
 const ASK_ACTION_STATUSES = new Set(['done', 'failed', 'waiting_approval']);
@@ -280,9 +292,15 @@ export function ArloProvider({ children }) {
   // The Zoom Doc Arlo last saved the notes to for this owner (lib/zoomResult.js), or null.
   // One result at a time: this one and a GitHub result take each other's place
   const [zoomDocResult, setZoomDocResult] = useState(null);
+  // What Zoom last answered about this owner's past meetings (lib/zoomMeetingsResult.js), or null
+  const [zoomMeetingsResult, setZoomMeetingsResult] = useState(null);
   // Arlo is handling a request: null, or { step, channel } as the last "on"
   // said. A new object per "on", so each restarts the wait
   const [thinkingNow, setThinkingNow] = useState(null);
+  // A request said aloud that just failed, told live by `arlo.did` (never one
+  // read from GET …/arlo/actions): null, or { id, label, heard }. A new object
+  // per message, so each one restarts the wait and takes the last one's place
+  const [spokenFailure, setSpokenFailure] = useState(null);
   // The socket the server has spoken on about this meeting: it is subscribed
   const [liveSocket, setLiveSocket] = useState(null);
 
@@ -328,8 +346,10 @@ export function ArloProvider({ children }) {
     setAwaitingState(false);
     setActions(NO_ACTIONS);
     setThinkingNow(null);
+    setSpokenFailure(null);
     setGithubResult(null);
     setZoomDocResult(null);
+    setZoomMeetingsResult(null);
     ranActionsRef.current = new Set();
     dropApprovals();
   }, [meetingId, dropApprovals]);
@@ -350,8 +370,10 @@ export function ArloProvider({ children }) {
     setAwaitingState(false);
     setActions(NO_ACTIONS);
     setThinkingNow(null);
+    setSpokenFailure(null);
     setGithubResult(null);
     setZoomDocResult(null);
+    setZoomMeetingsResult(null);
     dropApprovals();
   }, [identity, dropApprovals]);
 
@@ -370,6 +392,7 @@ export function ArloProvider({ children }) {
     if (meetingOver || !meetingId) {
       setGithubResult(null);
       setZoomDocResult(null);
+      setZoomMeetingsResult(null);
     }
   }, [meetingOver, meetingId]);
 
@@ -383,14 +406,24 @@ export function ArloProvider({ children }) {
     if (fromGithub !== null) {
       setGithubResult(fromGithub);
       setZoomDocResult(null);
+      setZoomMeetingsResult(null);
       return;
     }
     const fromZoom = parseZoomResult(value);
     if (fromZoom !== null) {
       setZoomDocResult(fromZoom);
       setGithubResult(null);
+      setZoomMeetingsResult(null);
+      return;
+    }
+    const fromMeetings = parseZoomMeetingsResult(value);
+    if (fromMeetings !== null) {
+      setZoomMeetingsResult(fromMeetings);
+      setGithubResult(null);
+      setZoomDocResult(null);
     }
   }, []);
+  const dismissZoomMeetingsResult = useCallback(() => setZoomMeetingsResult(null), []);
   const dismissGithubResult = useCallback(() => setGithubResult(null), []);
   const dismissZoomDocResult = useCallback(() => setZoomDocResult(null), []);
 
@@ -641,6 +674,13 @@ export function ArloProvider({ children }) {
             // of a timer ends and its status is put back (lib/indicatorTimer.js)
             endTimerStoppedElsewhere(indicatorTimer, told);
           }
+          // Said aloud and not done, just now: the owner's notes screen says
+          // so for a moment, with what Arlo heard when the server sent it.
+          // On that screen only: never Zoom's indicator, never a toast
+          if (told !== null && stateRef.current.role === 'owner' && signedInRef.current && !endedRef.current) {
+            const failure = spokenFailureOf(told);
+            if (failure !== null) setSpokenFailure(failure);
+          }
           break;
         }
         case 'arlo.result':
@@ -695,6 +735,13 @@ export function ArloProvider({ children }) {
     return () => clearTimeout(timer);
   }, [thinkingNow]);
   useEffect(() => () => setThinkingNow(null), [ws]);
+
+  // What is said about a spoken request that failed goes by itself
+  useEffect(() => {
+    if (spokenFailure === null) return undefined;
+    const timer = setTimeout(() => setSpokenFailure(null), SPOKEN_FAILURE_MS);
+    return () => clearTimeout(timer);
+  }, [spokenFailure]);
 
   // What this panel can do for Arlo, said to the server on a subscribed socket:
   // by an owner, and again when the Zoom role or the abilities change. Someone
@@ -839,6 +886,30 @@ export function ArloProvider({ children }) {
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({ whoCanAsk: value }),
+      });
+      if (!res.ok) return false;
+      const data = await res.json().catch(() => null);
+      if (serverMeetingIdRef.current === id) applyState(data);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [applyState]);
+
+  /**
+   * An owner chooses who writes this meeting's notes and summaries: 'zoom' or
+   * 'openrouter' (only a deployment with Zoom AI Services takes it). Resolves
+   * true when the server took it.
+   */
+  const setNotesBy = useCallback(async (value) => {
+    const id = serverMeetingIdRef.current;
+    if (!id || !NOTES_WRITERS.has(value)) return false;
+    try {
+      const res = await fetch(arloUrl(id, 'settings'), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ notesBy: value }),
       });
       if (!res.ok) return false;
       const data = await res.json().catch(() => null);
@@ -1040,6 +1111,12 @@ export function ArloProvider({ children }) {
   const resultsHidden = switchingMeeting || role !== 'owner' || !isAuthenticated || meetingOver;
   const shownGithubResult = resultsHidden ? null : githubResult;
   const shownZoomDocResult = resultsHidden ? null : zoomDocResult;
+  const shownZoomMeetingsResult = resultsHidden ? null : zoomMeetingsResult;
+  const shownSpokenFailure = resultsHidden ? null : spokenFailure;
+  // Not an owner any more, or the meeting is over: it does not come back later
+  useEffect(() => {
+    if (resultsHidden) setSpokenFailure((prev) => (prev === null ? prev : null));
+  }, [resultsHidden]);
 
   // The render between Zoom reporting another meeting and the reset above
   // already shows nothing of the previous one
@@ -1073,6 +1150,8 @@ export function ArloProvider({ children }) {
     ownerName: shown.ownerName,
     whoCanAsk: shown.whoCanAsk,
     notesShared: shown.notesShared,
+    notesBy: shown.notesBy,
+    setNotesBy,
     everPresent: everPresent && !switchingMeeting,
     notes: shownNotes,
     notesPending,
@@ -1097,7 +1176,10 @@ export function ArloProvider({ children }) {
     dismissGithubResult,
     zoomDocResult: shownZoomDocResult,
     dismissZoomDocResult,
-  }), [shownGithubResult, dismissGithubResult, shownZoomDocResult, dismissZoomDocResult, shownActions, thinking, thinkingStep, thinkingChannel, shown, everPresent, switchingMeeting, shownNotes, notesPending, awaitingState, meetingOver, afterNotesMeetingId, setWhoCanAsk, setShareNotes, shareNotesForOpening, ask, asking,
+    zoomMeetingsResult: shownZoomMeetingsResult,
+    dismissZoomMeetingsResult,
+    spokenFailure: shownSpokenFailure,
+  }), [shownZoomMeetingsResult, dismissZoomMeetingsResult, shownSpokenFailure, shownGithubResult, dismissGithubResult, shownZoomDocResult, dismissZoomDocResult, shownActions, thinking, thinkingStep, thinkingChannel, shown, everPresent, switchingMeeting, shownNotes, notesPending, awaitingState, meetingOver, afterNotesMeetingId, setWhoCanAsk, setShareNotes, setNotesBy, shareNotesForOpening, ask, asking,
     shownApprovals, answerApproval, shownNotesRequest, requestNotes, requestingNotes]);
 
   return (

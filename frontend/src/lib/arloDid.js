@@ -3,8 +3,10 @@ import { usableName } from './ownerName';
 /**
  * What Arlo was asked and did in a meeting, as the server tells it
  * (GET …/arlo/actions, `arlo.did`): { id, at, tool, label, askedBy, channel,
- * status, public }. The label is the server's own sentence; it and the name
- * of who asked are shown as text only.
+ * status, public, heard? }. The label is the server's own sentence; it and the name
+ * of who asked are shown as text only. `heard` is what Arlo heard of a spoken
+ * request it could do nothing with: words someone said, sent to owners only
+ * and never with a public action; text only, like the rest.
  */
 const STATUSES = new Set(['pending', 'waiting_approval', 'done', 'declined', 'failed', 'expired']);
 /** How an action can end. One that ended does not change again. */
@@ -13,6 +15,17 @@ const CHANNELS = new Set(['voice', 'panel']);
 const MAX_ID_CHARS = 64;
 const MAX_TOOL_CHARS = 64;
 const MAX_LABEL_CHARS = 300;
+export const MAX_HEARD_CHARS = 200;
+// Never shown: control and invisible format characters, private-use and
+// unassigned ones, lone surrogates, line and paragraph separators (as lib/thinkingStep.js)
+const NOT_SHOWN = /(?![\u200C\u200D])[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Zl}\p{Zp}]/gu;
+
+/** What Arlo heard as it can be shown, or null: a string of 1 to 200 characters once cleaned and trimmed. */
+function readHeard(value) {
+  if (typeof value !== 'string' || value.length > MAX_HEARD_CHARS * 4) return null;
+  const heard = value.replace(NOT_SHOWN, '').trim();
+  return heard.length > 0 && heard.length <= MAX_HEARD_CHARS ? heard : null;
+}
 /** How many actions a panel holds for a meeting; the oldest go first. */
 export const MAX_ACTIONS = 500;
 
@@ -42,6 +55,8 @@ export function parseAction(data) {
     channel: CHANNELS.has(data.channel) ? data.channel : null,
     status,
     public: data.public === true,
+    // Never with an action everyone reads
+    heard: data.public === true ? null : readHeard(data.heard),
   };
 }
 
@@ -62,7 +77,7 @@ export function mergeActions(held, incoming) {
     const before = next[at];
     if (ENDED.has(before.status) && !ENDED.has(action.status)) return;
     if (before.status === action.status && before.label === action.label && before.askedBy === action.askedBy
-        && before.at === action.at && before.public === action.public) return;
+        && before.at === action.at && before.public === action.public && before.heard === action.heard) return;
     next = [...next];
     next[at] = action;
   });
@@ -76,10 +91,27 @@ export function mergeActions(held, incoming) {
 /** "<label> · <askedBy> asked", or the label alone when nobody is named. */
 export const actionLine = (action) => (action.askedBy ? `${action.label} · ${action.askedBy} asked` : action.label);
 
-/** The line for the meeting record: how it ended is said when it was not done. */
+/**
+ * The line for the meeting record: how it ended is said when it was not done.
+ * A failed action of the owners' own that says what Arlo heard has it after
+ * the label: "<label> · heard “<heard>” · <askedBy> asked · couldn't do it".
+ */
 export function recordLine(action) {
   const words = ENDED_WORDS[action.status];
-  return words ? `${actionLine(action)} · ${words}` : actionLine(action);
+  const heard = action.status === 'failed' && action.public !== true && typeof action.heard === 'string' && action.heard.length > 0;
+  const line = heard ? actionLine({ ...action, label: `${action.label} · heard “${action.heard}”` }) : actionLine(action);
+  return words ? `${line} · ${words}` : line;
+}
+
+/**
+ * What the owner's notes screen says for a moment about an action that just
+ * ended: { id, label, heard } for a request that was said aloud and failed,
+ * otherwise null (declined or run out is the owner's own doing; done is
+ * listed in the notes; a typed request has its answer where it was typed).
+ */
+export function spokenFailureOf(action) {
+  if (action === null || typeof action !== 'object' || action.channel !== 'voice' || action.status !== 'failed') return null;
+  return { id: action.id, label: action.label, heard: action.heard ?? null };
 }
 
 /** What the notes list: the actions that were done, oldest first. */

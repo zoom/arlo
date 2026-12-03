@@ -14,7 +14,9 @@
  *   - a sentence ends and the request has three words or more,
  *   - the same speaker says "Arlo, …" again,
  *   - `maxMs` have passed since it opened, or it has `maxChars` characters.
- * Then onRequest(meetingId, { text, speakerId, speakerLabel, at }) is called.
+ * Then onRequest(meetingId, { text, speakerId, speakerLabel, at, closedBy })
+ * is called. `closedBy` says which of these ended it, in the order above:
+ * 'quiet', 'other_speaker', 'sentence', 'again', 'max_time', 'max_chars'.
  * The same speaker repeating the same request within 10 seconds is heard once.
  *
  * "The same speaker" is the line's speaker id when it has one, else its label.
@@ -102,7 +104,7 @@ function createCommandDetector({
   }
 
   /** The open request ends here: heard, unless it is empty or a repeat. */
-  function close(meetingId, state) {
+  function close(meetingId, state, closedBy) {
     const request = state.open;
     if (!request) return;
     state.open = null;
@@ -117,7 +119,7 @@ function createCommandDetector({
     if (state.recent.length > MAX_RECENT) state.recent.shift();
     try {
       onRequest(meetingId, {
-        text, speakerId: request.speakerId, speakerLabel: request.speakerLabel, at: request.at,
+        text, speakerId: request.speakerId, speakerLabel: request.speakerLabel, at: request.at, closedBy,
       });
     } catch {
       // The handler's failure is its own: the next request is still heard
@@ -125,18 +127,18 @@ function createCommandDetector({
   }
 
   /** A timer's turn: only for the request it was set for, if that is still open. */
-  const closeIfStill = (meetingId, request) => () => {
+  const closeIfStill = (meetingId, request, closedBy) => () => {
     const state = meetings.get(meetingId);
-    if (state && state.open === request) close(meetingId, state);
+    if (state && state.open === request) close(meetingId, state, closedBy);
   };
 
   function open(meetingId, state, who) {
-    close(meetingId, state);
+    close(meetingId, state, 'again');
     const request = {
       ...who, text: '', at: now(), cancelSettle: null, cancelMax: null,
     };
     state.open = request;
-    request.cancelMax = schedule(closeIfStill(meetingId, request), limits.maxMs);
+    request.cancelMax = schedule(closeIfStill(meetingId, request, 'max_time'), limits.maxMs);
   }
 
   /** Add what the speaker said to the open request, sentence by sentence. */
@@ -148,13 +150,13 @@ function createCommandDetector({
       request.text = request.text.length > 0 ? `${request.text} ${part}` : part;
       const full = request.text.length >= limits.maxChars;
       if (full || (ENDS_SENTENCE.test(part) && wordsIn(request.text).length >= MIN_WORDS_TO_CLOSE)) {
-        close(meetingId, state);
+        close(meetingId, state, full ? 'max_chars' : 'sentence');
         return; // what the speaker says after it is not for Arlo
       }
     }
     // Still open: the quiet time starts again
     request.cancelSettle?.();
-    request.cancelSettle = schedule(closeIfStill(meetingId, request), limits.settleMs);
+    request.cancelSettle = schedule(closeIfStill(meetingId, request, 'quiet'), limits.settleMs);
   }
 
   /**
@@ -186,7 +188,7 @@ function createCommandDetector({
     if (wakes.length === 0 && !existing?.open) return;
 
     const state = stateFor(meetingId);
-    if (state.open && !continues) close(meetingId, state); // someone else talks
+    if (state.open && !continues) close(meetingId, state, 'other_speaker'); // someone else talks
     const head = text.slice(0, wakes.length > 0 ? wakes[0].from : text.length);
     if (state.open && head.trim().length > 0) collect(meetingId, state, head);
     wakes.forEach((wake, index) => {
