@@ -81,8 +81,8 @@ test('what the record, the sheet and the asker\'s panel say about opening the no
 });
 
 test('a panel may announce the tool; there is no code for a fallback to an invitation', () => {
-  assert.deepEqual(readHandsAnnouncement({ zoomRole: 'attendee', can: [NAME] }), { zoomRole: 'attendee', can: [NAME] });
+  assert.deepEqual(readHandsAnnouncement({ zoomRole: 'attendee', can: [NAME] }), { zoomRole: 'attendee', can: [NAME], state: null });
   assert.equal(RESULT_CODES.includes('fell_back_invite'), false);
   // every panel tool at once still fits in one announcement
-  assert.deepEqual(readHandsAnnouncement({ zoomRole: 'host', can: [...PANEL_TOOL_NAMES] }), { zoomRole: 'host', can: [...PANEL_TOOL_NAMES] });
+  assert.deepEqual(readHandsAnnouncement({ zoomRole: 'host', can: [...PANEL_TOOL_NAMES] }), { zoomRole: 'host', can: [...PANEL_TOOL_NAMES], state: null });
 });

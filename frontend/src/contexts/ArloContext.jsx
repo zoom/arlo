@@ -5,11 +5,11 @@ import { cleanNotes, NOTES_WRITERS } from '../lib/notesText';
 import { readMeetingMessage } from '../lib/meetingMessage';
 import { usableName } from '../lib/ownerName';
 import { identityReport } from '../lib/arloIdentity';
-import { parseApproval, approvalTimeLeft, approvalTexts } from '../lib/approvalKinds';
+import { parseApproval, approvalTimeLeft, approvalTexts, hasChoiceOption, AGENT_ACTION, AGENT_CHOICE } from '../lib/approvalKinds';
 import { createApprovalNotifier } from '../lib/approvalNotice';
-import { handsFor, runArloAction } from '../lib/arloActions';
+import { handsFor, runArloAction, HAND_TOOLS } from '../lib/arloActions';
 import { indicatorTimer, endTimerStoppedElsewhere } from '../lib/indicatorTimer';
-import { parseAction, mergeActions, spokenFailureOf } from '../lib/arloDid';
+import { parseAction, mergeActions, spokenFailureOf, notUnderstoodOf } from '../lib/arloDid';
 import { readThinkingStep, readThinkingChannel } from '../lib/thinkingStep';
 import { parseGithubResult } from '../lib/githubResult';
 import { parseZoomResult } from '../lib/zoomResult';
@@ -69,7 +69,9 @@ import { useServerSettings } from './ServerSettingsContext';
  *   without duplicates and without those past their time. One that arrives
  *   on the socket while the panel is not on screen is also said through Zoom's
  *   notification, in fixed words (lib/approvalNotice.js). Only an owner holds
- *   any. `answerApproval` reports the owner's answer. An approval's
+ *   any. `answerApproval` reports the owner's answer; for a choice between
+ *   two or three things ('agent_choice') the answer names the option that
+ *   was pressed. An approval's
  *   `expiresAt` here is by this panel's clock, counted from when it was
  *   received (lib/approvalKinds.js approvalTimeLeft): the server's clock and
  *   the panel's can be minutes apart.
@@ -84,6 +86,19 @@ import { useServerSettings } from './ServerSettingsContext';
  *   with the Zoom Apps SDK (`arlo.hands`: the Zoom role, and the tools from
  *   lib/arloActions.js handsFor), once the server spoke on that socket, and
  *   again when either changes; someone who stops being an owner clears it.
+ *   With the tools goes `state`, what this panel knows about the meeting, as
+ *   exactly four booleans and nothing else, so that the server can work out
+ *   what "stop that" means: `collaborate` (the notes are open for everyone:
+ *   ZoomSdkContext `inCollaborate`), `sharingScreen` (this person shares
+ *   their screen, as far as Zoom's share event told this panel:
+ *   lib/screenShare.js), `sharingArlo` (this panel shares Arlo's own view, an
+ *   issue shown to the meeting, once Zoom took the share:
+ *   SharedIssueContext tells it through `reportSharedView`), `timerRunning`
+ *   (a countdown this panel started has not ended: lib/indicatorTimer.js).
+ *   It is announced again when one of them changes. false is "not known to
+ *   be so", never "known not to be": a panel that reloads has forgotten.
+ *   Only an owner's panel says any of it; the announcement that clears the
+ *   tools carries no state.
  *   An `arlo.action` for this meeting is run once (a repeated `actionId` is
  *   ignored) and its result reported to …/arlo/actions/<id>/result. A report
  *   that does not reach the server is sent again (RESULT_RETRY_MS) while this
@@ -96,6 +111,12 @@ import { useServerSettings } from './ServerSettingsContext';
  *   `arlo.did` that arrives while the panel is open, for SPOKEN_FAILURE_MS or
  *   until the next one; gone with the meeting, its end, and sign-out. For the
  *   owner's notes screen only (components/arlo/SpokenFailure.jsx).
+ * - `notUnderstood`: a request said aloud that Arlo could do nothing with
+ *   (an owners-only `arlo.did` of the tool 'none' that failed), told live:
+ *   null, or { id } for NOT_UNDERSTOOD_MS. The id and nothing else: it is
+ *   for the short notice in fixed words (components/arlo/UnsureNotice.jsx)
+ *   and, through MeetingContext, for "Arlo isn't sure what to do" on Zoom's
+ *   indicator. What was heard stays in `spokenFailure` and the record.
  * - `actions`: what Arlo was asked and did in this meeting, oldest first
  *   (lib/arloDid.js). Read from GET …/arlo/actions once access is verified
  *   and the state is known, kept in step by `arlo.did`; one entry per id. The
@@ -201,6 +222,8 @@ const SOCKET_OPEN = 1;
 const THINKING_MS = 30 * 1000;
 // How long the notes screen says that a spoken request could not be done
 const SPOKEN_FAILURE_MS = 10 * 1000;
+// How long a request that was not understood is held for the notice (as long as Zoom's indicator says it)
+const NOT_UNDERSTOOD_MS = 4 * 1000;
 const NO_ACTIONS = Object.freeze([]);
 // How a typed request for something to do can stand when the server answers
 const ASK_ACTION_STATUSES = new Set(['done', 'failed', 'waiting_approval']);
@@ -229,7 +252,7 @@ const arloUrl = (meetingId, name) => `/api/meetings/by-zoom-id/${encodeURICompon
 export function ArloProvider({ children }) {
   const {
     ws, meetingId, verifiedMeetingId, meetingAccess, meetingEnded, leftMeeting, lastMeetingId, switchingMeeting,
-    setRecordRetained, setArloThinking, setArloThinkingStep, setArloWaiting, reportArloDid,
+    setRecordRetained, setArloThinking, setArloThinkingStep, setArloWaiting, reportArloDid, reportArloUnsure,
   } = useMeeting();
   // The id for everything asked of the server and accepted from it; none before
   // access is verified or out of the meeting
@@ -239,8 +262,11 @@ export function ArloProvider({ children }) {
   const { isAuthenticated, user } = useAuth();
   const {
     userContext, zoomSdk, chatSupported, waitingRoomSupported, invitationSupported, reactionSupported, muteSupported, openUrlSupported,
-    dynamicIndicatorSupported, collaborateSupported,
+    dynamicIndicatorSupported, collaborateSupported, endCollaborateSupported, stopShareSupported, inCollaborate, sharingScreen,
+    noteScreenShareStopped,
   } = useZoomSdk();
+  const noteScreenShareStoppedRef = useRef(noteScreenShareStopped);
+  noteScreenShareStoppedRef.current = noteScreenShareStopped;
   // The deployment's GitHub repository, from the server's settings: an issue is opened only
   // there (lib/arloActions.js checks the value and the URL the server sends)
   const { features } = useServerSettings();
@@ -301,6 +327,29 @@ export function ArloProvider({ children }) {
   // read from GET …/arlo/actions): null, or { id, label, heard }. A new object
   // per message, so each one restarts the wait and takes the last one's place
   const [spokenFailure, setSpokenFailure] = useState(null);
+  // A request said aloud that Arlo could do nothing with, told live: null, or { id }
+  const [notUnderstood, setNotUnderstood] = useState(null);
+  // Arlo's own view is shared as a screen by this panel, as SharedIssueContext
+  // says (it sits below this provider), and how that share is stopped
+  const [sharingArlo, setSharingArlo] = useState(false);
+  const stopSharedViewRef = useRef(null);
+  const reportSharedView = useCallback((sharing, stop) => {
+    const shared = sharing === true && typeof stop === 'function';
+    stopSharedViewRef.current = shared ? stop : null;
+    setSharingArlo(shared);
+  }, []);
+  // A countdown this panel started on Zoom's indicator has not ended
+  const [timerRunning, setTimerRunning] = useState(() => indicatorTimer.running());
+  useEffect(() => {
+    const read = () => setTimerRunning(indicatorTimer.running());
+    const stopStart = indicatorTimer.onStart(read);
+    const stopEnd = indicatorTimer.onEnd(read);
+    read();
+    return () => {
+      stopStart();
+      stopEnd();
+    };
+  }, []);
   // The socket the server has spoken on about this meeting: it is subscribed
   const [liveSocket, setLiveSocket] = useState(null);
 
@@ -312,6 +361,9 @@ export function ArloProvider({ children }) {
   const endedRef = useRef(false);
   const askingRef = useRef(false);
   const closedApprovalsRef = useRef(new Map()); // id -> outcome, the newest MAX_CLOSED_REMEMBERED
+  // The approvals held right now, for an answer that names an option
+  const approvalsRef = useRef([]);
+  approvalsRef.current = approvals;
   const requestingNotesRef = useRef(false);
   const notesRequestRef = useRef(null);
 
@@ -347,6 +399,7 @@ export function ArloProvider({ children }) {
     setActions(NO_ACTIONS);
     setThinkingNow(null);
     setSpokenFailure(null);
+    setNotUnderstood(null);
     setGithubResult(null);
     setZoomDocResult(null);
     setZoomMeetingsResult(null);
@@ -371,6 +424,7 @@ export function ArloProvider({ children }) {
     setActions(NO_ACTIONS);
     setThinkingNow(null);
     setSpokenFailure(null);
+    setNotUnderstood(null);
     setGithubResult(null);
     setZoomDocResult(null);
     setZoomMeetingsResult(null);
@@ -503,8 +557,10 @@ export function ArloProvider({ children }) {
         id: one.id,
         kind: one.kind,
         askedBy: one.askedBy,
-        // An 'agent_action''s texts, whole (lib/approvalKinds.js); null otherwise
+        // An 'agent_action''s texts, whole (lib/approvalKinds.js); null otherwise.
+        // An 'agent_choice' has the question, the request and its options
         question: one.question,
+        options: one.options,
         primaryLabel: one.primaryLabel,
         body: one.body,
         request: one.request,
@@ -603,8 +659,18 @@ export function ArloProvider({ children }) {
       zoomDocsEnabled: zoomDocsEnabledRef.current,
       // A countdown on Zoom's indicator: the same record the status hook reads (MeetingContext)
       indicatorTimer,
+      // Arlo's own view shared by this panel: stopped the way "Stop showing" does it
+      sharedView: {
+        sharing: () => stopSharedViewRef.current !== null,
+        stop: async () => { await stopSharedViewRef.current?.(); },
+      },
     })
-      .then((result) => report(JSON.stringify(result.ok === true ? { ok: true } : { ok: false, code: result.code }), 0));
+      .then((result) => {
+        // This person's screen share was just ended by this panel: known at
+        // once, whether or not Zoom's share event says so (lib/screenShare.js)
+        if (result.ok === true && data.tool === HAND_TOOLS.stopShare) noteScreenShareStoppedRef.current?.();
+        return report(JSON.stringify(result.ok === true ? { ok: true } : { ok: false, code: result.code }), 0);
+      });
   }, []);
 
   // A panel that goes away reports nothing more
@@ -681,10 +747,19 @@ export function ArloProvider({ children }) {
           }
           // Said aloud and not done, just now: the owner's notes screen says
           // so for a moment, with what Arlo heard when the server sent it.
-          // On that screen only: never Zoom's indicator, never a toast
+          // What was heard is on that screen only: never on Zoom's indicator,
+          // never in a toast
           if (told !== null && stateRef.current.role === 'owner' && signedInRef.current && !endedRef.current) {
             const failure = spokenFailureOf(told);
             if (failure !== null) setSpokenFailure(failure);
+            // No tool fits what was said: Zoom's indicator says "Arlo isn't
+            // sure what to do" for a moment and this owner gets a short notice,
+            // both in fixed words. Only the id goes on
+            const unsure = notUnderstoodOf(told);
+            if (unsure !== null) {
+              reportArloUnsure?.(unsure);
+              setNotUnderstood(unsure);
+            }
           }
           break;
         }
@@ -709,7 +784,7 @@ export function ArloProvider({ children }) {
       ws.removeEventListener('message', onMessage);
       setAwaitingState(false);
     };
-  }, [ws, serverMeetingId, applyState, applyNotes, addApprovals, closeApproval, runAction, addActions, reportArloDid, takeResult]);
+  }, [ws, serverMeetingId, applyState, applyNotes, addApprovals, closeApproval, runAction, addActions, reportArloDid, reportArloUnsure, takeResult]);
 
   // What Arlo did so far, once the server lets this panel ask and its state is
   // known. Again when the role changes (an owner gets their private ones),
@@ -748,23 +823,40 @@ export function ArloProvider({ children }) {
     return () => clearTimeout(timer);
   }, [spokenFailure]);
 
+  // The notice about a request that was not understood is for a moment only
+  useEffect(() => {
+    if (notUnderstood === null) return undefined;
+    const timer = setTimeout(() => setNotUnderstood(null), NOT_UNDERSTOOD_MS);
+    return () => clearTimeout(timer);
+  }, [notUnderstood]);
+
   // What this panel can do for Arlo, said to the server on a subscribed socket:
-  // by an owner, and again when the Zoom role or the abilities change. Someone
-  // who announced and is no longer an owner (or whose meeting is over) clears it.
+  // by an owner, and again when the Zoom role, the abilities or what the panel
+  // knows about the meeting (`state`: four booleans) change. Someone who
+  // announced and is no longer an owner (or whose meeting is over) clears it,
+  // and says nothing about the meeting.
   const hands = useMemo(
     () => handsFor({
       chatSupported, waitingRoomSupported, invitationSupported, reactionSupported, muteSupported, openUrlSupported, githubRepo,
-      zoomDocsEnabled, indicatorSupported: dynamicIndicatorSupported, collaborateSupported, zoomRole,
+      zoomDocsEnabled, indicatorSupported: dynamicIndicatorSupported, collaborateSupported, endCollaborateSupported, stopShareSupported,
+      zoomRole,
     }),
     [chatSupported, waitingRoomSupported, invitationSupported, reactionSupported, muteSupported, openUrlSupported, githubRepo,
-      zoomDocsEnabled, dynamicIndicatorSupported, collaborateSupported, zoomRole],
+      zoomDocsEnabled, dynamicIndicatorSupported, collaborateSupported, endCollaborateSupported, stopShareSupported, zoomRole],
   );
+  // Exactly these four keys, each true or false: the server refuses anything else
+  const handsState = useMemo(() => ({
+    collaborate: inCollaborate === true,
+    sharingScreen: sharingScreen === true,
+    sharingArlo: sharingArlo === true,
+    timerRunning: timerRunning === true,
+  }), [inCollaborate, sharingScreen, sharingArlo, timerRunning]);
   const hasHands = state.role === 'owner' && isAuthenticated && !meetingOver;
   useEffect(() => {
     if (!ws || liveSocket !== ws || ws.readyState !== SOCKET_OPEN) return;
     const sent = handsSentRef.current.socket === ws ? handsSentRef.current.json : null;
     if (!hasHands && sent === null) return;
-    const payload = { zoomRole, can: hasHands ? hands : [] };
+    const payload = hasHands ? { zoomRole, can: hands, state: handsState } : { zoomRole, can: [] };
     const json = JSON.stringify(payload);
     if (json === sent) return;
     try {
@@ -773,7 +865,7 @@ export function ArloProvider({ children }) {
     } catch {
       // A socket that closed meanwhile: its replacement is told
     }
-  }, [ws, liveSocket, hasHands, hands, zoomRole]);
+  }, [ws, liveSocket, hasHands, hands, handsState, zoomRole]);
 
   // Becoming someone who may see the notes (an owner, or anyone once they are
   // shared) fetches them; no longer being one clears them
@@ -1020,9 +1112,14 @@ export function ArloProvider({ children }) {
   }, [takeResult]);
 
   /**
-   * The owner's answer: { approve: true | false }. Agreeing is all the panel
-   * does: the server does what was asked (it shares the notes, or runs what
-   * Arlo was asked to do). Only `approve` is sent, whatever else is passed.
+   * The owner's answer: { approve: true | false }, and for a choice between
+   * two or three things ('agent_choice') that is agreed to, `option`: the id
+   * of the option that was pressed. Agreeing is all the panel does: the
+   * server does what was asked (it shares the notes, or runs what Arlo was
+   * asked to do, or the option that was chosen). Only `approve` is sent,
+   * whatever else is passed, and `option` only for a choice this panel holds
+   * that has that option; a choice agreed to without one is not sent at all
+   * (the server would refuse it) and stays open.
    * Resolves how it went: 'taken' (the server has the answer and, for an
    * agreement, did it), 'failed' (it has the answer and could not do it) or
    * 'unsent' (the answer did not reach it, or it refused it). Either way the
@@ -1032,6 +1129,11 @@ export function ArloProvider({ children }) {
     const id = serverMeetingIdRef.current;
     if (!id || typeof approvalId !== 'string' || typeof answer?.approve !== 'boolean') return 'unsent';
     const body = { approve: answer.approve };
+    const held = approvalsRef.current.find((one) => one.id === approvalId) ?? null;
+    if (held?.kind === AGENT_CHOICE && answer.approve === true) {
+      if (!hasChoiceOption(held, answer.option)) return 'unsent';
+      body.option = answer.option;
+    }
     let went = 'unsent';
     try {
       const res = await fetch(arloUrl(id, `approvals/${encodeURIComponent(approvalId)}`), {
@@ -1131,9 +1233,12 @@ export function ArloProvider({ children }) {
   const shownZoomDocResult = resultsHidden ? null : zoomDocResult;
   const shownZoomMeetingsResult = resultsHidden ? null : zoomMeetingsResult;
   const shownSpokenFailure = resultsHidden ? null : spokenFailure;
+  const shownNotUnderstood = resultsHidden ? null : notUnderstood;
   // Not an owner any more, or the meeting is over: it does not come back later
   useEffect(() => {
-    if (resultsHidden) setSpokenFailure((prev) => (prev === null ? prev : null));
+    if (!resultsHidden) return;
+    setSpokenFailure((prev) => (prev === null ? prev : null));
+    setNotUnderstood((prev) => (prev === null ? prev : null));
   }, [resultsHidden]);
 
   // The render between Zoom reporting another meeting and the reset above
@@ -1145,8 +1250,9 @@ export function ArloProvider({ children }) {
     () => (switchingMeeting || role !== 'owner' || meetingOver ? [] : approvals),
     [switchingMeeting, role, meetingOver, approvals],
   );
-  // A sheet of Arlo's is open on this owner's panel: Zoom's indicator says Arlo waits
-  const waitingForOk = shownApprovals.some((one) => one.kind === 'agent_action');
+  // A sheet of Arlo's is open on this owner's panel, for one action or for a
+  // choice between several: Zoom's indicator says Arlo needs confirmation
+  const waitingForOk = shownApprovals.some((one) => one.kind === AGENT_ACTION || one.kind === AGENT_CHOICE);
   useEffect(() => {
     setArloWaiting(waitingForOk);
   }, [waitingForOk, setArloWaiting]);
@@ -1197,7 +1303,9 @@ export function ArloProvider({ children }) {
     zoomMeetingsResult: shownZoomMeetingsResult,
     dismissZoomMeetingsResult,
     spokenFailure: shownSpokenFailure,
-  }), [shownZoomMeetingsResult, dismissZoomMeetingsResult, shownSpokenFailure, shownGithubResult, dismissGithubResult, shownZoomDocResult, dismissZoomDocResult, shownActions, thinking, thinkingStep, thinkingChannel, shown, everPresent, switchingMeeting, shownNotes, notesPending, awaitingState, meetingOver, afterNotesMeetingId, setWhoCanAsk, setShareNotes, setNotesBy, shareNotesForOpening, ask, asking,
+    notUnderstood: shownNotUnderstood,
+    reportSharedView,
+  }), [shownNotUnderstood, reportSharedView, shownZoomMeetingsResult, dismissZoomMeetingsResult, shownSpokenFailure, shownGithubResult, dismissGithubResult, shownZoomDocResult, dismissZoomDocResult, shownActions, thinking, thinkingStep, thinkingChannel, shown, everPresent, switchingMeeting, shownNotes, notesPending, awaitingState, meetingOver, afterNotesMeetingId, setWhoCanAsk, setShareNotes, setNotesBy, shareNotesForOpening, ask, asking,
     shownApprovals, answerApproval, shownNotesRequest, requestNotes, requestingNotes]);
 
   return (

@@ -35,7 +35,9 @@
  *                                        oldest one that ended is dropped; refused only when all
  *                                        are still open
  *   updateAction(meetingId, id, patch) -> stored action | null; `status` and `label` only, and not for
- *                                        an action that ended (done, declined, failed, expired)
+ *                                        an action that ended (done, declined, failed, expired). An
+ *                                        action recorded under 'none' also takes its `tool` (a name
+ *                                        from the tool table), once: a choice an owner then made
  *   listActions(meetingId)            -> action[], oldest first
  *   has(meetingId)                    -> boolean
  *   deleteMeeting(meetingId)          -> boolean

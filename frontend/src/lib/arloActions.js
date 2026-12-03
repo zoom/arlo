@@ -18,6 +18,9 @@
  *   open_notes_for_everyone  {}            Zoom's Collaborate mode: Arlo opens for everyone in
  *                                          the meeting, with this person's Arlo view as a screen
  *                                          share for people without the app
+ *   close_notes_for_everyone {}            ends Collaborate again; the notes stay shared in Arlo
+ *   stop_screen_share        {}            ends this person's own screen share, or the share of
+ *                                          Arlo's view when that is what this panel shares
  *
  * Codes: 'unsupported' (not a tool of this panel, arguments it cannot use, a
  * Zoom client without the API, or muting the person whose panel this is:
@@ -59,6 +62,20 @@
  * removes the indicator (the one call that surely ends a countdown) and
  * tells that record, so the panel that owns the status sets it again.
  *
+ * Closing the notes for everyone is Zoom's endCollaborate and nothing else
+ * (lib/collaborate.js): sharing the notes in Arlo is not touched. A refusal,
+ * also when nothing was open, is 'sdk_error'.
+ *
+ * Stopping a screen share: while this panel shares Arlo's own view (an issue
+ * shown to the meeting, contexts/SharedIssueContext.jsx, given as
+ * `sharedView`), that share is stopped the way the panel's own "Stop
+ * showing" does it, so the page goes with the share; a stop Zoom did not
+ * take is not told apart there (lib/shareIssue.js). Otherwise Zoom's
+ * stopShareScreen (lib/screenShare.js, with what is guessed about the share
+ * event): it ends this person's own share only, and Zoom's refusal (10189
+ * no share by this user, 10190 Collaborate in progress) is 'sdk_error'.
+ * Nobody else's share can be stopped from here.
+ *
  * Only the person the owner approved is admitted or muted: the sheet named
  * them, so the name must be someone's whole name, and exactly one person's
  * (theOneNamed below says what "the same name" is, and when it is not sure).
@@ -69,7 +86,8 @@
  */
 import { INDICATOR_GUESSES, countdownFrom } from './dynamicIndicator';
 import { isTimerMinutes } from './indicatorTimer';
-import { startCollaborateForEveryone } from './collaborate';
+import { startCollaborateForEveryone, endCollaborateForEveryone } from './collaborate';
+import { stopOwnScreenShare } from './screenShare';
 
 export const HAND_TOOLS = Object.freeze({
   chat: 'post_to_chat',
@@ -82,6 +100,8 @@ export const HAND_TOOLS = Object.freeze({
   setTimer: 'set_timer',
   stopTimer: 'stop_timer',
   openNotes: 'open_notes_for_everyone',
+  closeNotes: 'close_notes_for_everyone',
+  stopShare: 'stop_screen_share',
 });
 
 /**
@@ -221,11 +241,13 @@ export function zoomDocUrl(value) {
  * (`features.zoomDocs.enabled`); a timer, to start and to stop, when the
  * client accepted the Dynamic Indicator APIs; opening the notes for everyone
  * when the client accepted startCollaborate (whether Zoom then starts it is
- * only known when it is tried). At most ten names, which is what the server takes.
+ * only known when it is tried); closing them again when it accepted
+ * endCollaborate; stopping a screen share when it accepted stopShareScreen.
+ * At most twelve names, which is what the server takes.
  */
 export function handsFor({
   chatSupported, waitingRoomSupported, invitationSupported, reactionSupported, muteSupported, openUrlSupported, githubRepo,
-  zoomDocsEnabled, indicatorSupported, collaborateSupported, zoomRole,
+  zoomDocsEnabled, indicatorSupported, collaborateSupported, endCollaborateSupported, stopShareSupported, zoomRole,
 }) {
   const can = [];
   if (chatSupported === true) can.push(HAND_TOOLS.chat);
@@ -237,6 +259,8 @@ export function handsFor({
   if (openUrlSupported === true && zoomDocsEnabled === true) can.push(HAND_TOOLS.doc);
   if (indicatorSupported === true) can.push(HAND_TOOLS.setTimer, HAND_TOOLS.stopTimer);
   if (collaborateSupported === true) can.push(HAND_TOOLS.openNotes);
+  if (endCollaborateSupported === true) can.push(HAND_TOOLS.closeNotes);
+  if (stopShareSupported === true) can.push(HAND_TOOLS.stopShare);
   return can;
 }
 
@@ -485,6 +509,36 @@ async function openNotesForEveryone(zoomSdk, args, stillAllowed) {
   return (await startCollaborateForEveryone(zoomSdk)) ? ok : fail('sdk_error');
 }
 
+async function closeNotesForEveryone(zoomSdk, args, stillAllowed) {
+  // Nothing is asked with it
+  if (args !== undefined && args !== null && !isEmptyObject(args)) return fail('unsupported');
+  if (!has(zoomSdk, 'endCollaborate')) return fail('unsupported');
+  if (typeof stillAllowed !== 'function' || stillAllowed() !== true) return fail('not_allowed');
+
+  // Zoom did not end it (nothing was open, or it refused): nothing is done in its place
+  return (await endCollaborateForEveryone(zoomSdk)) ? ok : fail('sdk_error');
+}
+
+const isSharedView = (value) => value !== null && typeof value === 'object'
+  && typeof value.sharing === 'function' && typeof value.stop === 'function';
+
+async function stopScreenShare(zoomSdk, args, stillAllowed, sharedView) {
+  // Nothing is asked with it: whose share ends is never the request's to say
+  if (args !== undefined && args !== null && !isEmptyObject(args)) return fail('unsupported');
+  // Arlo's own view is what this panel shares: that share is the one to stop
+  const viewShared = isSharedView(sharedView) && sharedView.sharing() === true;
+  if (!viewShared && !has(zoomSdk, 'stopShareScreen')) return fail('unsupported');
+  if (typeof stillAllowed !== 'function' || stillAllowed() !== true) return fail('not_allowed');
+
+  if (viewShared) {
+    await sharedView.stop();
+    return ok;
+  }
+  // Zoom's refusal (no share by this user, Collaborate in progress) is 'sdk_error', below
+  await stopOwnScreenShare(zoomSdk);
+  return ok;
+}
+
 /**
  * Run one action with the Zoom Apps SDK. `zoomRole`: this person's role in
  * the Zoom meeting, as Zoom reports it. `stillAllowed()`: true while this
@@ -497,11 +551,13 @@ async function openNotesForEveryone(zoomSdk, args, stillAllowed) {
  * settings say Zoom Docs is on for the deployment; without it no document is
  * opened. `indicatorTimer`: this panel's record of a
  * countdown it started (lib/indicatorTimer.js); without it no timer is
- * started or stopped. Never rejects.
+ * started or stopped. `sharedView`: { sharing(), stop() } of Arlo's own view
+ * shared as a screen by this panel (contexts/ArloContext.jsx); without it a
+ * screen share is stopped with Zoom's stopShareScreen. Never rejects.
  */
 export async function runArloAction(zoomSdk, action, {
   zoomRole = null, stillAllowed = null, selfParticipantUUID = null, githubRepo = null, zoomDocsEnabled = false,
-  indicatorTimer = null,
+  indicatorTimer = null, sharedView = null,
 } = {}) {
   try {
     switch (action?.tool) {
@@ -525,6 +581,10 @@ export async function runArloAction(zoomSdk, action, {
         return await stopTimer(zoomSdk, action.args, stillAllowed, indicatorTimer);
       case HAND_TOOLS.openNotes:
         return await openNotesForEveryone(zoomSdk, action.args, stillAllowed);
+      case HAND_TOOLS.closeNotes:
+        return await closeNotesForEveryone(zoomSdk, action.args, stillAllowed);
+      case HAND_TOOLS.stopShare:
+        return await stopScreenShare(zoomSdk, action.args, stillAllowed, sharedView);
       default:
         return fail('unsupported');
     }

@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import {
-  COLLABORATE_GUESSES, isInCollaborate, meetingRunningContext, readRunningContext, startCollaborateForEveryone, collaborateRedirect,
+  COLLABORATE_GUESSES, isInCollaborate, meetingRunningContext, readRunningContext, startCollaborateForEveryone, endCollaborateForEveryone,
+  collaborateRedirect,
 } from './collaborate';
 
 describe('the running context in Collaborate', () => {
@@ -75,5 +76,22 @@ describe('collaborateRedirect: in Collaborate the only screen is the meeting\'s 
   test('out of Collaborate nothing is redirected', () => {
     for (const inCollaborate of [false, null, undefined, 'true', 1]) expect(at('/settings', { inCollaborate })).toBe(null);
     expect(collaborateRedirect()).toBe(null);
+  });
+});
+
+describe('endCollaborateForEveryone', () => {
+  test('ends Collaborate without arguments: true when Zoom took it', async () => {
+    const sdk = { endCollaborate: vi.fn(async () => ({ message: 'Success' })) };
+    expect(await endCollaborateForEveryone(sdk)).toBe(true);
+    expect(sdk.endCollaborate.mock.calls).toEqual([[]]);
+  });
+
+  test('false for every refusal and on a client without the API; never rejects', async () => {
+    for (const code of [10085, 10087, 10088, '10085', undefined]) {
+      const sdk = { endCollaborate: vi.fn(async () => { throw Object.assign(new Error('no'), { code }); }) };
+      expect(await endCollaborateForEveryone(sdk)).toBe(false);
+    }
+    expect(await endCollaborateForEveryone({ endCollaborate: () => { throw new Error('sync'); } })).toBe(false);
+    for (const sdk of [null, undefined, {}, { endCollaborate: true }]) expect(await endCollaborateForEveryone(sdk)).toBe(false);
   });
 });

@@ -41,8 +41,8 @@ const ask = (approvals, userId = 'user-ben', name = 'Ben Okafor', meetingId = M)
   meetingId, { kind: 'share_notes', askedByUserId: userId, askedByName: name },
 );
 
-test('the kinds: a request for the notes, and something Arlo was asked to do', () => {
-  assert.deepEqual([...APPROVAL_KINDS], ['share_notes', 'agent_action']);
+test('the kinds: a request for the notes, something Arlo was asked to do, and a choice between things Arlo could do', () => {
+  assert.deepEqual([...APPROVAL_KINDS], ['share_notes', 'agent_action', 'agent_choice']);
 });
 
 test('open gives an id and when it runs out; get and listOpen show it', () => {
@@ -488,4 +488,186 @@ test('tryOpen says why a request is refused: asked a moment ago, too many open, 
   // the memory of who asked is full: a cap, not this person's own doing
   assert.equal(approvals.tryOpen(M, { kind: 'share_notes', askedByUserId: 'user-eve' }).ok, true);
   assert.deepEqual(approvals.tryOpen(M, { kind: 'share_notes', askedByUserId: 'user-fay' }), { ok: false, reason: 'too_many_open' });
+});
+
+// --- agent_choice: "What should Arlo do?" with a button per action ---
+
+const TWO = [{ id: '0', label: 'Close the notes for everyone' }, { id: '1', label: 'Stop the timer' }];
+const THREE = [...TWO, { id: '2', label: 'Stop the screen share' }];
+const choiceAsk = (approvals, extra = {}) => approvals.open(M, {
+  kind: 'agent_choice', askedByName: 'Ben', question: 'What should Arlo do?', options: TWO, channel: 'voice', askerVerified: false, ...extra,
+});
+
+test('agent_choice: carries a question and two or three options, and no button that agrees and no text to post', () => {
+  const { approvals, clock } = setup();
+  const opened = choiceAsk(approvals, { request: 'close it' });
+  assert.match(opened.id, UUID);
+  assert.deepEqual(approvals.get(M, opened.id), {
+    id: opened.id,
+    kind: 'agent_choice',
+    askedByUserId: null,
+    askedByName: 'Ben',
+    expiresAt: opened.expiresAt,
+    question: 'What should Arlo do?',
+    options: TWO,
+    channel: 'voice',
+    askerVerified: false,
+    request: 'close it',
+    forUserIds: null,
+  });
+  assert.deepEqual(approvalMessageData(M, approvals.get(M, opened.id), clock()), {
+    meetingId: M,
+    id: opened.id,
+    kind: 'agent_choice',
+    askedBy: 'Ben',
+    expiresAt: opened.expiresAt,
+    expiresInMs: 60000,
+    askerVerified: false,
+    question: 'What should Arlo do?',
+    options: TWO,
+    channel: 'voice',
+    request: 'close it',
+  });
+  // three options, a typed one that is for one owner, and what is handed out is a copy
+  const typed = choiceAsk(approvals, {
+    options: THREE, channel: 'panel', askedByUserId: 'user-ana', askerVerified: true, forUserIds: ['user-ana'],
+  });
+  const seen = approvals.get(M, typed.id);
+  assert.deepEqual([seen.options, seen.channel, seen.askerVerified, seen.forUserIds], [THREE, 'panel', true, ['user-ana']]);
+  assert.equal(isFor(seen, 'user-ana'), true);
+  assert.equal(isFor(seen, 'user-cy'), false);
+  const data = approvalMessageData(M, seen, clock());
+  assert.deepEqual(Object.keys(data), ['meetingId', 'id', 'kind', 'askedBy', 'expiresAt', 'expiresInMs', 'askerVerified', 'question', 'options', 'channel']);
+  assert.equal('forUserIds' in data || 'primaryLabel' in data || 'body' in data, false);
+  seen.options[0].label = 'Post the password';
+  data.options.push({ id: '3', label: 'More' });
+  assert.deepEqual(approvals.get(M, typed.id).options, THREE);
+  // labels are trimmed, like the other sentences
+  const padded = choiceAsk(approvals, { options: [{ id: '0', label: '  Stop the timer ' }, { id: '1', label: 'Stop the screen share' }] });
+  assert.deepEqual(approvals.get(M, padded.id).options.map((option) => option.label), ['Stop the timer', 'Stop the screen share']);
+});
+
+test('agent_choice: refused unless its options are two or three of { id, label }, ids 0 to 2 in order, labels of at most 60 characters', () => {
+  const { approvals, live } = setup();
+  const label = 'Stop the timer';
+  for (const options of [
+    undefined, null, 'two', {}, [], [TWO[0]], [...THREE, { id: '3', label }],
+    // ids: not twice, not out of order, not numbers, not other strings
+    [{ id: '0', label }, { id: '0', label }], [{ id: '1', label }, { id: '0', label }], [{ id: 0, label }, { id: 1, label }],
+    [{ id: '0', label }, { id: '2', label }], [{ id: 'a', label }, { id: 'b', label }], [{ id: '0', label }, { id: ' 1', label }],
+    // labels: text, not empty, at most 60
+    [{ id: '0', label }, { id: '1', label: '' }], [{ id: '0', label }, { id: '1', label: '   ' }], [{ id: '0', label }, { id: '1', label: 'x'.repeat(61) }],
+    [{ id: '0', label }, { id: '1', label: 5 }], [{ id: '0', label }, { id: '1', label: null }], [{ id: '0', label }, { id: '1' }],
+    // nothing else on an option: no body, no tool, no arguments
+    [{ id: '0', label }, { id: '1', label, body: 'Posted text' }], [{ id: '0', label }, { id: '1', label, tool: 'post_to_chat' }],
+    [{ id: '0', label }, null], [{ id: '0', label }, 'Stop'], [{ id: '0', label }, [label]],
+  ]) {
+    assert.equal(choiceAsk(approvals, { options }), null, JSON.stringify(options));
+  }
+  assert.notEqual(choiceAsk(approvals, { options: [{ id: '0', label }, { id: '1', label: 'x'.repeat(60) }] }), null);
+  // a choice never has one button that agrees, or text that would be posted
+  assert.equal(choiceAsk(approvals, { primaryLabel: 'Do it' }), null);
+  assert.equal(choiceAsk(approvals, { body: 'On Friday.' }), null);
+  // the question, the channel, what was asked and who it is for: as for a sheet
+  for (const extra of [{ question: '' }, { question: undefined }, { question: 'x'.repeat(501) }, { channel: 'chat' }, { channel: undefined },
+    { request: 'x'.repeat(201) }, { request: 5 }, { forUserIds: [] }, { forUserIds: 'user-ana' }, { askedByUserId: 5 }, { onOutcome: 'call me' }]) {
+    assert.equal(choiceAsk(approvals, extra), null, JSON.stringify(extra));
+  }
+  // and a sheet with one button takes no options
+  assert.equal(approvals.open(M, {
+    kind: 'agent_action', askedByName: 'Ben', question: 'Do it?', primaryLabel: 'Do it', channel: 'voice', options: TWO,
+  }), null);
+  assert.equal(approvals.open(M, { kind: 'share_notes', askedByUserId: 'user-ben', options: TWO }), null);
+  assert.equal(approvals.size().open, 1);
+  assert.equal(live(), 1);
+});
+
+test('agent_choice: agreeing names one of its options, or it is no answer and the choice stays open', () => {
+  const { approvals, closed } = setup();
+  const told = [];
+  const opened = choiceAsk(approvals, { onOutcome: (outcome, by) => told.push([outcome, by]) });
+  for (const option of [undefined, null, '2', '3', '-1', '', ' 0', '00', 0, 1, true, ['0'], { id: '0' }, 'Stop the timer', 'constructor', '__proto__']) {
+    assert.equal(approvals.answer(M, opened.id, {
+      byUserId: 'user-ana', approve: true, done: true, option,
+    }), null, JSON.stringify(option));
+  }
+  // "None of these" takes no option
+  assert.equal(approvals.answer(M, opened.id, { byUserId: 'user-ana', approve: false, option: '0' }), null);
+  assert.notEqual(approvals.get(M, opened.id), null);
+  assert.deepEqual([told, closed], [[], []]);
+
+  assert.equal(approvals.answer(M, opened.id, {
+    byUserId: 'user-ana', approve: true, done: true, option: '1',
+  }), 'approved');
+  assert.deepEqual(told, [['approved', { byUserId: 'user-ana', option: '1' }]]);
+  assert.deepEqual(closed.map((one) => [one.approval.kind, one.outcome]), [['agent_choice', 'approved']]);
+  // once: a second press, of this or another button, is no answer
+  for (const option of ['0', '1']) {
+    assert.equal(approvals.answer(M, opened.id, {
+      byUserId: 'user-cy', approve: true, done: true, option,
+    }), null);
+  }
+  assert.equal(told.length, 1);
+
+  // the third option of three; agreed without the work done is 'failed' and names no option
+  const three = choiceAsk(approvals, { options: THREE, onOutcome: (outcome, by) => told.push([outcome, by]) });
+  assert.equal(approvals.answer(M, three.id, {
+    byUserId: 'user-cy', approve: true, done: true, option: '2',
+  }), 'approved');
+  assert.deepEqual(told.at(-1), ['approved', { byUserId: 'user-cy', option: '2' }]);
+  const undone = choiceAsk(approvals, { onOutcome: (outcome, by) => told.push([outcome, by]) });
+  assert.equal(approvals.answer(M, undone.id, { byUserId: 'user-ana', approve: true, option: '0' }), 'failed');
+  assert.deepEqual(told.at(-1), ['failed', { byUserId: 'user-ana', option: null }]);
+});
+
+test('agent_choice: "None of these", running out and a flush name no option', () => {
+  const { approvals, advance } = setup();
+  const told = [];
+  const onOutcome = (outcome, by) => told.push([outcome, by]);
+  const none = choiceAsk(approvals, { onOutcome });
+  assert.equal(approvals.answer(M, none.id, { byUserId: 'user-ana', approve: false }), 'declined');
+  choiceAsk(approvals, { onOutcome });
+  advance(60000);
+  choiceAsk(approvals, { onOutcome });
+  approvals.forget(M);
+  assert.deepEqual(told, [
+    ['declined', { byUserId: 'user-ana', option: null }],
+    ['expired', { byUserId: null, option: null }],
+    ['forgotten', { byUserId: null, option: null }],
+  ]);
+});
+
+test('no other kind takes an option: an answer that carries one is no answer', () => {
+  const { approvals } = setup();
+  const sheet = approvals.open(M, { kind: 'agent_action', askedByName: 'Ben', question: 'Do it?', primaryLabel: 'Do it', channel: 'voice' });
+  assert.equal(approvals.answer(M, sheet.id, {
+    byUserId: 'user-ana', approve: true, done: true, option: '0',
+  }), null);
+  const notes = ask(approvals);
+  assert.equal(approvals.answer(M, notes.id, { byUserId: 'user-ana', approve: false, option: '0' }), null);
+  assert.equal(approvals.size().open, 2);
+  assert.equal(approvals.answer(M, sheet.id, { byUserId: 'user-ana', approve: true, done: true }), 'approved');
+});
+
+test('Arlo\'s sheets share one cap: five open, with one button or several, and requests for the notes still get through', () => {
+  const { approvals } = setup();
+  const sheet = () => approvals.open(M, { kind: 'agent_action', askedByName: 'Ben', question: 'Do it?', primaryLabel: 'Do it', channel: 'voice' });
+  assert.equal(approvals.hasRoom(M, 'agent_choice'), true);
+  assert.notEqual(sheet(), null);
+  assert.notEqual(choiceAsk(approvals), null);
+  assert.notEqual(sheet(), null);
+  assert.notEqual(choiceAsk(approvals), null);
+  const fifth = choiceAsk(approvals);
+  assert.notEqual(fifth, null);
+  // full for both kinds
+  assert.deepEqual([approvals.hasRoom(M, 'agent_action'), approvals.hasRoom(M, 'agent_choice'), approvals.hasRoom(M, 'share_notes')], [false, false, true]);
+  assert.equal(sheet(), null);
+  assert.equal(choiceAsk(approvals), null);
+  assert.equal(approvals.tryOpen(M, { kind: 'agent_choice', question: 'What should Arlo do?', options: TWO, channel: 'voice' }).reason, 'too_many_open');
+  assert.notEqual(ask(approvals), null);
+  // one answered makes room for one of either kind
+  assert.equal(approvals.answer(M, fifth.id, { byUserId: 'user-ana', approve: false }), 'declined');
+  assert.equal(approvals.hasRoom(M, 'agent_action'), true);
+  assert.notEqual(sheet(), null);
+  assert.equal(choiceAsk(approvals), null);
 });

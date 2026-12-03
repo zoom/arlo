@@ -5,7 +5,7 @@ import { indicatorState, hasDidText, countdownFrom, INDICATOR_GUESSES } from '..
 
 /** Changes of state within this time are one call to Zoom: the last one. */
 export const COALESCE_MS = 250;
-/** How long "Arlo posted to the chat" and the like are shown. */
+/** How long "Arlo posted to the chat" and the like, and "Arlo isn't sure what to do", are shown. */
 export const DID_MS = 4000;
 
 // What Zoom was last asked to show, as text: the sentence and its style
@@ -22,12 +22,17 @@ const UNKNOWN = Symbol('unknown');
  * logged and never reach the user: the indicator is an extra, not a feature
  * anything depends on.
  *
- *   inputs      what indicatorState() takes, but for `didTool`
+ *   inputs      what indicatorState() takes, but for `didTool` and `unsure`
  *   did         { id, tool }: the newest action of this meeting that ended as
  *               done while this panel was open, or null. Each id is shown
  *               once, for DID_MS, when its tool has a sentence. One timer,
  *               cleared when the panel goes; dropped when there is no
  *               indicator to show it on
+ *   unsure      { id }: the newest request said aloud that Arlo could do
+ *               nothing with, told while this panel was open, or null. Each
+ *               id is shown once, for DID_MS, as "Arlo isn't sure what to
+ *               do". It shares the place and the timer of `did`: the newer
+ *               of the two is shown, and neither is kept for later
  *   timer       the panel's countdown on the indicator (lib/indicatorTimer.js)
  *   meetingKey  the meeting the panel is in, or null: a timer does not
  *               outlive it
@@ -49,10 +54,11 @@ const UNKNOWN = Symbol('unknown');
  * ends the timer with it.
  */
 export function useDynamicIndicator({
-  zoomSdk, supported, inputs, did = null, timer = null, meetingKey = null,
+  zoomSdk, supported, inputs, did = null, unsure = null, timer = null, meetingKey = null,
 }) {
-  const [didTool, setDidTool] = useState(null);
-  const state = indicatorState({ ...inputs, didTool });
+  // What is said for a moment: null, { tool } (Arlo did it) or { unsure: true }
+  const [moment, setMoment] = useState(null);
+  const state = indicatorState({ ...inputs, didTool: moment?.tool ?? null, unsure: moment?.unsure === true });
   const shown = state !== null;
 
   const shownRef = useRef(null); // what this client last asked Zoom to show (signatureOf)
@@ -60,6 +66,7 @@ export function useDynamicIndicator({
   const flushRef = useRef(null);
   const didTimerRef = useRef(null);
   const seenDidRef = useRef(null);
+  const seenUnsureRef = useRef(null);
   const sdkRef = useRef(zoomSdk);
   sdkRef.current = zoomSdk;
   const supportedRef = useRef(supported);
@@ -145,26 +152,37 @@ export function useDynamicIndicator({
     };
   }, [supported]);
 
+  // Said for DID_MS, in the place of whatever was said there before
+  const sayForAMoment = useCallback((value) => {
+    clearTimeout(didTimerRef.current);
+    setMoment(value);
+    didTimerRef.current = setTimeout(() => {
+      didTimerRef.current = null;
+      setMoment(null);
+    }, DID_MS);
+  }, []);
   // What Arlo just did: each action once, for DID_MS
   useEffect(() => {
     const id = did?.id;
     if (typeof id !== 'string' || id === seenDidRef.current) return;
     seenDidRef.current = id;
     if (!hasDidText(did.tool)) return;
-    clearTimeout(didTimerRef.current);
-    setDidTool(did.tool);
-    didTimerRef.current = setTimeout(() => {
-      didTimerRef.current = null;
-      setDidTool(null);
-    }, DID_MS);
-  }, [did]);
+    sayForAMoment({ tool: did.tool });
+  }, [did, sayForAMoment]);
+  // A request said aloud that Arlo could do nothing with: each one once, for DID_MS
+  useEffect(() => {
+    const id = unsure !== null && typeof unsure === 'object' ? unsure.id : null;
+    if (typeof id !== 'string' || id.length === 0 || id === seenUnsureRef.current) return;
+    seenUnsureRef.current = id;
+    sayForAMoment({ unsure: true });
+  }, [unsure, sayForAMoment]);
   // Nothing to show it on: it is not kept for when there is
   useEffect(() => {
-    if (shown || didTool === null) return;
+    if (shown || moment === null) return;
     clearTimeout(didTimerRef.current);
     didTimerRef.current = null;
-    setDidTool(null);
-  }, [shown, didTool]);
+    setMoment(null);
+  }, [shown, moment]);
   useEffect(() => () => clearTimeout(didTimerRef.current), []);
 
   // The state changed: Zoom is asked once things have been still for COALESCE_MS

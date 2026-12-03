@@ -14,7 +14,8 @@
  *                                Collaborate mode, started by their own panel): turns sharing the notes on
  *   POST /notes-request          {}: a participant asks the owners to share the notes with everyone
  *   POST /approvals/:approvalId  { approve }: an owner's answer, owners only; approving a request for
- *                                the notes turns sharing on, approving something Arlo was asked lets it run
+ *                                the notes turns sharing on, approving something Arlo was asked lets it run;
+ *                                { approve: true, option } picks one button of a choice ("What should Arlo do?")
  *   GET  /approvals              the open requests, owners only
  *   POST /identity               { participantUUID?, participantId?, screenName? }: who Zoom tells an
  *                                owner's panel they are in the meeting, owners only (a measurement)
@@ -40,7 +41,7 @@ const { aiLimiter } = require('../middleware/aiLimiter');
 const { getMeetingStore } = require('../storage');
 const { getArloPresence } = require('../services/arloPresence');
 const {
-  getApprovals, approvalMessageData, isFor, msLeft,
+  getApprovals, approvalMessageData, isFor, msLeft, CHOICE_OPTION_IDS,
 } = require('../services/approvals');
 const { broadcastArloState, sendApprovalOpened } = require('../services/websocket');
 const { shareNotes } = require('../services/notesSharing');
@@ -470,6 +471,14 @@ router.post('/notes-request', requireAuth, requireMeetingAccess, requireJson, (r
  * that posted the notes to the chat sent it). The first answer wins; 404 for
  * an id nothing is open under. The owners and the person who asked are told
  * over their sockets (services/approvals.js).
+ *
+ * A choice ('agent_choice': "What should Arlo do?" with a button per action)
+ * is answered with { approve: true, option }, `option` being the id of one of
+ * its options ('0', '1' or '2'): that is the approval of exactly that action,
+ * which the agent then runs as this owner. { approve: false } is "None of
+ * these". Agreeing to a choice without an option, or with one it does not
+ * have, is 400 and the choice stays open; so is an `option` sent with
+ * anything that is not agreeing to a choice.
  */
 router.post('/approvals/:approvalId', requireAuth, requireMeetingAccess, requireJson, (req, res) => {
   const meetingId = req.params.zoomMeetingId;
@@ -483,16 +492,27 @@ router.post('/approvals/:approvalId', requireAuth, requireMeetingAccess, require
   const id = req.params.approvalId;
   if (typeof id !== 'string' || !UUID.test(id)) return invalid(res, 'Not an approval id');
   const body = req.body;
-  const shape = hasExactly(body, ['approve']) || hasExactly(body, ['approve', 'done']);
-  if (!shape || typeof body.approve !== 'boolean') return invalid(res, 'Send { approve: boolean } and nothing else');
+  const shape = hasExactly(body, ['approve']) || hasExactly(body, ['approve', 'done']) || hasExactly(body, ['approve', 'option']);
+  if (!shape || typeof body.approve !== 'boolean') return invalid(res, 'Send { approve: boolean }, with done or option when one applies, and nothing else');
   const hasDone = Object.prototype.hasOwnProperty.call(body, 'done');
   if (hasDone && typeof body.done !== 'boolean') return invalid(res, 'done must be true or false');
+  // Which button of a choice: one of three short ids, and only with agreeing
+  const hasOption = Object.prototype.hasOwnProperty.call(body, 'option');
+  if (hasOption && (body.approve !== true || !CHOICE_OPTION_IDS.includes(body.option))) return invalid(res, 'option goes with approve: true and is one of the choices');
 
   const approvals = getApprovals();
   // Looked up before anything is changed: an answer to nothing shares nothing
   const open = approvals.get(meetingId, id);
   // One put only to the owners whose panels can do it is not open for the others
   if (open === null || !isFor(open, req.user.id)) return notFound();
+  if (open.kind === 'agent_choice') {
+    // Agreeing to a choice is pressing one of its buttons; anything else agrees to nothing
+    if (body.approve && !(hasOption && open.options.some((option) => option.id === body.option))) {
+      return invalid(res, 'Send { approve: true, option } with one of the choices, or { approve: false }');
+    }
+  } else if (hasOption) {
+    return invalid(res, 'This request has no choices');
+  }
   if (!body.approve) {
     const declined = approvals.answer(meetingId, id, { byUserId: req.user.id, approve: false });
     return declined === null ? notFound() : res.json({ id, outcome: declined });
@@ -500,6 +520,13 @@ router.post('/approvals/:approvalId', requireAuth, requireMeetingAccess, require
   if (open.kind === 'agent_action') {
     // Agreeing is the whole answer: the agent runs what was asked, as this owner
     const outcome = approvals.answer(meetingId, id, { byUserId: req.user.id, approve: true, done: true });
+    return outcome === null ? notFound() : res.json({ id, outcome });
+  }
+  if (open.kind === 'agent_choice') {
+    // The button pressed is the approval of exactly that action: the agent runs it, as this owner
+    const outcome = approvals.answer(meetingId, id, {
+      byUserId: req.user.id, approve: true, done: true, option: body.option,
+    });
     return outcome === null ? notFound() : res.json({ id, outcome });
   }
   // The work is done here, not in the panel. Turning sharing on answers the
@@ -519,7 +546,9 @@ router.post('/approvals/:approvalId', requireAuth, requireMeetingAccess, require
  * with the time left by the server's clock when this was answered. One of kind
  * 'agent_action' also has the sheet's fields: `question`, `primaryLabel`,
  * `channel`, `askerVerified`, and when there is one `body` (the exact text
- * that will be posted to the chat) and `request` (what was asked). One put
+ * that will be posted to the chat) and `request` (what was asked). One of kind
+ * 'agent_choice' has `question`, `options` (two or three of { id, label }),
+ * `channel`, `askerVerified` and when there is one `request`. One put
  * only to the owners whose panels can do it (admitting needs a host's panel)
  * is listed for them alone.
  */

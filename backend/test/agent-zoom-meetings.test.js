@@ -188,7 +188,10 @@ test('an owner types "when did we last meet about pricing": Zoom is asked as tha
   for (const told of s.t.thinking) assert.deepEqual(told.userIds, ['user-ana']);
   assert.deepEqual(s.t.thinking.filter((told) => told.on).map((told) => told.step), ['Working out what was asked', 'Looking at past meetings', 'Writing an answer']);
   // the model that picks saw the request and nothing else; the model that answers from this meeting saw nothing
-  assert.deepEqual(s.t.chosen, [{ request: 'when did we last meet about pricing' }]);
+  assert.deepEqual(s.t.chosen, [{
+    request: 'when did we last meet about pricing',
+    state: ['The notes are not shared.', 'Not known: whether the notes are open as a document, a screen is shared or a timer runs.'],
+  }]);
   assert.deepEqual(s.t.answered, []);
   assert.equal(OF_ZOOM.test(everyoneSees(s)), false);
   assert.deepEqual(s.t.logged, ['Arlo agent: zoom_find_meetings done (panel)']);

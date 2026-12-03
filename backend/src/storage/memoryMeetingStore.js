@@ -410,7 +410,12 @@ function createMemoryMeetingStore(options = {}) {
 
   /**
    * Change an action's `status`, its `label`, or both; nothing else of it can
-   * change (not `public`, and not `heard`). Returns the stored copy, or null when refused: an unknown meeting
+   * change (not `public`, and not `heard`). One exception: an action that was
+   * recorded under 'none' because it was not yet known which tool it would be
+   * (a choice that waits for an owner, services/agent/agent.js askChoice) can
+   * be given its `tool`, a name from the tool table, once; on an action that
+   * has a tool, `tool` in a patch is not looked at. Returns the stored copy,
+   * or null when refused: an unknown meeting
    * or id, a value that is not allowed (then nothing is changed), nothing to
    * change, or an action that already ended (done, declined, failed, expired).
    */
@@ -419,12 +424,16 @@ function createMemoryMeetingStore(options = {}) {
     if (!action || !isPlainObject(patch) || ACTION_ENDED.has(action.status)) return null;
     const hasStatus = hasOwn(patch, 'status');
     const hasLabel = hasOwn(patch, 'label');
+    // Only what has no tool yet takes one
+    const hasTool = hasOwn(patch, 'tool') && action.tool === NO_TOOL_NAME;
     const label = hasLabel ? readActionLabel(patch.label) : null;
-    if ((!hasStatus && !hasLabel) || (hasStatus && !ACTION_STATUSES.has(patch.status)) || (hasLabel && label === null)) {
+    if ((!hasStatus && !hasLabel && !hasTool) || (hasStatus && !ACTION_STATUSES.has(patch.status)) || (hasLabel && label === null)
+        || (hasTool && !(typeof patch.tool === 'string' && ALL_TOOL_NAMES.includes(patch.tool)))) {
       return null;
     }
     if (hasStatus) action.status = patch.status;
     if (hasLabel) action.label = label;
+    if (hasTool) action.tool = patch.tool;
     return { ...action };
   }
 

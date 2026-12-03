@@ -77,10 +77,15 @@ describe('indicatorState: the state table', () => {
     expect(state({})).toEqual({ key: 'transcribing', text: 'Arlo is transcribing', style: null });
     expect(state({ voiceEnabled: true })).toEqual({ key: 'transcribing', text: INDICATOR_TEXT.listening, style: null });
     expect(state({ phase: 'paused' })).toEqual({ key: 'paused', text: 'Arlo is paused', style: INDICATOR_STYLES.paused });
-    expect(state({ waiting: true })).toEqual({ key: 'waiting', text: 'Arlo is waiting for an OK', style: INDICATOR_STYLES.waiting });
+    expect(state({ waiting: true })).toEqual({ key: 'waiting', text: 'Arlo needs confirmation', style: INDICATOR_STYLES.waiting });
     expect(state({ thinking: true })).toEqual({ key: 'thinking', text: 'Arlo is thinking…', style: INDICATOR_STYLES.thinking });
     expect(state({ voiceEnabled: true, voiceProcessing: true }).key).toBe('thinking');
     expect(state({ didTool: 'post_to_chat' })).toEqual({ key: 'did', text: 'Arlo posted to the chat', style: INDICATOR_STYLES.did });
+    expect(state({ unsure: true })).toEqual({ key: 'unsure', text: 'Arlo isn\'t sure what to do', style: INDICATOR_STYLES.unsure });
+    // muted like "paused", and told apart from it: not italic
+    expect(INDICATOR_STYLES.unsure).toEqual({
+      textColor: INDICATOR_STYLES.paused.textColor, borderColor: INDICATOR_STYLES.paused.borderColor, backgroundColor: INDICATOR_STYLES.paused.backgroundColor,
+    });
     expect(INDICATOR_STYLES.paused.textStyle).toBe('italic');
     expect(INDICATOR_STYLES.waiting.textStyle).toBe('bold');
     expect('textStyle' in INDICATOR_STYLES.thinking).toBe(false);
@@ -95,6 +100,9 @@ describe('indicatorState: the state table', () => {
       open_notes_for_everyone: 'Arlo opened the notes for everyone',
       mute_participant: 'Arlo muted a participant',
       open_issue: 'Arlo opened an issue',
+      stop_sharing_notes: 'Arlo stopped sharing the notes',
+      close_notes_for_everyone: 'Arlo closed the notes for everyone',
+      stop_screen_share: 'Arlo stopped the screen share',
     });
     for (const [tool, sentence] of Object.entries(DID_TEXT)) expect(state({ didTool: tool }).text).toBe(sentence);
     for (const tool of ['send_reaction', 'answer_from_meeting', 'summarize_so_far', 'web_search', 'set_timer', 'stop_timer',
@@ -103,20 +111,22 @@ describe('indicatorState: the state table', () => {
     }
   });
 
-  test('priority: paused, waiting, thinking, did, transcribing', () => {
-    const all = { waiting: true, thinking: true, didTool: 'share_notes' };
+  test('priority: paused, waiting, thinking, unsure, did, transcribing', () => {
+    const all = { waiting: true, thinking: true, unsure: true, didTool: 'share_notes' };
     expect(state({ ...all, phase: 'paused' }).key).toBe('paused');
     expect(state({ ...all, pausedOnServer: true }).key).toBe('paused');
     expect(state(all).key).toBe('waiting');
     expect(state({ ...all, waiting: false }).key).toBe('thinking');
-    expect(state({ ...all, waiting: false, thinking: false }).key).toBe('did');
+    expect(state({ ...all, waiting: false, thinking: false }).key).toBe('unsure');
+    expect(state({ ...all, waiting: false, thinking: false, unsure: false }).key).toBe('did');
     expect(state({}).key).toBe('transcribing');
     // only exactly `true` counts
     expect(state({ waiting: 1 }).key).toBe('transcribing');
+    for (const unsure of [1, 'true', 'Danny Reyes', {}, null]) expect(state({ unsure }).key).toBe('transcribing');
   });
 
   test('who sets the indicator and when stay as they were: no state changes that', () => {
-    const all = { waiting: true, thinking: true, didTool: 'share_notes' };
+    const all = { waiting: true, thinking: true, unsure: true, didTool: 'share_notes' };
     expect(state({ ...all, startedHere: false })).toBeNull();
     expect(state({ ...all, guest: true })).toBeNull();
     for (const phase of ['idle', 'requested', 'starting', 'stalled', 'interrupted', 'stopped', 'failed', 'denied', 'expired']) {
@@ -127,8 +137,9 @@ describe('indicatorState: the state table', () => {
   test('every text and style there is belongs to a fixed set; nothing given to the table is ever shown', () => {
     expect([...INDICATOR_STRINGS].sort()).toEqual([
       'Arlo invited everyone to the notes', 'Arlo is paused', 'Arlo is thinking…', 'Arlo is transcribing',
-      'Arlo is transcribing · Say "Hey Arlo"', 'Arlo is waiting for an OK', 'Arlo let someone in', 'Arlo muted a participant',
+      'Arlo is transcribing · Say "Hey Arlo"', 'Arlo needs confirmation', 'Arlo let someone in', 'Arlo muted a participant',
       'Arlo opened an issue', 'Arlo opened the notes for everyone', 'Arlo posted to the chat', 'Arlo shared the notes', 'Timer',
+      'Arlo isn\'t sure what to do', 'Arlo stopped sharing the notes', 'Arlo closed the notes for everyone', 'Arlo stopped the screen share',
       // What Arlo is doing for a request said aloud (STEP_TEXT)
       ...Object.values(STEP_TEXT),
     ].sort());
@@ -139,7 +150,7 @@ describe('indicatorState: the state table', () => {
         for (const value of [...hostile, ...Object.keys(DID_TEXT), 'send_reaction']) {
           const got = indicatorState({
             phase, startedHere: true, guest: false, pausedOnServer: !flag && value, voiceEnabled: flag, voiceProcessing: value,
-            thinking: flag ? true : value, waiting: flag ? value : false, didTool: value,
+            thinking: flag ? true : value, waiting: flag ? value : false, didTool: value, unsure: flag ? false : value,
             // things the table does not take
             thinkingStep: value,
             label: value, askedBy: value, step: value, text: value, name: value, style: { textColor: value },
@@ -165,7 +176,7 @@ describe('indicatorState: the state table', () => {
       return (hi + 0.05) / (lo + 0.05);
     };
     expect(contrast('#FFFFFF', '#000000')).toBeCloseTo(21, 5);
-    expect(Object.keys(INDICATOR_STYLES).sort()).toEqual(['did', 'paused', 'thinking', 'waiting']);
+    expect(Object.keys(INDICATOR_STYLES).sort()).toEqual(['did', 'paused', 'thinking', 'unsure', 'waiting']);
     for (const [key, style] of Object.entries(INDICATOR_STYLES)) {
       expect(Object.isFrozen(style)).toBe(true);
       expect(Object.keys(style).filter((name) => !['textColor', 'borderColor', 'backgroundColor', 'textStyle'].includes(name))).toEqual([]);
@@ -203,7 +214,10 @@ describe('what Arlo is doing right now, for a request said aloud', () => {
       expect(INDICATOR_STRINGS.has(said)).toBe(true);
       expect(said.length).toBeLessThanOrEqual(40);
     }
-    expect(Object.keys(STEP_TEXT)).toHaveLength(18);
+    expect(Object.keys(STEP_TEXT)).toHaveLength(20);
+    expect(STEP_TEXT).toMatchObject({
+      'Stopping the screen share': 'Stopping the screen share', 'Closing the notes for everyone': 'Closing the notes for everyone',
+    });
   });
 
   test('a step with a name, a number or anything else in it is never shown: everyone reads the indicator', () => {
@@ -218,7 +232,7 @@ describe('what Arlo is doing right now, for a request said aloud', () => {
   test('only while Arlo is thinking aloud, and never above paused or waiting', () => {
     expect(text('Writing an answer', { thinking: false })).toBe('Arlo is transcribing');
     expect(text('Writing an answer', { phase: 'paused' })).toBe('Arlo is paused');
-    expect(text('Writing an answer', { waiting: true })).toBe('Arlo is waiting for an OK');
+    expect(text('Writing an answer', { waiting: true })).toBe('Arlo needs confirmation');
     expect(text('Writing an answer', { startedHere: false })).toBeNull();
     expect(text('Writing an answer', { guest: true })).toBeNull();
   });

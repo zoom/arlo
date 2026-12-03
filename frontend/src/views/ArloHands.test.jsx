@@ -19,8 +19,14 @@ const A2 = 'aaaaaaaa-2222-4222-8222-222222222222';
 const TIMERS = ['set_timer', 'stop_timer'];
 // Opening the notes for everyone: announced last, by every panel whose client took startCollaborate
 const OPEN_NOTES = 'open_notes_for_everyone';
-const HOST_HANDS = ['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant', ...TIMERS, OPEN_NOTES];
-const ATTENDEE_HANDS = ['post_to_chat', 'invite_everyone', 'send_reaction', ...TIMERS, OPEN_NOTES];
+// Closing them again (endCollaborate), and stopping this person's screen share (stopShareScreen, asked for
+// with the app share in the tier that goes first)
+const CLOSE_NOTES = 'close_notes_for_everyone';
+const STOP_SHARE = 'stop_screen_share';
+const HOST_HANDS = ['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant', ...TIMERS, OPEN_NOTES, CLOSE_NOTES, STOP_SHARE];
+const ATTENDEE_HANDS = ['post_to_chat', 'invite_everyone', 'send_reaction', ...TIMERS, OPEN_NOTES, CLOSE_NOTES, STOP_SHARE];
+// What an owner's panel says about itself with its tools: nothing of Arlo's is open, shared or running
+const IDLE = { collaborate: false, sharingScreen: false, sharingArlo: false, timerRunning: false };
 const CHAT = { tool: 'post_to_chat', args: { message: 'The beta moves to March 3.' } };
 
 const server = () => FakeWebSocket.last;
@@ -58,7 +64,7 @@ describe('what the panel says it can do', () => {
   test('an owner who is the host: everything this panel can do, after the subscription', async () => {
     await openAsOwner();
     await waitFor(() => expect(hands()).toHaveLength(1));
-    expect(hands()[0]).toEqual({ type: 'arlo.hands', payload: { zoomRole: 'host', can: HOST_HANDS } });
+    expect(hands()[0]).toEqual({ type: 'arlo.hands', payload: { zoomRole: 'host', can: HOST_HANDS, state: IDLE } });
     const sent = server().sent.map((message) => message.type);
     expect(sent.indexOf('subscribe')).toBeLessThan(sent.indexOf('arlo.hands'));
   });
@@ -79,14 +85,14 @@ describe('what the panel says it can do', () => {
     ['an attendee who owns a stream announces the chat, the invitation and a reaction', 'attendee', ATTENDEE_HANDS],
   ])('%s', async (_name, role, can) => {
     await openAsOwner({ sdk: createZoomSdk({ role }) });
-    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: role, can }));
+    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: role, can, state: IDLE }));
   });
 
   test('a host whose Zoom client has no waiting-room APIs does not announce that tool', async () => {
     const sdk = createZoomSdk({ waitingRoomApis: false });
     await openAsOwner({ sdk });
     // The tiers asked for after the waiting room (muting, reactions) go with it
-    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: ['post_to_chat', 'invite_everyone', ...TIMERS, OPEN_NOTES] }));
+    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: ['post_to_chat', 'invite_everyone', ...TIMERS, OPEN_NOTES, CLOSE_NOTES], state: IDLE }));
     // The rest of what the client accepts is kept: Zoom's indicator APIs are still asked for
     expect(sdk.config.mock.calls.at(-1)[0].capabilities).toContain('setDynamicIndicator');
     expect(sdk.config.mock.calls.at(-1)[0].capabilities).not.toContain('getWaitingRoomParticipants');
@@ -96,17 +102,17 @@ describe('what the panel says it can do', () => {
     const sdk = createZoomSdk({ waitingRoomRefused: true });
     expect(typeof sdk.admitParticipantFromWaitingRoom).toBe('function');
     await openAsOwner({ sdk });
-    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: ['post_to_chat', 'invite_everyone', ...TIMERS, OPEN_NOTES] }));
+    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: ['post_to_chat', 'invite_everyone', ...TIMERS, OPEN_NOTES, CLOSE_NOTES], state: IDLE }));
     await settle();
     expect(hands()).toHaveLength(1);
   });
 
   test.each([
-    ['the reaction APIs', ['setEmojiReaction'], ['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'mute_participant', ...TIMERS, OPEN_NOTES]],
-    ['the participant-audio API', ['toggleParticipantMediaAudio'], ['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', ...TIMERS, OPEN_NOTES]],
+    ['the reaction APIs', ['setEmojiReaction'], ['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'mute_participant', ...TIMERS, OPEN_NOTES, CLOSE_NOTES]],
+    ['the participant-audio API', ['toggleParticipantMediaAudio'], ['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', ...TIMERS, OPEN_NOTES, CLOSE_NOTES]],
   ])('%s refused at config: what the client had before is still announced', async (_name, refusedApis, can) => {
     await openAsOwner({ sdk: createZoomSdk({ refusedApis }) });
-    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can }));
+    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can, state: IDLE }));
     await settle();
     expect(hands()).toHaveLength(1);
   });
@@ -121,16 +127,16 @@ describe('what the panel says it can do', () => {
     ['the list of participants', 'getMeetingParticipants', HOST_HANDS.filter((tool) => tool !== 'mute_participant')],
   ])('Zoom accepts the configuration and says it lacks %s: that tool is not announced', async (_name, api, can) => {
     await openAsOwner({ sdk: createZoomSdk({ unsupportedApis: [api] }) });
-    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can }));
+    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can, state: IDLE }));
     await settle();
     expect(hands()).toHaveLength(1);
   });
 
   test('the Zoom role changes: the announcement follows', async () => {
     const { sdk } = await openAsOwner({ sdk: createZoomSdk({ role: 'attendee' }) });
-    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'attendee', can: ATTENDEE_HANDS }));
+    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'attendee', can: ATTENDEE_HANDS, state: IDLE }));
     await act(async () => { sdk.emit('onMyUserContextChange', { role: 'coHost' }); });
-    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'coHost', can: HOST_HANDS }));
+    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'coHost', can: HOST_HANDS, state: IDLE }));
     expect(hands()).toHaveLength(2);
   });
 
@@ -141,7 +147,7 @@ describe('what the panel says it can do', () => {
     expect(hands()).toHaveLength(0);
 
     await send(serverMessage.arloState(OWNER));
-    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'attendee', can: ATTENDEE_HANDS }));
+    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'attendee', can: ATTENDEE_HANDS, state: IDLE }));
 
     await send(serverMessage.arloState(ANA_BROUGHT_ARLO));
     await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'attendee', can: [] }));
@@ -166,7 +172,7 @@ describe('what the panel says it can do', () => {
     expect(hands()).toHaveLength(0);
     await send(serverMessage.subscribed());
     await waitFor(() => expect(hands()).toHaveLength(1));
-    expect(lastHands()).toEqual({ zoomRole: 'host', can: HOST_HANDS });
+    expect(lastHands()).toEqual({ zoomRole: 'host', can: HOST_HANDS, state: IDLE });
   }, 12000);
 });
 
@@ -431,7 +437,7 @@ describe('an action from the server', () => {
 
     test('announced only when the deployment\'s settings name a repository', async () => {
       await openAsOwner({ routes: withRepo });
-      await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: [...HOST_HANDS.slice(0, 5), 'open_issue', ...TIMERS, OPEN_NOTES] }));
+      await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: [...HOST_HANDS.slice(0, 5), 'open_issue', ...HOST_HANDS.slice(5)], state: IDLE }));
     });
 
     test('the settings are read again when someone signs in, and the repository they then name is announced', async () => {
@@ -462,7 +468,7 @@ describe('an action from the server', () => {
       for (const [github, sdkOptions] of cases) {
         const routes = { '/api/auth/settings': () => json({ demoMode: true, features: { autoStart: true, ownStream: true, github } }) };
         const view = await openAsOwner({ sdk: createZoomSdk(sdkOptions), routes });
-        await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: HOST_HANDS }));
+        await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: HOST_HANDS, state: IDLE }));
         await settle();
         expect(hands()).toHaveLength(1);
         view.unmount();
@@ -701,6 +707,6 @@ describe('a timer on Zoom\'s indicator', () => {
 
   test('a client without the indicator APIs announces no timer', async () => {
     await openAsOwner({ sdk: createZoomSdk({ unsupportedApis: ['setDynamicIndicator'] }) });
-    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: [...HOST_HANDS.slice(0, 5), OPEN_NOTES] }));
+    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: [...HOST_HANDS.slice(0, 5), OPEN_NOTES, CLOSE_NOTES, STOP_SHARE], state: IDLE }));
   });
 });

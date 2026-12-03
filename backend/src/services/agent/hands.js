@@ -11,10 +11,21 @@
  * client posted or admitted something they never saw.
  *
  * A panel says what it can do after it subscribes, over its socket:
- *   { type: 'arlo.hands', payload: { zoomRole, can: [tool names] } }
+ *   { type: 'arlo.hands', payload: { zoomRole, can: [tool names], state? } }
  * (readHandsAnnouncement below; services/websocket.js keeps it on the socket).
  * An announcement is a claim, so it only counts for a socket whose user is an
  * owner of the meeting at the moment an action is sent, not when it was made.
+ *
+ * `state` is what that panel says is running on it right now: exactly the
+ * four keys of STATE_KEYS (`collaborate`: the app runs in Zoom's Collaborate
+ * mode; `sharingScreen`: this person shares their screen; `sharingArlo`: this
+ * panel shares Arlo's own view; `timerRunning`: this panel started a countdown
+ * that has not ended), each true or false. The panel announces again when one
+ * changes. It is a claim as well, and it is never text: the agent turns the
+ * owners' panels' claims into fixed sentences for the model that picks a tool
+ * (services/agent/meetingState.js) and uses them to drop a pick that fits
+ * nothing that runs. A panel without it (an older one) is taken, and what
+ * runs on it is not known. Nothing here acts on it.
  *
  * run(meetingId, { tool, args, userId }) picks one panel:
  *   - its user is `userId`, who is an owner of the meeting now, and it listed
@@ -66,7 +77,9 @@ const { PANEL_TOOL_NAMES, HOST_TOOL_NAMES, zoomDocsOn } = require('./tools');
 
 const MAX_ID_CHARS = 256;
 const MAX_ROLE_CHARS = 32;
-const MAX_ANNOUNCED_TOOLS = 10;
+const MAX_ANNOUNCED_TOOLS = 12;
+// What a panel may say is running on it: these four, each true or false, and nothing else
+const STATE_KEYS = Object.freeze(['collaborate', 'sharingScreen', 'sharingArlo', 'timerRunning']);
 // Zoom roles an announcement may carry; any other is an attendee's
 const ZOOM_ROLES = new Set(['host', 'coHost', 'attendee', 'panelist']);
 // Who may let people in from the waiting room, and mute someone
@@ -100,27 +113,48 @@ const defaultSchedule = (fn, ms) => {
 };
 
 /**
- * What a panel announced, rebuilt: { zoomRole, can }, or null when it is not
- * an announcement: not exactly those two fields, a role that is not a short
- * string, or a list with more than ten entries or with anything that is not a
- * panel tool's name (or `open_doc` where the deployment has it). Refused as a
- * whole, never cleaned up. `options`: as for handNames (tests).
+ * What a panel says is running on it, rebuilt from the four keys, or null
+ * when it is not that: not an object, a key that is not one of the four, one
+ * of them missing, or a value that is not true or false ("true", 1 and null
+ * are not). Only own keys count.
+ */
+function readPanelState(value) {
+  if (!isPlainObject(value)) return null;
+  const keys = Object.keys(value);
+  if (keys.length !== STATE_KEYS.length || !STATE_KEYS.every((key) => keys.includes(key) && typeof value[key] === 'boolean')) return null;
+  const state = {};
+  for (const key of STATE_KEYS) state[key] = value[key];
+  return state;
+}
+
+/**
+ * What a panel announced, rebuilt: { zoomRole, can, state }, or null when it
+ * is not an announcement: fields other than `zoomRole`, `can` and (optional)
+ * `state`, a role that is not a short string, a list with more than twelve
+ * entries or with anything that is not a panel tool's name (or `open_doc`
+ * where the deployment has it), or a `state` that is not exactly four
+ * booleans (readPanelState). Refused as a whole, never cleaned up. `state` is
+ * null when the panel sent none. `options`: as for handNames (tests).
  */
 function readHandsAnnouncement(payload, options) {
   if (!isPlainObject(payload)) return null;
   const keys = Object.keys(payload);
-  if (keys.length !== 2 || !keys.includes('zoomRole') || !keys.includes('can')) return null;
+  const withState = keys.includes('state');
+  if (keys.length !== (withState ? 3 : 2) || !keys.includes('zoomRole') || !keys.includes('can')) return null;
   const { zoomRole, can } = payload;
   if (typeof zoomRole !== 'string' || zoomRole.length > MAX_ROLE_CHARS) return null;
   if (!Array.isArray(can) || can.length > MAX_ANNOUNCED_TOOLS) return null;
   const allowed = handNames(options);
   if (!can.every((name) => typeof name === 'string' && allowed.includes(name))) return null;
-  return { zoomRole: ZOOM_ROLES.has(zoomRole) ? zoomRole : 'attendee', can: [...new Set(can)] };
+  const state = withState ? readPanelState(payload.state) : null;
+  if (withState && state === null) return null;
+  return { zoomRole: ZOOM_ROLES.has(zoomRole) ? zoomRole : 'attendee', can: [...new Set(can)], state };
 }
 
 function createHands({
   // (meetingId) -> the open sockets verified for that meeting that announced
-  // hands: [{ userId, zoomRole, can, since, send(message) -> boolean }]
+  // hands: [{ userId, zoomRole, can, state, since, send(message) -> boolean }]
+  // (`state` is not read here)
   panels,
   // (meetingId, userId) -> whether this Arlo user is an owner of the meeting now
   isOwner,
@@ -286,5 +320,5 @@ function getHands() {
 }
 
 module.exports = {
-  createHands, getHands, readHandsAnnouncement, handNames, RESULT_CODES, HAND_ONLY,
+  createHands, getHands, readHandsAnnouncement, handNames, RESULT_CODES, HAND_ONLY, STATE_KEYS,
 };

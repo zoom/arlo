@@ -2,7 +2,7 @@
  * Approvals: a question put to the people who brought Arlo into a meeting,
  * which one of them answers in their panel, or which runs out.
  *
- * Two kinds:
+ * Three kinds:
  *   'share_notes'   a participant asks for the notes and an owner agrees to
  *                   share them with everyone in the meeting. One per person
  *                   every ASK_AGAIN_MS.
@@ -24,6 +24,19 @@
  *                   host's panel; a GitHub tool, which runs with the GitHub
  *                   account of whoever agrees, so only the owners who are
  *                   connected): only they are shown it and may answer it.
+ *   'agent_choice'  two or three things fit what someone asked Arlo and none
+ *                   wins, so an owner picks one (services/agent/agent.js
+ *                   askChoice). It carries `question`, a sentence the server
+ *                   wrote, and `options`: two or three of { id, label }, the
+ *                   ids '0', '1', '2' in that order and each label a
+ *                   sentence of the server of at most 60 characters (a
+ *                   tool's fixed button text, never a model's words). No
+ *                   `primaryLabel` and no `body`: an action that would post
+ *                   text is never offered in a choice. `request`, `channel`,
+ *                   `askerVerified` and `forUserIds` as for 'agent_action'.
+ *                   Approving it names the option (`option`, one of the ids):
+ *                   that is the approval of exactly that action. Declining
+ *                   is "None of these".
  *
  * What an answer means: whoever calls answer() does the work first (for
  * 'share_notes' the route turns sharing on, routes/arlo.js), then reports.
@@ -31,11 +44,16 @@
  * `approve: true` without `done: true` is 'failed' (the owner agreed, the
  * work did not happen). The first valid answer closes the
  * approval; an unanswered one closes as 'expired' after `expiryMs`.
+ * An 'agent_choice' is approved only with `option`, one of its options' ids;
+ * without one, or with one it does not have, it is not an answer and nothing
+ * closes. No other kind takes an `option`, and neither does declining.
  *
- * Whoever opens an approval can pass `onOutcome(outcome, { byUserId })`: it is
+ * Whoever opens an approval can pass `onOutcome(outcome, { byUserId, option })`: it is
  * called once when the approval ends, with 'approved' | 'declined' | 'failed'
  * | 'expired', or 'forgotten' when the meeting's data went first. That is how
- * the agent waits for the owners' answer.
+ * the agent waits for the owners' answer. `option` is there for an
+ * 'agent_choice' only: the id the owner picked when they approved it,
+ * otherwise null.
  *
  * open() answers { id, expiresAt } or null. tryOpen() is the same and says why
  * not: 'too_soon' (this person asked a moment ago or has one open),
@@ -45,7 +63,8 @@
  * Kept in memory per meeting and gone with the meeting (`forget`, called from
  * the meeting lifecycle). Bounded per kind, so one kind cannot crowd out the
  * other: at most `maxPerMeeting` (20) 'share_notes' open at once and at most
- * `maxAgentActionsPerMeeting` (5) 'agent_action' (people talking to Arlo must
+ * `maxAgentActionsPerMeeting` (5) of Arlo's sheets, 'agent_action' and
+ * 'agent_choice' counted together (people talking to Arlo must
  * not be able to keep participants from asking for the notes); one
  * 'share_notes' per person every ASK_AGAIN_MS, and a bounded memory of who asked.
  * The asker's name is held only while the approval is open. Nothing is logged
@@ -53,11 +72,16 @@
  */
 const crypto = require('node:crypto');
 
-const APPROVAL_KINDS = new Set(['share_notes', 'agent_action']);
+const APPROVAL_KINDS = new Set(['share_notes', 'agent_action', 'agent_choice']);
 // Kinds a person asks for themselves: one each per ASK_AGAIN_MS, and they must be signed in
 const ONE_PER_ASKER = new Set(['share_notes']);
-// Kinds whose sheet texts come with the approval
-const WITH_TEXTS = new Set(['agent_action']);
+// Kinds whose sheet texts come with the approval: Arlo's sheets, which share one cap per meeting
+const WITH_TEXTS = new Set(['agent_action', 'agent_choice']);
+// The kind whose sheet is a list of buttons, one per thing Arlo could do
+const CHOICE = 'agent_choice';
+const CHOICE_OPTION_IDS = Object.freeze(['0', '1', '2']);
+const MIN_CHOICE_OPTIONS = 2;
+const MAX_OPTION_LABEL_CHARS = 60;
 const MAX_QUESTION_CHARS = 500;
 const MAX_PRIMARY_LABEL_CHARS = 120;
 const MAX_BODY_CHARS = 500;
@@ -75,14 +99,35 @@ const isKind = (value) => typeof value === 'string' && APPROVAL_KINDS.has(value)
 /** A sentence for the sheet: a string with something in it, at most `max` characters. */
 const isSheetText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const isAbsent = (value) => value === undefined || value === null;
+const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * The options of a choice, rebuilt as [{ id, label }], or null when they are
+ * not that: not a list of two or three, an entry that is not exactly an id
+ * and a label, ids that are not '0', '1', '2' in that order (so none is there
+ * twice), or a label that is not a sentence of at most 60 characters.
+ */
+function readOptions(options) {
+  if (!Array.isArray(options) || options.length < MIN_CHOICE_OPTIONS || options.length > CHOICE_OPTION_IDS.length) return null;
+  const read = [];
+  for (const [index, option] of options.entries()) {
+    if (!isPlainObject(option) || Object.keys(option).length !== 2 || option.id !== CHOICE_OPTION_IDS[index]) return null;
+    if (!isSheetText(option.label, MAX_OPTION_LABEL_CHARS)) return null;
+    read.push({ id: option.id, label: option.label.trim() });
+  }
+  return read;
+}
 
 /** The fields of the sheet, for a kind that has them. Absent `body` and `request` are left out. */
 const sheetTexts = (from) => ({
   question: from.question,
-  primaryLabel: from.primaryLabel,
+  // A choice has a button per option and no text to post
+  ...(from.kind === CHOICE
+    ? { options: from.options.map((option) => ({ ...option })) }
+    : { primaryLabel: from.primaryLabel }),
   channel: from.channel,
   askerVerified: from.askerVerified,
-  ...(from.body !== null && { body: from.body }),
+  ...(from.kind !== CHOICE && from.body !== null && { body: from.body }),
   ...(from.request !== null && { request: from.request }),
 });
 
@@ -116,9 +161,13 @@ function createApprovals({
     ...(WITH_TEXTS.has(entry.kind) && { forUserIds: entry.forUserIds === null ? null : [...entry.forUserIds] }),
   });
 
-  /** How many of this kind a meeting may have open, and has. */
-  const capFor = (kind) => (kind === 'agent_action' ? maxAgentActionsPerMeeting : maxPerMeeting);
-  const openOfKind = (meeting, kind) => [...meeting.open.values()].filter((entry) => entry.kind === kind).length;
+  /**
+   * How many of this kind a meeting may have open, and has. Arlo's sheets,
+   * with one button or several, count together against one cap.
+   */
+  const capFor = (kind) => (WITH_TEXTS.has(kind) ? maxAgentActionsPerMeeting : maxPerMeeting);
+  const openOfKind = (meeting, kind) => [...meeting.open.values()]
+    .filter((entry) => (WITH_TEXTS.has(kind) ? WITH_TEXTS.has(entry.kind) : entry.kind === kind)).length;
 
   /** Whether the meeting can take one more open approval of this kind. Asked before work is done for one. */
   function hasRoom(meetingId, kind) {
@@ -155,18 +204,19 @@ function createApprovals({
   }
 
   /** Tell whoever opened it how it ended. Once: the entry is closed or forgotten by then. */
-  function tellOpener(entry, outcome, byUserId) {
+  function tellOpener(entry, outcome, byUserId, option = null) {
     const { onOutcome } = entry;
     entry.onOutcome = null;
     if (typeof onOutcome !== 'function') return;
     try {
-      onOutcome(outcome, { byUserId });
+      // Only a choice has an option to name; the other kinds are told as they always were
+      onOutcome(outcome, entry.kind === CHOICE ? { byUserId, option } : { byUserId });
     } catch {
       // The opener's failure is its own
     }
   }
 
-  function close(meetingId, meeting, entry, outcome, byUserId = null) {
+  function close(meetingId, meeting, entry, outcome, byUserId = null, option = null) {
     meeting.open.delete(entry.id);
     if (entry.cancel) entry.cancel();
     entry.cancel = null;
@@ -175,7 +225,7 @@ function createApprovals({
     } catch {
       // Telling the panels must never undo a close or crash a timer
     }
-    tellOpener(entry, outcome, byUserId);
+    tellOpener(entry, outcome, byUserId, option);
   }
 
   const refuse = (reason) => ({ ok: false, reason });
@@ -185,7 +235,10 @@ function createApprovals({
    *   'invalid'        an unknown kind, no asker where one is needed, or (for
    *                    'agent_action') sheet texts that are missing or too
    *                    long, a `body` or `request` that is not text within
-   *                    its limit, or a `channel` that is not one
+   *                    its limit, or a `channel` that is not one; for
+   *                    'agent_choice' a missing question, options that are
+   *                    not two or three of { id, label } (readOptions), or a
+   *                    `primaryLabel` or `body`, which a choice never has
    *   'too_soon'       this person asked a moment ago or has one open
    *   'too_many_open'  the meeting has as many open as it takes, remembers as
    *                    many askers as it takes, or the service holds as many
@@ -193,7 +246,7 @@ function createApprovals({
    * Someone who asked a moment ago hears 'too_soon' also while the meeting is full.
    */
   function tryOpen(meetingId, {
-    kind, askedByUserId, askedByName, question, primaryLabel, body, request, channel, askerVerified, forUserIds, onOutcome,
+    kind, askedByUserId, askedByName, question, primaryLabel, body, request, channel, askerVerified, forUserIds, options, onOutcome,
   } = {}) {
     if (!isId(meetingId) || !isKind(kind)) return refuse('invalid');
     const perAsker = ONE_PER_ASKER.has(kind);
@@ -201,9 +254,13 @@ function createApprovals({
     if (!isId(askedByUserId) && (perAsker || !noAsker)) return refuse('invalid');
     if (onOutcome !== undefined && typeof onOutcome !== 'function') return refuse('invalid');
     const withTexts = WITH_TEXTS.has(kind);
-    if (withTexts && (!isSheetText(question, MAX_QUESTION_CHARS) || !isSheetText(primaryLabel, MAX_PRIMARY_LABEL_CHARS))) {
-      return refuse('invalid');
-    }
+    const isChoice = kind === CHOICE;
+    if (withTexts && !isSheetText(question, MAX_QUESTION_CHARS)) return refuse('invalid');
+    if (withTexts && !isChoice && !isSheetText(primaryLabel, MAX_PRIMARY_LABEL_CHARS)) return refuse('invalid');
+    // A choice is its buttons: no one button that agrees, and never text that would be posted
+    const choices = isChoice ? readOptions(options) : null;
+    if (isChoice && (choices === null || !isAbsent(primaryLabel) || !isAbsent(body))) return refuse('invalid');
+    if (!isChoice && !isAbsent(options)) return refuse('invalid');
     // What will be posted is refused when it is too long, never cut: the owner must see all of it
     if (withTexts && (!CHANNELS.has(channel)
         || !(isAbsent(body) || isSheetText(body, MAX_BODY_CHARS))
@@ -232,9 +289,10 @@ function createApprovals({
       expiresAt: now() + expiryMs,
       cancel: null,
       question: withTexts ? question.trim() : null,
-      primaryLabel: withTexts ? primaryLabel.trim() : null,
+      primaryLabel: withTexts && !isChoice ? primaryLabel.trim() : null,
+      options: choices,
       // As given: what the owner is shown is what is posted, byte for byte
-      body: withTexts && !isAbsent(body) ? body : null,
+      body: withTexts && !isChoice && !isAbsent(body) ? body : null,
       request: withTexts && !isAbsent(request) ? request : null,
       channel: withTexts ? channel : null,
       askerVerified: withTexts ? askerVerified === true : null,
@@ -279,15 +337,24 @@ function createApprovals({
   /**
    * An owner's answer (the caller checks that they are one).
    * 'approved' | 'declined' | 'failed', or null when there is nothing open
-   * under that id or this is not an answer.
+   * under that id or this is not an answer. Agreeing to an 'agent_choice'
+   * needs `option`, the id of one of its options: without it, or with an id
+   * it does not have, this is not an answer and the choice stays open. An
+   * `option` with anything else (another kind, or declining) is not an
+   * answer either.
    */
-  function answer(meetingId, id, { byUserId, approve, done } = {}) {
+  function answer(meetingId, id, {
+    byUserId, approve, done, option,
+  } = {}) {
     if (!isId(byUserId) || typeof approve !== 'boolean') return null;
     if (done !== undefined && typeof done !== 'boolean') return null;
     const entry = openEntry(meetingId, id);
     if (!entry) return null;
+    const picks = entry.kind === CHOICE && approve;
+    if (picks && !(typeof option === 'string' && entry.options.some((one) => one.id === option))) return null;
+    if (!picks && option !== undefined) return null;
     const outcome = approve ? (done === true ? 'approved' : 'failed') : 'declined';
-    close(meetingId, meetings.get(meetingId), entry, outcome, byUserId);
+    close(meetingId, meetings.get(meetingId), entry, outcome, byUserId, picks && outcome === 'approved' ? option : null);
     return outcome;
   }
 
@@ -340,7 +407,10 @@ const msLeft = (expiresAt, at = Date.now()) => {
  * whose clock is off shows the right time. For 'agent_action' also
  * `askerVerified` and the sheet's fields: `question` and `primaryLabel`, which
  * the server wrote, `channel`, and when there is one `body` (the exact text
- * that will be posted) and `request` (what was asked). Never `forUserIds`:
+ * that will be posted) and `request` (what was asked). For 'agent_choice':
+ * `askerVerified`, `question`, `channel`, `options` (two or three of
+ * { id, label }, the server's sentences) and when there is one `request`;
+ * never a `primaryLabel` or a `body`. Never `forUserIds`:
  * who else is asked is not a panel's business (see isFor).
  */
 const approvalMessageData = (meetingId, approval, at = Date.now()) => ({
@@ -353,9 +423,12 @@ const approvalMessageData = (meetingId, approval, at = Date.now()) => ({
   ...(WITH_TEXTS.has(approval.kind) && {
     askerVerified: approval.askerVerified === true,
     question: approval.question,
-    primaryLabel: approval.primaryLabel,
+    // A choice: its buttons, and never a button that agrees or text to post
+    ...(approval.kind === CHOICE
+      ? { options: (Array.isArray(approval.options) ? approval.options : []).map((option) => ({ id: option.id, label: option.label })) }
+      : { primaryLabel: approval.primaryLabel }),
     channel: approval.channel,
-    ...(typeof approval.body === 'string' && { body: approval.body }),
+    ...(approval.kind !== CHOICE && typeof approval.body === 'string' && { body: approval.body }),
     ...(typeof approval.request === 'string' && { request: approval.request }),
   }),
 });
@@ -387,5 +460,5 @@ function getApprovals() {
 }
 
 module.exports = {
-  createApprovals, getApprovals, approvalMessageData, isFor, msLeft, APPROVAL_KINDS, ASK_AGAIN_MS,
+  createApprovals, getApprovals, approvalMessageData, isFor, msLeft, APPROVAL_KINDS, ASK_AGAIN_MS, CHOICE_OPTION_IDS, MAX_OPTION_LABEL_CHARS,
 };

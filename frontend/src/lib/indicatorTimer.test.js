@@ -159,3 +159,36 @@ describe('the timer a panel started on Zoom\'s indicator', () => {
     expect(indicatorTimer.running()).toBe(false);
   });
 });
+
+describe('being told that a timer started', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  test('every start is told, when the timer already runs; a length that is not one starts nothing and tells nobody', () => {
+    const timer = createIndicatorTimer();
+    const started = vi.fn(() => expect(timer.running()).toBe(true));
+    const stop = timer.onStart(started);
+    expect(timer.start(0)).toBe(false);
+    expect(started).not.toHaveBeenCalled();
+    timer.start(5);
+    expect(started).toHaveBeenCalledTimes(1);
+    // one that replaces a running one is a start too
+    timer.start(1);
+    expect(started).toHaveBeenCalledTimes(2);
+    stop();
+    timer.start(2);
+    expect(started).toHaveBeenCalledTimes(2);
+    timer.end('closed');
+  });
+
+  test('one listener\'s trouble is not the others\', and the timer runs all the same', () => {
+    const timer = createIndicatorTimer();
+    const second = vi.fn();
+    timer.onStart(() => { throw new Error('boom'); });
+    timer.onStart(second);
+    expect(timer.start(5)).toBe(true);
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(timer.running()).toBe(true);
+    timer.end('closed');
+  });
+});

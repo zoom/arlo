@@ -98,7 +98,7 @@ describe('useDynamicIndicator', () => {
     await settle();
     rerender({ ...props, inputs: { ...ACTIVE, waiting: true } });
     await settle();
-    expect(sets(zoomSdk).slice(2)).toEqual([{ text: 'Arlo is paused' }, { text: 'Arlo is waiting for an OK' }]);
+    expect(sets(zoomSdk).slice(2)).toEqual([{ text: 'Arlo is paused' }, { text: 'Arlo needs confirmation' }]);
   });
 
   test('Zoom refuses a text without a style: logged and left, as before', async () => {
@@ -166,6 +166,69 @@ describe('useDynamicIndicator', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  test('"Arlo isn\'t sure what to do" is shown for four seconds, muted, once per request, then the state before it', async () => {
+    const zoomSdk = fakeSdk();
+    const props = { zoomSdk, supported: true, inputs: ACTIVE, did: null, timer: null, meetingKey: 'm-1' };
+    const { rerender } = mount({ zoomSdk });
+    await settle();
+    rerender({ ...props, unsure: { id: 'u-1' } });
+    await settle();
+    expect(sets(zoomSdk).at(-1)).toEqual({ text: 'Arlo isn\'t sure what to do', ...INDICATOR_STYLES.unsure });
+    await settle(DID_MS - COALESCE_MS - 1);
+    expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(2);
+    await settle(1);
+    await settle();
+    expect(sets(zoomSdk).at(-1)).toEqual({ text: 'Arlo is transcribing' });
+
+    // the same one told again (a new object, the same id) shows nothing again
+    rerender({ ...props, unsure: { id: 'u-1' } });
+    await settle();
+    expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(3);
+    // one that is not one shows nothing
+    for (const unsure of [{}, { id: 7 }, 'u-2', true]) {
+      rerender({ ...props, unsure });
+      await settle();
+    }
+    expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(3);
+    sets(zoomSdk).forEach((options) => expect(INDICATOR_STRINGS).toContain(options.text));
+  });
+
+  test('"not sure" and what Arlo did share one place: the newer one is shown, for its own four seconds', async () => {
+    const zoomSdk = fakeSdk();
+    const props = { zoomSdk, supported: true, inputs: ACTIVE, timer: null, meetingKey: 'm-1' };
+    const { rerender, unmount } = mount({ zoomSdk });
+    await settle();
+    rerender({ ...props, did: { id: 'a-1', tool: 'post_to_chat' }, unsure: null });
+    await settle(1000);
+    expect(sets(zoomSdk).at(-1).text).toBe('Arlo posted to the chat');
+    rerender({ ...props, did: { id: 'a-1', tool: 'post_to_chat' }, unsure: { id: 'u-1' } });
+    await settle(1000);
+    expect(sets(zoomSdk).at(-1).text).toBe('Arlo isn\'t sure what to do');
+    // past the end of the first one's time: still shown
+    await settle(2500);
+    expect(sets(zoomSdk).at(-1).text).toBe('Arlo isn\'t sure what to do');
+    rerender({ ...props, did: { id: 'a-2', tool: 'share_notes' }, unsure: { id: 'u-1' } });
+    await settle();
+    expect(sets(zoomSdk).at(-1).text).toBe('Arlo shared the notes');
+    await settle(DID_MS);
+    await settle();
+    expect(sets(zoomSdk).at(-1).text).toBe('Arlo is transcribing');
+
+    // waiting and thinking are said before it; with no indicator to show it on it is not kept for later
+    rerender({ ...props, inputs: { ...ACTIVE, waiting: true }, did: null, unsure: { id: 'u-2' } });
+    await settle();
+    expect(sets(zoomSdk).at(-1).text).toBe('Arlo needs confirmation');
+    rerender({ ...props, inputs: { ...ACTIVE, phase: 'stopped' }, did: null, unsure: { id: 'u-3' } });
+    await settle();
+    rerender({ ...props, inputs: ACTIVE, did: null, unsure: { id: 'u-3' } });
+    await settle();
+    expect(sets(zoomSdk).at(-1).text).toBe('Arlo is transcribing');
+    rerender({ ...props, inputs: ACTIVE, did: null, unsure: { id: 'u-4' } });
+    await settle();
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   test('nothing when the client did not accept the API; removed when the panel closes', async () => {
     const off = fakeSdk();
     mount({ zoomSdk: off, supported: false });
@@ -223,7 +286,7 @@ describe('useDynamicIndicator', () => {
 
       await settle(60 * 1000);
       expect(timer.running()).toBe(false);
-      expect(sets(zoomSdk)).toEqual([{ text: 'Arlo is waiting for an OK', ...INDICATOR_STYLES.waiting }]);
+      expect(sets(zoomSdk)).toEqual([{ text: 'Arlo needs confirmation', ...INDICATOR_STYLES.waiting }]);
     });
 
     test('Zoom refuses the style: the same text goes again without one, still with the countdown', async () => {

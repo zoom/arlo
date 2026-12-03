@@ -361,10 +361,12 @@ describe('the hand "open_doc"', () => {
       zoomRole: 'host',
       can: [
         'post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant', 'open_issue', 'open_doc',
-        'set_timer', 'stop_timer', 'open_notes_for_everyone',
+        'set_timer', 'stop_timer', 'open_notes_for_everyone', 'close_notes_for_everyone', 'stop_screen_share',
       ],
+      state: { collaborate: false, sharingScreen: false, sharingArlo: false, timerRunning: false },
     }));
-    expect(lastHands().can).toHaveLength(10);
+    // all twelve: what the server takes at most
+    expect(lastHands().can).toHaveLength(12);
   });
 
   test('not announced when the settings do not say it is on, or the client cannot open URLs', async () => {

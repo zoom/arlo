@@ -39,6 +39,11 @@
  * "Collaboration isn't supported in webinar and breakout meeting." are plain
  * refusals. onCollaborateChange "fires on start, end, join, and leave" and
  * carries no state to rely on, so the running context is read again on it.
+ * endCollaborate "Ends Collaborate mode in a meeting", no arguments, for
+ * host, co-host and (from 5.12.6) participant, not for guests; its errors
+ * 10085 "The app isn't in collaborate mode.", 10087 "you aren't in
+ * collaborate mode." and 10088 "You can only end collaboration." are plain
+ * refusals too: none is read as "it is closed".
  */
 export const COLLABORATE_GUESSES = Object.freeze({
   runningContext: 'inCollaborate',
@@ -103,5 +108,21 @@ export async function startCollaborateForEveryone(zoomSdk) {
   } catch (error) {
     const code = error !== null && typeof error === 'object' ? error.code : null;
     return String(code) === String(COLLABORATE_GUESSES.alreadyStarted);
+  }
+}
+
+/**
+ * End Collaborate for everyone ("close the notes for everyone"; the notes
+ * stay shared in Arlo). true when Zoom took it; false for every other
+ * outcome, a refusal because nothing was open included. Never rejects, and
+ * logs nothing.
+ */
+export async function endCollaborateForEveryone(zoomSdk) {
+  if (typeof zoomSdk?.endCollaborate !== 'function') return false;
+  try {
+    await zoomSdk.endCollaborate();
+    return true;
+  } catch {
+    return false;
   }
 }

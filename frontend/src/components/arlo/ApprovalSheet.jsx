@@ -30,6 +30,13 @@ const END_SLACK_PX = 2;
  * taller than the box, until it has been scrolled to its end once. Under it:
  * who asked, as far as the server knows, and what they asked.
  *
+ * A choice between two or three things ('agent_choice'): the server's
+ * question, then one button per option, stacked and of the same weight, each
+ * with the server's label exactly as given, then "None of these", the quiet
+ * one. Pressing an option is the approval of exactly that action (the answer
+ * carries the option's id); "None of these" and Escape decline. There is no
+ * primary button and no text to post. Everything below holds for it too.
+ *
  * Nothing is ever agreed to without a deliberate act. The sheet can open
  * while the owner is typing or clicking somewhere else, so:
  * - the focus goes to the sheet itself, never to a button: Enter or Space
@@ -42,19 +49,20 @@ const END_SLACK_PX = 2;
  * While it is open everything outside it is out of reach: `inert` and hidden
  * from assistive technology (lib/outsideInert.js), and, for a browser without
  * `inert`, Tab goes round the sheet's stops only (the text that will be
- * posted, then the buttons), focus that lands outside comes back, and a click
- * outside does nothing.
+ * posted, then the buttons, the options of a choice first), focus that lands
+ * outside comes back, and a click outside does nothing.
  *
  * `reduced`: the owner's view is on everyone's screen (Zoom's Collaborate
  * mode, see ApprovalHost). The sheet then says only that Arlo needs an OK:
  * a fixed heading, the countdown, "Not now", and "Close for everyone"
  * (`onCloseShared`) in place of the button that agrees. Who asked, what was
- * asked, the server's question and the text to post are not rendered, and
- * the request cannot be agreed to. `reducedLine` and `closeLabel` are that
+ * asked, the server's question, the options of a choice and the text to
+ * post are not rendered, and the request cannot be agreed to. `reducedLine` and `closeLabel` are that
  * sheet's one line and its button when the view is shared another way (an
  * issue shown to the meeting): fixed words of this app, never the request's.
  *
- * `onAnswer(id, { approve })` reports the answer and resolves how it went:
+ * `onAnswer(id, { approve })`, or `{ approve: true, option }` for an option of
+ * a choice, reports the answer and resolves how it went:
  * 'taken', 'failed' (the server could not do it) or 'unsent'. Mount one per approval (`key={approval.id}`). Where the
  * focus goes when the last sheet closes is ApprovalHost's business.
  */
@@ -76,10 +84,13 @@ export default function ApprovalSheet({
   const primaryRef = useRef(null);
   const secondaryRef = useRef(null);
   const bodyRef = useRef(null);
+  // The buttons of a choice's options, in the order they are shown
+  const optionRefs = useRef([]);
   const secondsLeft = useSecondsLeft(approval.expiresAt);
   const kind = approvalTexts(approval);
   // Nothing of the request is read while the sheet is the reduced one
   const body = reduced ? null : (kind?.body ?? null);
+  const options = reduced ? null : (kind?.options ?? null);
   // The whole of what will be posted has been on screen. Nothing to see: true
   const [bodySeen, setBodySeen] = useState(body === null);
   const bodySeenRef = useRef(bodySeen);
@@ -116,13 +127,17 @@ export default function ApprovalSheet({
   const declineRef = useRef(decline);
   declineRef.current = decline;
 
-  const agree = async () => {
+  // `option`: the id of the option that was pressed, for a choice; none otherwise
+  const agree = async (option = null) => {
     if (reduced || !takesAnswer() || !kind || !bodySeenRef.current) return;
+    // A choice is agreed to by one of its options only, and nothing else has options
+    const chosen = options !== null && options.some((one) => one.id === option);
+    if ((options !== null) !== chosen) return;
     busyRef.current = true;
     setBusy(true);
     let went = 'unsent';
     try {
-      went = await onAnswer(approval.id, { approve: true });
+      went = await onAnswer(approval.id, chosen ? { approve: true, option } : { approve: true });
     } catch {
       // Not logged: an error may quote meeting content
     }
@@ -183,7 +198,7 @@ export default function ApprovalSheet({
       }
       if (event.key !== 'Tab') return;
       // Tab goes round the sheet's stops: the text that will be posted, then the buttons
-      const buttons = [bodyRef.current, primaryRef.current, secondaryRef.current].filter((stop) => stop && !stop.disabled);
+      const buttons = [bodyRef.current, ...optionRefs.current, primaryRef.current, secondaryRef.current].filter((stop) => stop && !stop.disabled);
       event.preventDefault();
       if (buttons.length === 0) return;
       const at = buttons.indexOf(document.activeElement);
@@ -270,9 +285,25 @@ export default function ApprovalSheet({
       {kind.request !== null && <p className="arlo-sheet-request">{`They asked: \u201c${kind.request}\u201d`}</p>}
       {!bodySeen && <p className="arlo-sheet-hint">Scroll to the end of the message to continue.</p>}
       <div className="arlo-sheet-buttons">
-        <Button className="arlo-sheet-button" ref={primaryRef} onClick={agree} disabled={busy || !bodySeen}>
-          {kind.primary}
-        </Button>
+        {options !== null
+          ? options.map((option, index) => (
+            // Each option weighs the same: none of them is "the" answer
+            <Button
+              key={option.id}
+              className="arlo-sheet-button arlo-sheet-option"
+              variant="outline"
+              ref={(node) => { optionRefs.current[index] = node; }}
+              onClick={() => agree(option.id)}
+              disabled={busy}
+            >
+              {option.label}
+            </Button>
+          ))
+          : (
+            <Button className="arlo-sheet-button" ref={primaryRef} onClick={() => agree()} disabled={busy || !bodySeen}>
+              {kind.primary}
+            </Button>
+          )}
         <Button className="arlo-sheet-button" variant="ghost" ref={secondaryRef} onClick={decline} disabled={busy}>
           {kind.secondary}
         </Button>

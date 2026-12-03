@@ -24,6 +24,8 @@ test('the steps are a fixed table of short sentences', () => {
     savingToZoomDocs: 'Saving the notes to Zoom Docs',
     lookingAtPastMeetings: 'Looking at past meetings',
     endingSharing: 'Ending note sharing',
+    stoppingScreenShare: 'Stopping the screen share',
+    closingNotes: 'Closing the notes for everyone',
   });
   assert.equal(Object.isFrozen(STEPS), true);
   assert.equal(MAX_STEP_CHARS, 120);

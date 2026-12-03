@@ -9,6 +9,7 @@ import ArloLogo from './ArloLogo';
 import Button from './ui/Button';
 import LiveMeetingBanner from './LiveMeetingBanner';
 import ApprovalHost from './arlo/ApprovalHost';
+import UnsureNotice from './arlo/UnsureNotice';
 import './AppShell.css';
 
 export default function AppShell() {
@@ -196,6 +197,8 @@ export default function AppShell() {
 
       {/* A request for the owner's approval, over whatever screen they are on */}
       <ApprovalHost />
+      {/* A request said aloud that Arlo could do nothing with: a short notice for the owner */}
+      <UnsureNotice />
     </div>
   );
 }

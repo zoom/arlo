@@ -68,20 +68,31 @@ describe('handsFor: what a panel announces', () => {
     for (const collaborateSupported of [false, undefined, 'yes', 1]) expect(handsFor({ collaborateSupported, zoomRole: 'host' })).toEqual([]);
   });
 
-  test('never more names than the server takes: a host whose client has everything announces ten', () => {
+  test('closing the notes for everyone when the client took endCollaborate; stopping a screen share when it took stopShareScreen; whatever the Zoom role', () => {
+    expect(handsFor({ endCollaborateSupported: true, zoomRole: 'attendee' })).toEqual(['close_notes_for_everyone']);
+    expect(handsFor({ stopShareSupported: true, zoomRole: null })).toEqual(['stop_screen_share']);
+    expect(handsFor({ chatSupported: true, collaborateSupported: true, endCollaborateSupported: true, stopShareSupported: true, zoomRole: 'host' }))
+      .toEqual(['post_to_chat', 'open_notes_for_everyone', 'close_notes_for_everyone', 'stop_screen_share']);
+    for (const value of [false, undefined, 'yes', 1]) {
+      expect(handsFor({ endCollaborateSupported: value, stopShareSupported: value, zoomRole: 'host' })).toEqual([]);
+    }
+  });
+
+  test('never more names than the server takes: a host whose client has everything announces twelve', () => {
     const all = {
       chatSupported: true, waitingRoomSupported: true, invitationSupported: true, reactionSupported: true, muteSupported: true,
       openUrlSupported: true, githubRepo: 'acme/arlo-app', zoomDocsEnabled: true, indicatorSupported: true, collaborateSupported: true,
+      endCollaborateSupported: true, stopShareSupported: true,
     };
     expect(handsFor({ ...all, zoomRole: 'host' })).toEqual([
       'post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant', 'open_issue', 'open_doc',
-      'set_timer', 'stop_timer', 'open_notes_for_everyone',
+      'set_timer', 'stop_timer', 'open_notes_for_everyone', 'close_notes_for_everyone', 'stop_screen_share',
     ]);
-    expect(handsFor({ ...all, zoomRole: 'host' })).toHaveLength(10);
-    // Without Zoom Docs on the deployment: the nine as before
+    expect(handsFor({ ...all, zoomRole: 'host' })).toHaveLength(12);
+    // Without Zoom Docs on the deployment: eleven
     expect(handsFor({ ...all, zoomDocsEnabled: false, zoomRole: 'host' })).toEqual([
       'post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant', 'open_issue', 'set_timer', 'stop_timer',
-      'open_notes_for_everyone',
+      'open_notes_for_everyone', 'close_notes_for_everyone', 'stop_screen_share',
     ]);
   });
 });
@@ -1190,5 +1201,129 @@ describe('set_timer and stop_timer', () => {
     expect(await stopTimer(sdk, {}, { indicatorTimer })).toEqual({ ok: false, code: 'sdk_error' });
     expect(indicatorTimer.running()).toBe(true);
     indicatorTimer.end('closed');
+  });
+});
+
+describe('close_notes_for_everyone', () => {
+  const collaborateSdk = () => ({
+    startCollaborate: vi.fn(async () => ({ message: 'Success' })),
+    endCollaborate: vi.fn(async () => ({ message: 'Success' })),
+  });
+  const close = (sdk, stillAllowed = yes, args = {}) => runArloAction(sdk, { tool: 'close_notes_for_everyone', args }, { zoomRole: 'attendee', stillAllowed });
+
+  test('ends Collaborate once, without arguments, and starts nothing', async () => {
+    const sdk = collaborateSdk();
+    expect(await close(sdk)).toEqual({ ok: true });
+    expect(sdk.endCollaborate.mock.calls).toEqual([[]]);
+    expect(sdk.startCollaborate).not.toHaveBeenCalled();
+    // without arguments at all is the same request
+    expect(await runArloAction(collaborateSdk(), { tool: 'close_notes_for_everyone' }, { stillAllowed: yes })).toEqual({ ok: true });
+  });
+
+  test.each([
+    ['the app is not in Collaborate', 10085], ['this person is not in Collaborate', 10087], ['another refusal', 10088], ['no code', undefined],
+  ])('Zoom refuses (%s): sdk_error', async (_name, code) => {
+    const sdk = collaborateSdk();
+    sdk.endCollaborate = vi.fn(async () => { throw Object.assign(new Error('Zoom says no'), { code }); });
+    expect(await close(sdk)).toEqual({ ok: false, code: 'sdk_error' });
+    expect(sdk.endCollaborate).toHaveBeenCalledTimes(1);
+  });
+
+  test('takes no arguments: anything with it is something nobody approved', async () => {
+    const sdk = collaborateSdk();
+    for (const args of [{ all: true }, { shareScreen: false }, [], 'now', 5, true]) {
+      expect(await close(sdk, yes, args), JSON.stringify(args)).toEqual({ ok: false, code: 'unsupported' });
+    }
+    expect(sdk.endCollaborate).not.toHaveBeenCalled();
+  });
+
+  test('not without the API, and not while this panel may no longer act for Arlo: asked before Zoom is', async () => {
+    expect(await close({})).toEqual({ ok: false, code: 'unsupported' });
+    const sdk = collaborateSdk();
+    expect(await close(sdk, () => false)).toEqual({ ok: false, code: 'not_allowed' });
+    expect(await close(sdk, null)).toEqual({ ok: false, code: 'not_allowed' });
+    expect(sdk.endCollaborate).not.toHaveBeenCalled();
+    const order = [];
+    sdk.endCollaborate.mockImplementation(async () => { order.push('zoom'); return {}; });
+    expect(await close(sdk, () => { order.push('allowed?'); return true; })).toEqual({ ok: true });
+    expect(order).toEqual(['allowed?', 'zoom']);
+  });
+});
+
+describe('stop_screen_share', () => {
+  const shareSdk = () => ({
+    stopShareScreen: vi.fn(async () => ({ message: 'Success' })),
+    shareApp: vi.fn(async () => ({ message: 'Success' })),
+    promptShareScreen: vi.fn(async () => ({ message: 'Success' })),
+  });
+  const view = (sharing, stop = vi.fn(async () => {})) => ({ sharing: () => sharing, stop });
+  const stop = (sdk, { stillAllowed = yes, args = {}, sharedView = null } = {}) => (
+    runArloAction(sdk, { tool: 'stop_screen_share', args }, { zoomRole: 'attendee', stillAllowed, sharedView })
+  );
+
+  test('ends this person\'s screen share: stopShareScreen once, without arguments, and nothing else', async () => {
+    const sdk = shareSdk();
+    expect(await stop(sdk)).toEqual({ ok: true });
+    expect(sdk.stopShareScreen.mock.calls).toEqual([[]]);
+    expect(sdk.shareApp).not.toHaveBeenCalled();
+    expect(sdk.promptShareScreen).not.toHaveBeenCalled();
+    // without arguments at all is the same request
+    expect(await runArloAction(shareSdk(), { tool: 'stop_screen_share' }, { stillAllowed: yes })).toEqual({ ok: true });
+  });
+
+  test('while Arlo\'s own view is what is shared, that share is stopped the way the panel stops it, and stopShareScreen is not called', async () => {
+    const sdk = shareSdk();
+    const sharedView = view(true);
+    expect(await stop(sdk, { sharedView })).toEqual({ ok: true });
+    expect(sharedView.stop).toHaveBeenCalledTimes(1);
+    expect(sdk.stopShareScreen).not.toHaveBeenCalled();
+    // also on a client without stopShareScreen
+    expect(await stop({}, { sharedView: view(true) })).toEqual({ ok: true });
+  });
+
+  test('a view that is not shared, or a record of it that is not one: stopShareScreen', async () => {
+    for (const sharedView of [view(false), view('yes'), null, undefined, {}, { sharing: true, stop: () => {} }, { sharing: () => true }]) {
+      const sdk = shareSdk();
+      expect(await stop(sdk, { sharedView })).toEqual({ ok: true });
+      expect(sdk.stopShareScreen).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  test.each([
+    ['there is no share by this user', 10189], ['Collaborate is in progress', 10190], ['no code', undefined],
+  ])('Zoom refuses (%s): sdk_error', async (_name, code) => {
+    const sdk = shareSdk();
+    sdk.stopShareScreen = vi.fn(async () => { throw Object.assign(new Error('Zoom says no'), { code }); });
+    expect(await stop(sdk)).toEqual({ ok: false, code: 'sdk_error' });
+  });
+
+  test('stopping the shared view fails: sdk_error', async () => {
+    const sharedView = view(true, vi.fn(async () => { throw new Error('no'); }));
+    expect(await stop(shareSdk(), { sharedView })).toEqual({ ok: false, code: 'sdk_error' });
+  });
+
+  test('takes no arguments: anything with it is something nobody approved', async () => {
+    const sdk = shareSdk();
+    const sharedView = view(true);
+    for (const args of [{ all: true }, { participantUUID: 'p-1' }, [], 'now', 5, true]) {
+      expect(await stop(sdk, { args, sharedView }), JSON.stringify(args)).toEqual({ ok: false, code: 'unsupported' });
+    }
+    expect(sdk.stopShareScreen).not.toHaveBeenCalled();
+    expect(sharedView.stop).not.toHaveBeenCalled();
+  });
+
+  test('not without the API, and not while this panel may no longer act for Arlo: asked before anything is stopped', async () => {
+    expect(await stop({})).toEqual({ ok: false, code: 'unsupported' });
+    const sdk = shareSdk();
+    const sharedView = view(true);
+    expect(await stop(sdk, { stillAllowed: () => false })).toEqual({ ok: false, code: 'not_allowed' });
+    expect(await stop(sdk, { stillAllowed: null })).toEqual({ ok: false, code: 'not_allowed' });
+    expect(await stop(sdk, { stillAllowed: () => false, sharedView })).toEqual({ ok: false, code: 'not_allowed' });
+    expect(sdk.stopShareScreen).not.toHaveBeenCalled();
+    expect(sharedView.stop).not.toHaveBeenCalled();
+    const order = [];
+    sdk.stopShareScreen.mockImplementation(async () => { order.push('zoom'); return {}; });
+    expect(await stop(sdk, { stillAllowed: () => { order.push('allowed?'); return true; } })).toEqual({ ok: true });
+    expect(order).toEqual(['allowed?', 'zoom']);
   });
 });

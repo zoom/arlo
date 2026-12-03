@@ -1,6 +1,7 @@
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import { resolveUserStatus } from '../lib/userStatus';
 import { isInCollaborate, meetingRunningContext, readRunningContext } from '../lib/collaborate';
+import { sharingScreenAfter } from '../lib/screenShare';
 
 const ZoomSdkContext = createContext();
 
@@ -97,9 +98,18 @@ const SHARE_SCREEN_CAPABILITIES = [
 // meeting from inside Zoom (lib/shareIssue.js). `shareApp` and its event are
 // asked for in a tier of their own, the first to go: a client or a Marketplace
 // configuration that refuses them keeps every tier above. Desktop 5.6.7.
+//
+// This person's own screen share: Arlo ends it when asked ("Arlo, stop
+// sharing": `stopShareScreen`, desktop 5.14.0), and the panel follows Zoom's
+// word on who shares (`onShareScreen`, desktop 5.13.5) to know whether there
+// is one to end (lib/screenShare.js). Asked for in this tier and not in one
+// of its own: no config attempt more. A Marketplace configuration that lists
+// shareApp and not these two loses this tier until they are added.
 const SHARE_APP_CAPABILITIES = [
   'shareApp',
   'onShareApp',
+  'stopShareScreen',
+  'onShareScreen',
 ];
 
 // Check if running outside Zoom - evaluated dynamically
@@ -153,6 +163,16 @@ export function ZoomSdkProvider({ children }) {
   // and for its event, without which the panel is not told that Zoom stopped the share
   const [shareAppSupported, setShareAppSupported] = useState(false);
   const [shareAppEventSupported, setShareAppEventSupported] = useState(false);
+  // The same for endCollaborate, beside startCollaborate: closing the notes for everyone again
+  const [endCollaborateSupported, setEndCollaborateSupported] = useState(false);
+  // The same for stopShareScreen: ending this person's own screen share
+  const [stopShareSupported, setStopShareSupported] = useState(false);
+  // Whether this person shares their screen, as far as Zoom's onShareScreen
+  // told this panel (lib/screenShare.js, with what is guessed there). false
+  // is "not known": a share that began before the panel loaded is not seen
+  const [sharingScreen, setSharingScreen] = useState(false);
+  // The panel ended the share itself (Arlo's `stop_screen_share`): known at once
+  const noteScreenShareStopped = useCallback(() => setSharingScreen(false), []);
   // null = SDK not loaded yet, true = guest, false = authorized user
   const [isGuest, setIsGuest] = useState(initialTestMode ? false : null);
 
@@ -251,6 +271,8 @@ export function ZoomSdkProvider({ children }) {
         setCollaborateSupported(usable('startCollaborate'));
         setShareAppSupported(usable('shareApp'));
         setShareAppEventSupported(usable('shareApp') && usable('onShareApp'));
+        setEndCollaborateSupported(usable('startCollaborate') && usable('endCollaborate'));
+        setStopShareSupported(usable('stopShareScreen'));
         setSdkConfigured(true);
         setIsTestModeState(false); // Definitely not in test mode if SDK configured
 
@@ -269,6 +291,8 @@ export function ZoomSdkProvider({ children }) {
         } catch (err) {
           console.warn('getUserContext failed:', err?.message || err);
         }
+        // Who this person is in the meeting, for telling their own screen share from someone else's
+        let selfParticipantUUID = typeof user?.participantUUID === 'string' ? user.participantUUID : null;
         const resolved = resolveUserStatus({ runningContext: context, reported: user?.status || null });
         setUserContext({ ...(user || {}), status: resolved.status });
         setIsGuest(resolved.isGuest);
@@ -335,6 +359,8 @@ export function ZoomSdkProvider({ children }) {
           setRunningContext(newContext);
           if (!inAMeeting(newContext)) {
             setMeetingContext(null);
+            // Out of the meeting: nothing is shared in it by this person any more
+            setSharingScreen(false);
             return;
           }
           const meetingData = await fetchMeetingContext();
@@ -360,8 +386,18 @@ export function ZoomSdkProvider({ children }) {
           });
         }
 
+        // Someone in the meeting started or stopped sharing their screen. Only
+        // this person's own share is kept, and nothing of the event is logged
+        // (lib/screenShare.js reads it, as untrusted input)
+        if (usable('onShareScreen')) {
+          zoomSdk.onShareScreen((event) => {
+            setSharingScreen((sharing) => sharingScreenAfter(sharing, event, selfParticipantUUID));
+          });
+        }
+
         // Listen for user context changes (e.g. guest → authorized after promptAuthorize)
         zoomSdk.onMyUserContextChange(async (event) => {
+          if (typeof event?.participantUUID === 'string') selfParticipantUUID = event.participantUUID;
           const newStatus = event.status;
           console.log('User context changed:', newStatus);
           const current = await zoomSdk.getRunningContext().catch(() => null);
@@ -422,9 +458,13 @@ export function ZoomSdkProvider({ children }) {
     collaborateSupported,
     shareAppSupported,
     shareAppEventSupported,
+    endCollaborateSupported,
+    stopShareSupported,
+    sharingScreen,
+    noteScreenShareStopped,
     inCollaborate,
     isTestMode: isTestModeState,
-  }), [shareAppSupported, shareAppEventSupported, collaborateSupported, inCollaborate, openUrlSupported, shareScreenSupported, invitationSupported, reactionSupported, muteSupported, waitingRoomSupported, zoomSdk, sdkConfigured, sdkError, runningContext, meetingContext, userContext, isGuest, rtmsStatusSupported, dynamicIndicatorSupported, chatSupported, isTestModeState]);
+  }), [endCollaborateSupported, stopShareSupported, sharingScreen, noteScreenShareStopped, shareAppSupported, shareAppEventSupported, collaborateSupported, inCollaborate, openUrlSupported, shareScreenSupported, invitationSupported, reactionSupported, muteSupported, waitingRoomSupported, zoomSdk, sdkConfigured, sdkError, runningContext, meetingContext, userContext, isGuest, rtmsStatusSupported, dynamicIndicatorSupported, chatSupported, isTestModeState]);
 
   return (
     <ZoomSdkContext.Provider value={contextValue}>

@@ -1,5 +1,5 @@
 import {
-  parseAction, mergeActions, recordLine, spokenFailureOf, MAX_HEARD_CHARS,
+  parseAction, mergeActions, recordLine, spokenFailureOf, notUnderstoodOf, MAX_HEARD_CHARS,
 } from './arloDid';
 
 // What Arlo heard of a spoken request it could do nothing with (`heard` on an
@@ -81,5 +81,29 @@ describe('spokenFailureOf', () => {
     });
     expect(spokenFailureOf(null)).toBeNull();
     expect(spokenFailureOf(undefined)).toBeNull();
+  });
+});
+
+describe('notUnderstoodOf', () => {
+  const NONE = { ...PRIVATE, tool: 'none' };
+
+  test('a spoken request no tool fits, told to owners only and failed: its id', () => {
+    expect(notUnderstoodOf(parseAction(NONE))).toEqual({ id: 'a1' });
+    // what was heard is not part of it
+    expect(notUnderstoodOf(parseAction({ ...NONE, heard: 'share the nodes' }))).toEqual({ id: 'a1' });
+  });
+
+  test('nothing for another tool, a public action, a typed one, one that did not fail, or what is not an action', () => {
+    expect(notUnderstoodOf(parseAction({ ...NONE, tool: 'mute_participant' }))).toBeNull();
+    expect(notUnderstoodOf(parseAction({ ...NONE, tool: 'None' }))).toBeNull();
+    expect(notUnderstoodOf(parseAction({ ...NONE, public: true }))).toBeNull();
+    expect(notUnderstoodOf(parseAction({ ...NONE, channel: 'panel' }))).toBeNull();
+    expect(notUnderstoodOf(parseAction({ ...NONE, channel: undefined }))).toBeNull();
+    ['pending', 'waiting_approval', 'done', 'declined', 'expired'].forEach((status) => {
+      expect(notUnderstoodOf(parseAction({ ...NONE, status }))).toBeNull();
+    });
+    expect(notUnderstoodOf(null)).toBeNull();
+    expect(notUnderstoodOf(undefined)).toBeNull();
+    expect(notUnderstoodOf('none')).toBeNull();
   });
 });

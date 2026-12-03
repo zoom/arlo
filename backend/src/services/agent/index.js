@@ -29,7 +29,7 @@ function getAgentRuntime() {
     const { getArloPresence } = require('../arloPresence');
     const { getApprovals } = require('../approvals');
     const {
-      sendApprovalOpened, sendArloThinking, sendArloDid, sendArloResult, hasOwnerPanel,
+      sendApprovalOpened, sendArloThinking, sendArloDid, sendArloResult, hasOwnerPanel, handsPanels,
     } = require('../websocket');
     const { getGithubConnector, getZoomConnector } = require('../connectors');
     const { getGithubConnections } = require('../connectors/githubConnections');
@@ -49,10 +49,16 @@ function getAgentRuntime() {
       presence: getArloPresence(),
       approvals: getApprovals(),
       hands,
-      // The request and the tool table: nothing of the meeting goes to the model that picks
-      choose: ({ request, signal }) => openrouter.chooseTool({
-        request, tools: listTools(), model: config.agentModel, signal,
+      // The request, the tool table and the meeting's state as fixed sentences
+      // (services/agent/meetingState.js): nothing else of the meeting goes to the model that picks
+      choose: ({ request, state, signal }) => openrouter.chooseTool({
+        request, tools: listTools(), state, model: config.agentModel, signal,
       }),
+      // What the owners' open panels say is running on them (`state` of `arlo.hands`):
+      // four booleans each, or null for a panel that said nothing. Never anyone else's panel
+      panelStates: (meetingId, ownerUserIds) => handsPanels(meetingId)
+        .filter((panel) => Array.isArray(ownerUserIds) && ownerUserIds.includes(panel.userId))
+        .map((panel) => panel.state),
       answer: ({ question, lines, signal }) => openrouter.answerFromTranscript({
         question, lines, model: config.notesModel, signal,
       }),

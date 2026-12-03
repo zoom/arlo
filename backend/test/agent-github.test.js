@@ -305,7 +305,8 @@ test('an owner types "show the open issues": GitHub is asked at once as that own
   for (const told of s.t.thinking) assert.deepEqual(told.userIds, ['user-ana']);
   assert.deepEqual(s.t.thinking.filter((told) => told.on).map((told) => told.step), ['Working out what was asked', 'Looking at GitHub issues']);
   // the model that picks saw the request and nothing else; no model saw what GitHub answered
-  assert.deepEqual(s.t.chosen, [{ request: 'show the open issues about checkout' }]);
+  // the request and the meeting's state as fixed sentences, nothing else
+  assert.deepEqual(s.t.chosen, [{ request: 'show the open issues about checkout', state: ['The notes are not shared.', 'Not known: whether the notes are open as a document, a screen is shared or a timer runs.'] }]);
   assert.deepEqual(s.t.answered, []);
   assert.equal(OF_GITHUB.test(everyoneSees(s)), false);
   assert.deepEqual(s.t.logged, ['Arlo agent: github_list_issues done (panel)']);
@@ -527,7 +528,7 @@ test('a spoken read: nothing is asked of GitHub before an owner agrees; then as 
   assert.deepEqual(s.t.thinking.filter((told) => told.on).at(-1), { meetingId: M, userIds: ['user-ana', 'user-cy'], on: true, step: 'Looking at GitHub issues', channel: 'voice' });
   assert.equal(OF_GITHUB.test(everyoneSees(s)), false);
   // no model saw what GitHub answered
-  assert.deepEqual(s.t.chosen, [{ request: 'Arlo, show the open bugs' }]);
+  assert.deepEqual(s.t.chosen, [{ request: 'Arlo, show the open bugs', state: ['The notes are not shared.', 'Not known: whether the notes are open as a document, a screen is shared or a timer runs.'] }]);
   assert.deepEqual(s.t.answered, []);
 });
 

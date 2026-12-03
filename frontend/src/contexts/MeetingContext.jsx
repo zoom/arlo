@@ -145,6 +145,15 @@ export function MeetingProvider({ children }) {
     if (typeof id === 'string' && typeof tool === 'string') setArloDid({ id, tool });
   }, []);
 
+  // The newest request said aloud that Arlo could do nothing with, told while
+  // this panel was open: { id } and nothing else of it (ArloContext reports
+  // it). For Zoom's indicator: "Arlo isn't sure what to do"
+  const [arloUnsure, setArloUnsure] = useState(null);
+  const reportArloUnsure = useCallback((action) => {
+    const id = action?.id;
+    if (typeof id === 'string' && id.length > 0) setArloUnsure({ id });
+  }, []);
+
   const meetingStartTimeRef = useRef(null);
   const autoStartAttemptedRef = useRef(false);
   const titleSentRef = useRef(false);
@@ -857,6 +866,7 @@ export function MeetingProvider({ children }) {
       waiting: arloWaiting,
     },
     did: arloDid,
+    unsure: arloUnsure,
     // A countdown this panel started on the indicator ("set a five minute timer")
     timer: indicatorTimer,
     meetingKey: meetingId && !meetingEnded ? meetingId : null,
@@ -1269,6 +1279,7 @@ export function MeetingProvider({ children }) {
     setArloThinkingStep,
     setArloWaiting,
     reportArloDid,
+    reportArloUnsure,
     meetingAccess,
     verifyMeetingAccess,
     startRTMS,
@@ -1283,7 +1294,7 @@ export function MeetingProvider({ children }) {
     setWs,
     setTitleUserRenamed,
     reportVoiceState,
-  }), [reportVoiceState, reportArloDid, rtmsActive, rtmsPaused, rtmsLoading, rtms.phase, rtms.error, rtms.waitingLong, rtmsRequestExpiresAt, ws, meetingId, verifiedMeetingId, startAskedHere, lastMeetingId, switchingMeeting, leftMeeting, shownMeetingEnded, viewers, shownSegments, shownParticipantEvents, meetingAccess, verifyMeetingAccess, startRTMS, stopRTMS, pauseRTMS, resumeRTMS, startRTMSViaAPI, stopRTMSViaAPI, apiActionLoading, apiActionError, connectWebSocket, setWs, setTitleUserRenamed]);
+  }), [reportVoiceState, reportArloDid, reportArloUnsure, rtmsActive, rtmsPaused, rtmsLoading, rtms.phase, rtms.error, rtms.waitingLong, rtmsRequestExpiresAt, ws, meetingId, verifiedMeetingId, startAskedHere, lastMeetingId, switchingMeeting, leftMeeting, shownMeetingEnded, viewers, shownSegments, shownParticipantEvents, meetingAccess, verifyMeetingAccess, startRTMS, stopRTMS, pauseRTMS, resumeRTMS, startRTMSViaAPI, stopRTMSViaAPI, apiActionLoading, apiActionError, connectWebSocket, setWs, setTitleUserRenamed]);
 
   return (
     <MeetingContext.Provider value={contextValue}>

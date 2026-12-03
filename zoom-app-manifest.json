@@ -96,6 +96,8 @@
                     "promptShareScreen",
                     "shareApp",
                     "onShareApp",
+                    "stopShareScreen",
+                    "onShareScreen",
                     "onRunningContextChange",
                     "onMyUserContextChange",
                     "sendAppInvitationToAllParticipants",

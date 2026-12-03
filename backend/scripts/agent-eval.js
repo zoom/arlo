@@ -30,8 +30,20 @@
  * line says so; the repository is never part of what a model is given). A case
  * that needs a tool the table does not have is left out, and that is printed.
  *
- * A case: { kind, said, expectTool, expectArgs?, context? }
+ * A case: { kind, said, expectTool, expectArgs?, expectChoice?, state?, context? }
  *   expectTool  a tool name or 'none', or a list when more than one is right
+ *               ('not_running': the pick was turned away because its thing is
+ *               known not to run; an empty list: only a choice is right)
+ *   state       what is happening in the made-up meeting, as flags: notesShared,
+ *               collaborate, sharingScreen, sharingArlo, timerRunning (true or
+ *               false), lastTool and lastMinutes (what Arlo did last). The
+ *               model gets them as the server's fixed sentences
+ *               (services/agent/meetingState.js), never as anything else, and
+ *               what it picks is then held against them as on the server
+ *               (services/agent/tools.js applies): the case is scored on what
+ *               an owner would be shown. No state: nothing is known
+ *   expectChoice  tool names: Arlo asking the owner to choose is right too,
+ *               when every tool it offers is one of these
  *   expectArgs  { <argument>: { equals?: string | boolean | number, includes?: string[], excludes?: string[] } },
  *               text compared without regard to case, yes or no as such;
  *               checked when a tool was picked
@@ -66,6 +78,12 @@ function argumentMatches(value, rule) {
  * (not 'none') was picked.
  */
 function scoreCase(testCase, result) {
+  // Several things fit and none wins: the owner is asked. Right when the case allows it for each of them
+  if (result !== null && typeof result === 'object' && Array.isArray(result.choice)) {
+    const allowed = Array.isArray(testCase.expectChoice) ? testCase.expectChoice : [];
+    const toolCorrect = result.choice.length >= 2 && result.choice.every((name) => allowed.includes(name));
+    return { toolCorrect, argsChecked: false, argsCorrect: false };
+  }
   const picked = result !== null && typeof result === 'object' && typeof result.tool === 'string' ? result.tool : null;
   const toolCorrect = picked !== null && [].concat(testCase.expectTool).includes(picked);
   const expectArgs = testCase.expectArgs;
@@ -76,6 +94,64 @@ function scoreCase(testCase, result) {
     Object.prototype.hasOwnProperty.call(args, key) && argumentMatches(args[key], expectArgs[key])
   ));
   return { toolCorrect, argsChecked, argsCorrect };
+}
+
+const PANEL_FACTS = ['collaborate', 'sharingScreen', 'sharingArlo', 'timerRunning'];
+const NO_STATE = Object.freeze({ facts: null, lines: undefined });
+
+/**
+ * A case's made-up meeting as the server would hold it: { facts, lines }
+ * (services/agent/meetingState.js buildState). Without a state, or without
+ * the function, nothing is known: no lines, and every tool may apply.
+ */
+function stateOf(testCase, buildState) {
+  const given = testCase.state;
+  if (given === null || typeof given !== 'object' || typeof buildState !== 'function') return NO_STATE;
+  // A panel that says anything says all four, as a real one does
+  const panel = PANEL_FACTS.some((key) => typeof given[key] === 'boolean')
+    ? Object.fromEntries(PANEL_FACTS.map((key) => [key, given[key] === true]))
+    : null;
+  const now = 1000000000;
+  const lastAction = typeof given.lastTool === 'string' && Number.isInteger(given.lastMinutes)
+    ? { tool: given.lastTool, at: now - given.lastMinutes * 60000 }
+    : null;
+  return buildState({
+    notesShared: given.notesShared, panels: [panel], lastAction, now,
+  });
+}
+
+/**
+ * What an owner would be shown for a model's answer, as the server works it
+ * out (services/agent/agent.js): every call through the tool table's check,
+ * one per tool, without the ones whose thing is known not to run, and
+ * without the "not known" ones when another is known to run.
+ *   { tool, args }      one is left, or several of which one cannot be a
+ *                       button of a choice (`canOffer`): the first goes on alone
+ *   { choice: [names] } two or three are left: the owner is asked
+ *   { tool: 'not_running' }  none is left, and one was turned away by the state
+ *   { tool: 'none' }
+ */
+function outcomeOf(result, {
+  validateToolCall, applies, getTool, facts, canOffer,
+}) {
+  if (result === null || typeof result !== 'object' || typeof result.tool !== 'string' || result.tool === 'none') return { tool: 'none' };
+  const calls = [result, ...(Array.isArray(result.also) ? result.also : [])].slice(0, 3);
+  const valid = [];
+  for (const [index, call] of calls.entries()) {
+    const checked = validateToolCall ? validateToolCall(call.tool, call.args) : { ok: true, args: call.args };
+    // A first call that fails the check is no call at all, as on the server
+    if (!checked.ok && index === 0) return { tool: 'none' };
+    if (checked.ok && !valid.some((one) => one.tool === call.tool)) valid.push({ tool: call.tool, args: checked.args });
+  }
+  if (typeof applies !== 'function' || typeof getTool !== 'function' || facts === null) return valid[0];
+  const fits = valid.map((one) => ({ ...one, fit: applies(getTool(one.tool), facts) }));
+  let left = fits.filter((one) => one.fit !== 'no');
+  if (left.some((one) => one.fit === 'yes')) left = left.filter((one) => one.fit !== 'maybe');
+  if (left.length === 0) return { tool: 'not_running' };
+  // A choice is built only from tools that are fully said by a button: otherwise the first goes on alone
+  const offered = typeof canOffer !== 'function' || left.every((one) => canOffer(one.tool, one.args) === true);
+  if (left.length === 1 || !offered) return { tool: left[0].tool, args: left[0].args };
+  return { choice: left.map((one) => one.tool) };
 }
 
 const percent = (part, whole) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : null);
@@ -202,7 +278,7 @@ const INTERRUPTED = Symbol('interrupted');
  * for what was answered, and the exit code is 130.
  */
 async function main({
-  argv, config, cases, chooseTool, tools, validateToolCall, log, wait, now = Date.now,
+  argv, config, cases, chooseTool, tools, validateToolCall, buildState, applies, getTool, canOffer, log, wait, now = Date.now,
   progress = () => {}, interrupt = NEVER,
 }) {
   const flags = readFlags(argv);
@@ -228,7 +304,7 @@ async function main({
   // A case that can only be right with a tool this table does not have (one a
   // deployment turns on with a setting) says nothing about a model: left out
   const offered = new Set((Array.isArray(tools) ? tools : []).map((tool) => tool && tool.name));
-  const needs = (testCase) => [].concat(testCase.expectTool).filter((name) => name !== 'none');
+  const needs = (testCase) => [].concat(testCase.expectTool).filter((name) => name !== 'none' && name !== 'not_running');
   const missing = (testCase) => needs(testCase).length > 0 && needs(testCase).every((name) => !offered.has(name));
   const skipped = cases.filter(missing);
   if (skipped.length > 0) {
@@ -265,20 +341,22 @@ async function main({
         const started = now();
         let last;
         try {
+          const meeting = stateOf(testCase, buildState);
           let result = await Promise.race([chooseTool({
-            request: testCase.said, tools, model, fallback: false,
+            request: testCase.said, tools, model, fallback: false, ...(meeting.lines !== undefined && { state: meeting.lines }),
           }), whenInterrupted]);
           // Stopped while this request was under way: it is not counted
           if (result === INTERRUPTED) break;
-          // As the server will: a call that fails the tool table's check is no call
-          if (result && result.tool !== 'none' && validateToolCall) {
-            const checked = validateToolCall(result.tool, result.args);
-            result = checked.ok ? { tool: result.tool, args: checked.args } : { tool: 'none' };
-          }
+          // As the server will: a call that fails the tool table's check is no
+          // call, and what is left is held against what runs in the meeting
+          result = outcomeOf(result, {
+            validateToolCall, applies, getTool, facts: meeting.facts, canOffer,
+          });
           const score = scoreCase(testCase, result);
           const ms = now() - started;
           rows.push({ ...score, ms });
-          const picked = result && typeof result.tool === 'string' ? result.tool : 'nothing';
+          // The owner was asked to choose: said as one word, like a tool's name
+          const picked = Array.isArray(result.choice) ? 'choice' : (typeof result.tool === 'string' ? result.tool : 'nothing');
           if (!score.toolCorrect || (score.argsChecked && !score.argsCorrect)) {
             missed.push(`#${index + 1} ${score.toolCorrect ? 'arguments' : `picked ${picked}`}`);
             counts.missed += 1;
@@ -328,14 +406,18 @@ async function main({
 }
 
 module.exports = {
-  main, scoreCase, summarize, readFlags, createProgress,
+  main, scoreCase, outcomeOf, stateOf, summarize, readFlags, createProgress,
 };
 
 if (require.main === module) {
   /* eslint-disable global-require */
   const config = require('../src/config');
   const { chooseTool } = require('../src/services/openrouter');
-  const { listTools, validateToolCall, githubRepo } = require('../src/services/agent/tools');
+  const {
+    listTools, validateToolCall, githubRepo, applies, getTool,
+  } = require('../src/services/agent/tools');
+  const { buildState } = require('../src/services/agent/meetingState');
+  const { TOOL_TEXTS } = require('../src/services/agent/texts');
   const cases = require(path.join(__dirname, 'agent-eval-cases.json'));
   /* eslint-enable global-require */
   // The client's own failure lines (model and status) would bury the table
@@ -368,6 +450,15 @@ if (require.main === module) {
     chooseTool,
     tools: listTools(toolOptions),
     validateToolCall: (name, args) => validateToolCall(name, args, toolOptions),
+    buildState,
+    applies,
+    getTool: (name) => getTool(name, toolOptions),
+    // As the server: a button text of its own, no arguments, no account of someone's behind it
+    canOffer: (name, args) => {
+      const tool = getTool(name, toolOptions);
+      return tool !== null && tool.connector === undefined && Object.prototype.hasOwnProperty.call(TOOL_TEXTS, name)
+        && typeof TOOL_TEXTS[name].choice === 'function' && Object.keys(args ?? {}).length === 0;
+    },
     log,
     wait: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
     progress,

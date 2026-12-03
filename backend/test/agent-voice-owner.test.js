@@ -119,8 +119,8 @@ test('a speaker is an owner by participant id and nothing else: never by a name,
 test('which tools a verified owner\'s voice runs without the sheet is in the tool table', () => {
   const spoken = listTools(ON).filter((tool) => tool.spoken === true).map((tool) => tool.name);
   assert.deepEqual(spoken, [
-    'answer_from_meeting', 'summarize_so_far', 'share_notes', 'stop_sharing_notes', 'open_notes_for_everyone', 'set_timer', 'stop_timer',
-    'open_issue', 'github_list_issues', 'github_get_issue', 'zoom_find_meetings', 'zoom_meeting_summary',
+    'answer_from_meeting', 'summarize_so_far', 'share_notes', 'stop_sharing_notes', 'close_notes_for_everyone', 'open_notes_for_everyone', 'set_timer',
+    'stop_timer', 'stop_screen_share', 'open_issue', 'github_list_issues', 'github_get_issue', 'zoom_find_meetings', 'zoom_meeting_summary',
   ]);
   for (const name of ['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant', 'github_create_issue', 'zoom_save_notes']) {
     assert.notEqual(getTool(name, ON).spoken, true, name);
@@ -273,20 +273,30 @@ test('stop_sharing_notes: a server tool without arguments that changes the meeti
 
 test('an owner says or types it in their own words: sharing stops at once, as them', async () => {
   const s = setup();
+  // the notes are shared: there is something to stop
+  s.store.setMeta(M, { notesShared: true });
   s.picks('stop_sharing_notes', {});
-  for (const words of ['stop sharing the notes', 'close the notes for everyone', 'please stop sharing', 'end collaborate mode', 'unshare the notes']) {
+  for (const words of ['stop sharing the notes', 'stop sharing notes with everyone', 'please stop sharing the notes', 'unshare the notes']) {
     const res = await s.typed(words);
     assert.deepEqual([res.status, res.tool, res.reply], ['done', 'stop_sharing_notes', 'Done: stopped sharing the notes.'], words);
   }
   const spoken = await s.said('Arlo, stop sharing the notes.');
   assert.deepEqual([spoken.status, spoken.tool], ['done', 'stop_sharing_notes']);
-  assert.deepEqual(s.t.stopped, Array(6).fill('user-ana'));
+  assert.deepEqual(s.t.stopped, Array(5).fill('user-ana'));
   assert.deepEqual(s.t.approval, []);
   assert.deepEqual(s.store.listActions(M).at(-1).label, 'Stopped sharing the notes');
+  // "close" ends what is open for everyone and the notes stay shared (owner 2026-12-02):
+  // those words no longer stop the sharing without the sheet
+  for (const words of ['close the notes for everyone', 'end collaborate mode']) {
+    assert.equal((await s.typed(words)).status, 'waiting_approval', words);
+  }
+  assert.equal(s.t.stopped.length, 5);
+  assert.equal(s.t.approval.length, 2);
 });
 
 test('words that are not a request to stop sharing, and anyone who is not a verified owner, get the sheet; approving stops it as the owner who agreed', async () => {
   const s = setup();
+  s.store.setMeta(M, { notesShared: true });
   s.picks('stop_sharing_notes', {});
   // "stop the notes" could mean pausing Arlo: a model's reading of it is not the owner's own words
   assert.equal((await s.typed('stop the notes')).status, 'waiting_approval');

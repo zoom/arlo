@@ -114,6 +114,19 @@ export function spokenFailureOf(action) {
   return { id: action.id, label: action.label, heard: action.heard ?? null };
 }
 
+/**
+ * A request that was said aloud and that Arlo could do nothing with, as the
+ * server tells owners only: { id } when the action is a private one of the
+ * tool 'none' that failed, otherwise null. For the short notice on the
+ * owner's panel and for Zoom's indicator ("Arlo isn't sure what to do"),
+ * which get the id and nothing else: never the label or what was heard.
+ */
+export function notUnderstoodOf(action) {
+  if (action === null || typeof action !== 'object') return null;
+  if (action.channel !== 'voice' || action.status !== 'failed' || action.tool !== 'none' || action.public !== false) return null;
+  return typeof action.id === 'string' && action.id.length > 0 ? { id: action.id } : null;
+}
+
 /** What the notes list: the actions that were done, oldest first. */
 export const doneActions = (actions) => (Array.isArray(actions) ? actions : []).filter((action) => action?.status === 'done');
 

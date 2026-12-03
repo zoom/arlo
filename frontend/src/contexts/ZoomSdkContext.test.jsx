@@ -30,13 +30,16 @@ async function configured(options) {
     collaborate: zoom.collaborateSupported,
     shareApp: zoom.shareAppSupported,
     shareAppEvent: zoom.shareAppEventSupported,
+    stopShare: zoom.stopShareSupported,
+    endCollaborate: zoom.endCollaborateSupported,
   };
 }
 const ALL = {
-  chat: true, waitingRoom: true, indicator: true, rtmsStatus: true, invitation: true, reaction: true, mute: true, openUrl: true, shareScreen: true, collaborate: true, shareApp: true, shareAppEvent: true,
+  chat: true, waitingRoom: true, indicator: true, rtmsStatus: true, invitation: true, reaction: true, mute: true, openUrl: true, shareScreen: true, collaborate: true, shareApp: true, shareAppEvent: true, stopShare: true, endCollaborate: true,
 };
-// The app share is the tier asked for last: it goes with every tier before it
-const NO_SHARE_APP = { shareApp: false, shareAppEvent: false };
+// The app share is the tier asked for last: it goes with every tier before it,
+// and stopping a screen share (stopShareScreen, onShareScreen) is asked for in it
+const NO_SHARE_APP = { shareApp: false, shareAppEvent: false, stopShare: false };
 const lastCapabilities = () => window.zoomSdk.config.mock.calls.at(-1)[0].capabilities;
 
 afterEach(resetHarness);
@@ -59,7 +62,12 @@ test.each([
   ['getMeetingParticipants', { mute: false }],
   ['openUrl', { openUrl: false }],
   ['promptShareScreen', { shareScreen: false }],
-  ['startCollaborate', { collaborate: false }],
+  // Closing the notes for everyone needs both: nothing is closed that this panel could not have opened
+  ['startCollaborate', { collaborate: false, endCollaborate: false }],
+  ['endCollaborate', { endCollaborate: false }],
+  ['stopShareScreen', { stopShare: false }],
+  // Without the event the share can still be stopped; the panel is only not told that one runs
+  ['onShareScreen', {}],
   // Without the event the view can still be shared; the panel is only not told when Zoom stops it
   ['shareApp', { shareApp: false, shareAppEvent: false }],
   ['onShareApp', { shareAppEvent: false }],
@@ -138,7 +146,7 @@ test('an API that is never called is never asked for: a client that refuses it m
   expect(window.zoomSdk.config).toHaveBeenCalledTimes(1);
   for (const call of window.zoomSdk.config.mock.calls) {
     expect(call[0].capabilities).not.toContain('getEmojiConfiguration');
-    expect(call[0].capabilities).not.toContain('stopShareScreen');
+    expect(call[0].capabilities).not.toContain('shareComputerAudio');
   }
   resetHarness();
   // also in none of the smaller sets
@@ -146,7 +154,7 @@ test('an API that is never called is never asked for: a client that refuses it m
   expect(window.zoomSdk.config.mock.calls.length).toBeGreaterThan(1);
   for (const call of window.zoomSdk.config.mock.calls) {
     expect(call[0].capabilities).not.toContain('getEmojiConfiguration');
-    expect(call[0].capabilities).not.toContain('stopShareScreen');
+    expect(call[0].capabilities).not.toContain('shareComputerAudio');
   }
 });
 
@@ -186,7 +194,7 @@ test('a client that takes the core set only: every set is tried once, largest fi
   const flags = await configured({ refusedApis: ['getMeetingParticipants'] });
   expect(flags).toEqual({
     chat: true, waitingRoom: false, indicator: false, rtmsStatus: false, invitation: false, reaction: false, mute: false,
-    openUrl: true, shareScreen: false, collaborate: false, ...NO_SHARE_APP,
+    openUrl: true, shareScreen: false, collaborate: false, endCollaborate: false, ...NO_SHARE_APP,
   });
   const sizes = window.zoomSdk.config.mock.calls.map(([options]) => options.capabilities.length);
   expect(sizes).toHaveLength(8);
@@ -295,4 +303,92 @@ test('a client that did not take onCollaborateChange is not listened to for it',
   await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 20); }); });
   expect(sdk.getRunningContext.mock.calls.length).toBe(reads);
   expect(zoom.inCollaborate).toBe(false);
+});
+
+describe('whether this person shares their screen', () => {
+  const ME = 'PARTICIPANT-UUID-1';
+  const share = (action, participantUUID = ME) => ({ participantUUID, timestamp: 1655142791, action, withSound: false });
+  async function inMeeting(options) {
+    window.zoomSdk = createZoomSdk(options);
+    render(<ZoomSdkProvider><Probe /></ZoomSdkProvider>);
+    await waitFor(() => expect(zoom.sdkConfigured).toBe(true));
+    await waitFor(() => expect(zoom.userContext?.participantUUID).toBe(ME));
+    return window.zoomSdk;
+  }
+
+  test('asked for with the app share, in one set of theirs: no set of its own, and refused at config it takes only that tier', async () => {
+    await configured();
+    expect(window.zoomSdk.config).toHaveBeenCalledTimes(1);
+    expect(lastCapabilities()).toEqual(expect.arrayContaining(['stopShareScreen', 'onShareScreen', 'shareApp']));
+    resetHarness();
+    for (const refused of ['stopShareScreen', 'onShareScreen']) {
+      const flags = await configured({ refusedApis: [refused] });
+      expect(flags).toEqual({ ...ALL, ...NO_SHARE_APP });
+      expect(window.zoomSdk.config).toHaveBeenCalledTimes(2);
+      expect(lastCapabilities()).not.toContain('stopShareScreen');
+      expect(lastCapabilities()).not.toContain('onShareScreen');
+      expect(zoom.sharingScreen).toBe(false);
+      resetHarness();
+    }
+  });
+
+  test('not known before Zoom says so; this person\'s own start and stop are followed', async () => {
+    const sdk = await inMeeting();
+    expect(zoom.sharingScreen).toBe(false);
+    await fire(sdk, 'onShareScreen', share('start'));
+    expect(zoom.sharingScreen).toBe(true);
+    await fire(sdk, 'onShareScreen', share('stop'));
+    expect(zoom.sharingScreen).toBe(false);
+  });
+
+  test('someone else\'s share is not this person\'s; their start is taken to end this person\'s, their stop changes nothing', async () => {
+    const sdk = await inMeeting();
+    await fire(sdk, 'onShareScreen', share('start', 'SOMEONE-ELSE'));
+    expect(zoom.sharingScreen).toBe(false);
+    await fire(sdk, 'onShareScreen', share('start'));
+    await fire(sdk, 'onShareScreen', share('stop', 'SOMEONE-ELSE'));
+    expect(zoom.sharingScreen).toBe(true);
+    await fire(sdk, 'onShareScreen', share('start', 'SOMEONE-ELSE'));
+    expect(zoom.sharingScreen).toBe(false);
+  });
+
+  test('an event that is not the documented shape changes nothing', async () => {
+    const sdk = await inMeeting();
+    for (const payload of ['start', null, {}, { action: 'start' }, share('started'), share('start', 7), [share('start')]]) {
+      await fire(sdk, 'onShareScreen', payload);
+      expect(zoom.sharingScreen).toBe(false);
+    }
+    await fire(sdk, 'onShareScreen', share('start'));
+    for (const payload of ['stop', null, { action: 'stop' }, share('stopped')]) {
+      await fire(sdk, 'onShareScreen', payload);
+      expect(zoom.sharingScreen).toBe(true);
+    }
+  });
+
+  test('the panel that stopped the share itself says so, without waiting for Zoom\'s word; leaving the meeting ends it too', async () => {
+    const sdk = await inMeeting();
+    await fire(sdk, 'onShareScreen', share('start'));
+    expect(zoom.sharingScreen).toBe(true);
+    await act(async () => { zoom.noteScreenShareStopped(); });
+    expect(zoom.sharingScreen).toBe(false);
+    await fire(sdk, 'onShareScreen', share('start'));
+    expect(zoom.sharingScreen).toBe(true);
+    await fire(sdk, 'onRunningContextChange', { runningContext: 'inMainClient' });
+    await waitFor(() => expect(zoom.sharingScreen).toBe(false));
+  });
+
+  test('without the event, or without knowing who this person is in the meeting, no share is taken to be theirs', async () => {
+    const without = await inMeeting({ unsupportedApis: ['onShareScreen'] });
+    await fire(without, 'onShareScreen', share('start'));
+    expect(zoom.sharingScreen).toBe(false);
+    expect(zoom.stopShareSupported).toBe(true);
+    resetHarness();
+    window.zoomSdk = createZoomSdk({ participantUUID: null });
+    render(<ZoomSdkProvider><Probe /></ZoomSdkProvider>);
+    await waitFor(() => expect(zoom.sdkConfigured).toBe(true));
+    await waitFor(() => expect(zoom.userContext?.status).toBe('authorized'));
+    await fire(window.zoomSdk, 'onShareScreen', share('start'));
+    await fire(window.zoomSdk, 'onShareScreen', share('start', null));
+    expect(zoom.sharingScreen).toBe(false);
+  });
 });

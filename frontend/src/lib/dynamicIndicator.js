@@ -14,9 +14,15 @@
  *                 thinks it runs (`pausedOnServer`: paused with Zoom's own
  *                 controls, or another stream keeps the meeting running)
  *   waiting       this owner has a sheet of Arlo's open (`waiting`): something
- *                 Arlo was asked waits for their OK
+ *                 Arlo was asked waits for their OK, or Arlo asks which of
+ *                 two or three things was meant. One sentence for both: the
+ *                 room does not need to tell them apart
  *   thinking      the server says Arlo is handling a request (`arlo.thinking`,
  *                 to owners), or a voice command of the classic dashboard runs
+ *   unsure        for a few seconds after a request that was said aloud
+ *                 and that Arlo could do nothing with (`unsure`): the person
+ *                 who spoke may have no panel, and is told they were heard
+ *                 and not understood. Never what was heard
  *   did           for a few seconds after Arlo did something (`didTool`: the
  *                 tool of an action that ended as done), a sentence by tool
  *   transcribing  otherwise, in Zoom's own look
@@ -90,7 +96,8 @@ export const INDICATOR_TEXT = Object.freeze({
   transcribing: 'Arlo is transcribing',
   listening: 'Arlo is transcribing · Say "Hey Arlo"',
   thinking: 'Arlo is thinking…',
-  waiting: 'Arlo is waiting for an OK',
+  waiting: 'Arlo needs confirmation',
+  unsure: 'Arlo isn\'t sure what to do',
   paused: 'Arlo is paused',
 });
 
@@ -108,6 +115,9 @@ export const DID_TEXT = Object.freeze({
   open_notes_for_everyone: 'Arlo opened the notes for everyone',
   mute_participant: 'Arlo muted a participant',
   open_issue: 'Arlo opened an issue',
+  stop_sharing_notes: 'Arlo stopped sharing the notes',
+  close_notes_for_everyone: 'Arlo closed the notes for everyone',
+  stop_screen_share: 'Arlo stopped the screen share',
 });
 
 /**
@@ -140,6 +150,8 @@ export const STEP_TEXT = Object.freeze(Object.fromEntries([
   'Looking at GitHub issues',
   'Creating a GitHub issue',
   'Stopping the timer',
+  'Stopping the screen share',
+  'Closing the notes for everyone',
   'Saving the notes to Zoom Docs',
   'Looking at past meetings',
 ].map((step) => [step, step])));
@@ -155,6 +167,8 @@ export const INDICATOR_STYLES = Object.freeze({
   paused: Object.freeze({ ...muted, textStyle: 'italic' }),
   waiting: Object.freeze({ ...accent, textStyle: 'bold' }),
   thinking: Object.freeze({ ...accent }),
+  // Muted like "paused", and not italic: told apart from it, and nothing to act on
+  unsure: Object.freeze({ ...muted }),
   did: Object.freeze({ ...success }),
 });
 
@@ -170,6 +184,7 @@ export const hasDidText = (tool) => didText(tool) !== null;
 /** The state to show: { key, text, style } (style null: Zoom's own look), or null for no indicator. */
 export function indicatorState({
   phase, pausedOnServer = false, startedHere, guest, voiceEnabled, voiceProcessing, thinking = false, thinkingStep = null, waiting = false, didTool = null,
+  unsure = false,
 } = {}) {
   if (startedHere !== true || guest === true) return null;
   if (phase === 'paused' || (phase === 'active' && pausedOnServer === true)) {
@@ -182,6 +197,7 @@ export function indicatorState({
     const doing = thinking === true ? stepText(thinkingStep) : null;
     return { key: 'thinking', text: doing ?? INDICATOR_TEXT.thinking, style: INDICATOR_STYLES.thinking };
   }
+  if (unsure === true) return { key: 'unsure', text: INDICATOR_TEXT.unsure, style: INDICATOR_STYLES.unsure };
   const did = didText(didTool);
   if (did !== null) return { key: 'did', text: did, style: INDICATOR_STYLES.did };
   return { key: 'transcribing', text: voiceEnabled ? INDICATOR_TEXT.listening : INDICATOR_TEXT.transcribing, style: null };

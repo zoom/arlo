@@ -30,6 +30,10 @@ import { INDICATOR_GUESSES } from './dynamicIndicator';
  *   running()       whether a timer of this panel runs now
  *   remainingSeconds()  the whole seconds left of its countdown, 0 when none
  *   onEnd(fn)       → a function that stops listening
+ *   onStart(fn)     told at every start, once the timer runs (the panel
+ *                   tells the server that a timer runs: ArloContext
+ *                   `arlo.hands` `state.timerRunning`); → a function that
+ *                   stops listening
  *
  * A timer is the meeting's, and any owner's panel can stop it: the panel that
  * did calls end('stopped') itself; every other owner's panel learns of it
@@ -51,6 +55,7 @@ export function createIndicatorTimer() {
   // When Zoom's countdown reaches zero, by this panel's clock
   let endsAt = null;
   const listeners = new Set();
+  const startListeners = new Set();
 
   // When end('stopped') was last told, by this record's own clock
   let stoppedAt = null;
@@ -78,6 +83,13 @@ export function createIndicatorTimer() {
         handle = null;
         end('expired');
       }, minutes * 60 * 1000 + INDICATOR_GUESSES.timerEndGraceMs);
+      [...startListeners].forEach((listener) => {
+        try {
+          listener();
+        } catch {
+          // one listener's trouble is not the others', and not the timer's
+        }
+      });
       return true;
     },
     end,
@@ -97,6 +109,10 @@ export function createIndicatorTimer() {
     onEnd(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
+    },
+    onStart(listener) {
+      startListeners.add(listener);
+      return () => { startListeners.delete(listener); };
     },
   };
 }

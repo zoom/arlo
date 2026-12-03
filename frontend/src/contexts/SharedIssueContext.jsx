@@ -49,6 +49,11 @@ const SharedIssueContext = createContext(NOTHING);
  * Arlo's view enters Collaborate (nothing is asked: Collaborate shares the
  * view itself).
  *
+ * ArloContext is told while Zoom shares the view (phase 'showing', never
+ * before Zoom took the share) and how to stop it (`reportSharedView`): the
+ * server hears "Arlo's view is shared" with the panel's tools, and Arlo's
+ * "stop the screen share" stops it the way "Stop showing" does.
+ *
  * In memory only: a panel that reloads is on the notes screen, and nothing is
  * called when it mounts (lib/shareIssue.js `afterReload`). Nothing here is
  * logged, and Zoom's Dynamic Indicator is not told.
@@ -59,7 +64,7 @@ export function SharedIssueProvider({ children }) {
   } = useZoomSdk();
   const { isAuthenticated } = useAuth();
   const { meetingId } = useMeeting();
-  const { role, meetingOver } = useArlo();
+  const { role, meetingOver, reportSharedView } = useArlo();
   const { addToast } = useToast();
 
   const [shown, setShown] = useState(null);
@@ -145,6 +150,14 @@ export function SharedIssueProvider({ children }) {
 
   // Nothing of a page that is being left is rendered, also in the render before the effect above
   const shownIssue = holds ? shown : null;
+
+  // Zoom shares this view now: ArloContext says so with the panel's tools, and can stop it
+  const sharingView = shownIssue !== null && shownIssue.phase === 'showing';
+  useEffect(() => {
+    if (typeof reportSharedView !== 'function') return undefined;
+    reportSharedView(sharingView, stopShowingIssue);
+    return () => reportSharedView(false, null);
+  }, [reportSharedView, sharingView, stopShowingIssue]);
   const value = useMemo(() => ({
     shownIssue,
     canShowIssue,

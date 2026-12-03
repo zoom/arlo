@@ -30,12 +30,40 @@ import { usableName } from './ownerName';
  *
  *   failedToast    the server took the answer and could not do it
  *   unsentToast    the answer did not reach the server
+ *
+ * 'agent_choice' is Arlo asking which of two or three things was meant
+ * ("close it" while the notes are open for everyone and a screen is shared).
+ * Its texts are the server's too, and none of them is a model's:
+ *
+ *   question       the server's question ("What should Arlo do?"; required)
+ *   options        two or three of { id, label }: `id` one of '0', '1', '2',
+ *                  each once; `label` the button's text, a sentence of the
+ *                  server's of at most 60 characters, shown exactly as given
+ *   request, askedBy, askerVerified, channel   as for an 'agent_action'
+ *
+ * The sheet shows one button per option and "None of these". Pressing an
+ * option is the approval of exactly that action (the answer carries the
+ * option's id); there is no second sheet, no primary button and no text to
+ * post: `body` and `primaryLabel` are not read for this kind. The same rule
+ * holds as above: a count other than two or three, an id that is not one of
+ * the three or that comes twice, a label that is not text, is blank or is
+ * longer than its limit, or any other text that is not right, and it is not
+ * an approval. It is not shown and not answered.
  */
 export const AGENT_ACTION = 'agent_action';
 /** The longest texts of an 'agent_action' this panel shows (the server's own limits). */
 export const AGENT_LIMITS = Object.freeze({
   question: 200, primaryLabel: 40, body: 500, request: 200, askedBy: 60,
 });
+export const AGENT_CHOICE = 'agent_choice';
+/** The longest texts of an 'agent_choice' this panel shows (the server's own limits). */
+export const CHOICE_LIMITS = Object.freeze({
+  question: 200, label: 60, request: 200, askedBy: 60,
+});
+// The ids an option can have: at most three options, each id once
+const OPTION_IDS = new Set(['0', '1', '2']);
+const MIN_OPTIONS = 2;
+const MAX_OPTIONS = 3;
 const CHANNELS = new Set(['voice', 'panel']);
 const AGENT_TEXTS = Object.freeze({
   primary: 'Do it',
@@ -88,6 +116,72 @@ function agentFields(data) {
   };
 }
 
+const CHOICE_TEXTS = Object.freeze({
+  // No button agrees to "it": each option is a button of its own
+  primary: null,
+  secondary: 'None of these',
+  doneToast: null,
+  failedToast: AGENT_TEXTS.failedToast,
+  unsentToast: AGENT_TEXTS.unsentToast,
+});
+
+/**
+ * The options of an 'agent_choice', rebuilt as [{ id, label }], or null when
+ * they are not exactly right: a list of two or three objects, each with an id
+ * of OPTION_IDS that no other has, and a label that is text, says something
+ * and is not longer than its limit. A label is kept as it came.
+ */
+function choiceOptions(value) {
+  if (!Array.isArray(value) || value.length < MIN_OPTIONS || value.length > MAX_OPTIONS) return null;
+  const seen = new Set();
+  const options = [];
+  for (const one of value) {
+    if (one === null || typeof one !== 'object' || Array.isArray(one)) return null;
+    const { id, label } = one;
+    if (typeof id !== 'string' || !OPTION_IDS.has(id) || seen.has(id)) return null;
+    if (typeof label !== 'string' || label.trim().length === 0 || label.length > CHOICE_LIMITS.label) return null;
+    seen.add(id);
+    options.push({ id, label });
+  }
+  return options;
+}
+
+/**
+ * The server's texts of an 'agent_choice', whole: { question, options,
+ * request, askedBy, askerVerified, channel } with null for a text it did not
+ * give. null when it is not one this panel may show (see above). Nothing is
+ * cut, and `body` and `primaryLabel` are not read.
+ */
+function choiceFields(data) {
+  const fields = {};
+  for (const name of ['question', 'request', 'askedBy']) {
+    const value = data[name];
+    if (value === undefined || value === null) {
+      fields[name] = null;
+    } else if (typeof value !== 'string' || value.length > CHOICE_LIMITS[name]) {
+      return null;
+    } else {
+      fields[name] = value;
+    }
+  }
+  if (fields.question === null || fields.question.trim().length === 0) return null;
+  if (fields.request !== null && fields.request.trim().length === 0) fields.request = null;
+  const options = choiceOptions(data.options);
+  if (options === null) return null;
+  return {
+    ...fields,
+    options,
+    askerVerified: data.askerVerified === true,
+    channel: CHANNELS.has(data.channel) ? data.channel : null,
+  };
+}
+
+/** Whether a held approval is an 'agent_choice' with this option: the one thing an answer may name. */
+export const hasChoiceOption = (approval, option) => (
+  approval !== null && typeof approval === 'object' && approval.kind === AGENT_CHOICE && typeof option === 'string'
+    && (choiceOptions(approval.options) ?? []).some((one) => one.id === option)
+);
+
 export const APPROVAL_KINDS = Object.freeze({
   share_notes: Object.freeze({
     question: 'Share the notes with everyone in the meeting?',
@@ -114,10 +208,12 @@ const SERVER_CLOCK_SLACK_MS = 1000;
  * An approval as the server sends it (`arlo.approval`, GET …/arlo/approvals),
  * rebuilt from known fields: { id, kind, askedBy, expiresAt, expiresInMs } and,
  * for an 'agent_action', its texts whole ({ question, primaryLabel, body,
- * request, askerVerified, channel }; null for the other kinds).
+ * request, askerVerified, channel }; null for the other kinds), and for an
+ * 'agent_choice' its question, request and `options` ([{ id, label }]; null
+ * for the other kinds).
  * `expiresAt` is by the server's clock; `expiresInMs` is the time left as the
  * server gave it, or null (it does not today). null when it is not one, and
- * for an 'agent_action' this panel may not show (see above).
+ * for an 'agent_action' or an 'agent_choice' this panel may not show (see above).
  */
 export function parseApproval(data) {
   if (data === null || typeof data !== 'object') return null;
@@ -125,8 +221,10 @@ export function parseApproval(data) {
   if (typeof id !== 'string' || id.length === 0 || id.length > MAX_ID_CHARS) return null;
   if (typeof kind !== 'string' || kind.length === 0 || kind.length > MAX_KIND_CHARS) return null;
   if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) return null;
-  const agent = kind === AGENT_ACTION ? agentFields(data) : null;
-  if (kind === AGENT_ACTION && agent === null) return null;
+  let agent = null;
+  if (kind === AGENT_ACTION) agent = agentFields(data);
+  else if (kind === AGENT_CHOICE) agent = choiceFields(data);
+  if ((kind === AGENT_ACTION || kind === AGENT_CHOICE) && agent === null) return null;
   const timeLeft = typeof expiresInMs === 'number' && Number.isFinite(expiresInMs)
     ? Math.min(Math.max(0, expiresInMs), MAX_TIME_LEFT_MS)
     : null;
@@ -143,6 +241,7 @@ export function parseApproval(data) {
     request: agent?.request ?? null,
     askerVerified: agent?.askerVerified === true,
     channel: agent?.channel ?? null,
+    options: agent?.options ?? null,
   };
 }
 
@@ -180,9 +279,11 @@ export const approvalKind = (kind) => (
 
 /**
  * The sheet's texts for one approval: { question, detail, primary, secondary,
- * doneToast, failedToast, unsentToast, body, request } (`body` and `request`
- * null unless an 'agent_action' has them), or null for one this panel cannot
- * show: a kind it does not know, or an 'agent_action' it may not show.
+ * doneToast, failedToast, unsentToast, body, request, options } (`body` and
+ * `request` null unless an 'agent_action' has them; `options` null unless it
+ * is an 'agent_choice', which has no `primary` and no `body`), or null for
+ * one this panel cannot show: a kind it does not know, or an 'agent_action'
+ * or 'agent_choice' it may not show.
  */
 export function approvalTexts(approval) {
   if (approval === null || typeof approval !== 'object') return null;
@@ -196,10 +297,23 @@ export function approvalTexts(approval) {
       request: agent.request,
       detail: agentDetail({ ...agent, askedBy: usableName(agent.askedBy) }),
       primary: agent.primaryLabel ?? AGENT_TEXTS.primary,
+      options: null,
+    };
+  }
+  if (approval.kind === AGENT_CHOICE) {
+    const choice = choiceFields(approval);
+    if (choice === null) return null;
+    return {
+      ...CHOICE_TEXTS,
+      question: choice.question,
+      options: choice.options,
+      body: null,
+      request: choice.request,
+      detail: agentDetail({ ...choice, askedBy: usableName(choice.askedBy) }),
     };
   }
   const kind = approvalKind(approval.kind);
-  return kind ? { ...kind, body: null, request: null, detail: kind.detail(approval.askedBy) } : null;
+  return kind ? { ...kind, body: null, request: null, options: null, detail: kind.detail(approval.askedBy) } : null;
 }
 
 /** The oldest approval this panel can show, or null. */

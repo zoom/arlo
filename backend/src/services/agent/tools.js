@@ -59,8 +59,25 @@
  * speaker the server knows to be an owner asks aloud (services/agent/
  * speakerMatch.js; owner's grading of 2026-12-02): answers and lookups that
  * only that owner then sees, and fixed actions with an undo (sharing the
- * notes, opening them for everyone, a timer, opening an issue in their own
- * browser). Everything else keeps the sheet whoever spoke.
+ * notes, opening them for everyone and closing them again, a timer, stopping
+ * their own screen share, opening an issue in their own browser). Everything
+ * else keeps the sheet whoever spoke. For a tool that changes the meeting
+ * that still needs the words to say it (typedRequestCovers,
+ * services/agent/policy.js): what the model worked out from the meeting's
+ * state gets the sheet.
+ *
+ * `appliesWhen(facts)` is on a tool whose use depends on what is running in
+ * the meeting (stopping, closing): given the facts the server holds about the
+ * meeting (services/agent/meetingState.js buildState: `notesShared`,
+ * `collaborate`, `sharingScreen`, `sharingArlo`, `timerRunning`, each true,
+ * false or null for not known) it answers 'yes' (its thing is known to run),
+ * 'no' (known not to) or 'maybe' (not known). applies(tool, facts) asks it,
+ * and answers 'open' for a tool without one: there is nothing in the
+ * meeting's state such a tool has to fit. The agent drops a pick that
+ * answers 'no' before any sheet, and prefers a 'yes' to a 'maybe'. The
+ * descriptions of those tools say what the tool does and when it applies,
+ * not which words ask for it: the model that picks is shown the meeting's
+ * state as fixed sentences and works out what a loose "stop that" means.
  *
  * This file has no code that runs a tool.
  */
@@ -99,6 +116,12 @@ function deepFreeze(value) {
 // Then an owner is shown the text and posts it with one press; it is never
 // posted unseen. Left out: the text is the asker's own
 const POST_IT = yesNo('true only when the asker wants it put in the meeting chat for everyone, like "in the chat", "to the chat" or "post it". Otherwise leave it out.');
+
+/** One fact about the meeting as it is asked about here: true, false, or null for anything else (not known). */
+const fact = (facts, key) => {
+  const value = facts !== null && typeof facts === 'object' ? facts[key] : null;
+  return value === true || value === false ? value : null;
+};
 
 const TABLE = deepFreeze([
   {
@@ -149,10 +172,30 @@ const TABLE = deepFreeze([
     spoken: true,
     // Turns "notes shared with everyone" off: the server does it. The owners'
     // panels then end Zoom's Collaborate mode when the notes were open in it
-    description: 'Stop sharing Arlo\'s notes with everyone, and close the notes that were opened for everyone. Use when asked to stop sharing the notes, to unshare them, to close or take down the notes, or to stop, end or close Collaborate mode. Not for pausing or removing Arlo, not for stopping the transcription, and not for stopping a timer.',
+    description: 'Make Arlo\'s notes private again: stop sharing them with everyone in the meeting. Notes that are open for everyone as a document close too. Applies while the notes are shared. Not for pausing or removing Arlo, and not for stopping the transcription.',
     parameters: parameters(),
     runs: 'server',
     changesMeeting: true,
+    // The server knows whether the notes are shared: never 'maybe' for a meeting it holds
+    appliesWhen: (facts) => {
+      const shared = fact(facts, 'notesShared');
+      if (shared === null) return 'maybe';
+      return shared ? 'yes' : 'no';
+    },
+  },
+  {
+    name: 'close_notes_for_everyone',
+    spoken: true,
+    // The panel of the owner who typed or approved it ends Zoom's Collaborate
+    // mode. The notes stay shared in Arlo: that is the other tool's to end
+    description: 'Close the notes document that is open for everyone (Zoom\'s Collaborate mode). The notes stay shared in Arlo. Applies while the notes are open for everyone.',
+    parameters: parameters(),
+    runs: 'panel',
+    changesMeeting: true,
+    // An owner's panel says whether it runs in Collaborate. That is the
+    // panel's word (how Zoom reports Collaborate was never seen in a client),
+    // and the panel that says no may be another owner's: false is never "no"
+    appliesWhen: (facts) => (fact(facts, 'collaborate') === true ? 'yes' : 'maybe'),
   },
   {
     name: 'invite_everyone',
@@ -203,10 +246,24 @@ const TABLE = deepFreeze([
   {
     name: 'stop_timer',
     spoken: true,
-    description: 'End the countdown timer that everyone in the meeting sees. Use only when asked to stop, cancel or end the timer.',
+    description: 'End the countdown timer. Applies while a timer runs.',
     parameters: parameters(),
     runs: 'panel',
     changesMeeting: true,
+    // A panel that was reloaded no longer knows of the timer it started: false is never "no"
+    appliesWhen: (facts) => (fact(facts, 'timerRunning') === true ? 'yes' : 'maybe'),
+  },
+  {
+    name: 'stop_screen_share',
+    spoken: true,
+    // The panel of the owner who typed or approved it ends its own share:
+    // Arlo's view when that is what it shares, otherwise that person's screen
+    description: 'Stop the screen share of the person who uses Arlo. Applies while they share their screen or Arlo\'s view.',
+    parameters: parameters(),
+    runs: 'panel',
+    changesMeeting: true,
+    // A share that began before the panel loaded is not seen by it: false is never "no"
+    appliesWhen: (facts) => (fact(facts, 'sharingScreen') === true || fact(facts, 'sharingArlo') === true ? 'yes' : 'maybe'),
   },
   {
     name: 'open_issue',
@@ -388,6 +445,25 @@ function listTools(options) {
 
 const toolNames = (options) => listTools(options).map((tool) => tool.name);
 
+const APPLIES = new Set(['yes', 'no', 'maybe']);
+
+/**
+ * Whether a tool fits what is running in the meeting: 'yes', 'no' or 'maybe'
+ * from the tool's own `appliesWhen`, or 'open' for a tool that has none.
+ * `tool`: an entry of the table. `facts`: as buildState gives them
+ * (services/agent/meetingState.js); anything that is not true or false is not
+ * known. Never throws; an answer that is not one of the three is 'maybe'.
+ */
+function applies(tool, facts) {
+  if (tool === null || typeof tool !== 'object' || typeof tool.appliesWhen !== 'function') return 'open';
+  try {
+    const answer = tool.appliesWhen(facts);
+    return APPLIES.has(answer) ? answer : 'maybe';
+  } catch {
+    return 'maybe';
+  }
+}
+
 /** One tool by name, or null: also for a name that is not a string or is turned off. */
 function getTool(name, options) {
   if (typeof name !== 'string') return null;
@@ -468,5 +544,5 @@ function validateToolCall(name, args, options) {
 }
 
 module.exports = {
-  listTools, toolNames, getTool, validateToolCall, githubRepo, zoomDocsOn, ALL_TOOL_NAMES, NO_TOOL_NAME, PANEL_TOOL_NAMES, HOST_TOOL_NAMES,
+  listTools, toolNames, getTool, validateToolCall, applies, githubRepo, zoomDocsOn, ALL_TOOL_NAMES, NO_TOOL_NAME, PANEL_TOOL_NAMES, HOST_TOOL_NAMES,
 };

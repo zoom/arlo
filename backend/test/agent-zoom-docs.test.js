@@ -246,20 +246,20 @@ test('open_doc is a hand and no tool: announced and run only where notes are sav
   assert.deepEqual(handNames(ON), [...PANEL_TOOL_NAMES, 'open_doc']);
   assert.deepEqual(handNames({ zoomDocs: false }), [...PANEL_TOOL_NAMES]);
   assert.deepEqual(handNames(), [...PANEL_TOOL_NAMES]);
-  assert.deepEqual(readHandsAnnouncement({ zoomRole: 'attendee', can: ['open_doc'] }, ON), { zoomRole: 'attendee', can: ['open_doc'] });
+  assert.deepEqual(readHandsAnnouncement({ zoomRole: 'attendee', can: ['open_doc'] }, ON), { zoomRole: 'attendee', can: ['open_doc'], state: null });
   // the flag is off in this process: the name is not one, and the announcement is refused as a whole
   assert.equal(readHandsAnnouncement({ zoomRole: 'attendee', can: ['post_to_chat', 'open_doc'] }), null);
   assert.equal(readHandsAnnouncement({ zoomRole: 'attendee', can: ['open_doc'] }, { zoomDocs: false }), null);
-  // a host's panel with everything announces ten names, and all ten are taken
-  const ten = [
-    'post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'open_notes_for_everyone', 'send_reaction', 'mute_participant', 'open_issue',
-    'set_timer', 'stop_timer', 'open_doc',
+  // a host's panel with everything announces twelve names, and all twelve are taken
+  const twelve = [
+    'post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'open_notes_for_everyone', 'close_notes_for_everyone', 'send_reaction',
+    'mute_participant', 'open_issue', 'set_timer', 'stop_timer', 'stop_screen_share', 'open_doc',
   ];
-  assert.equal(ten.length, 10);
-  assert.deepEqual([...ten].sort(), [...handNames(ON)].sort());
-  assert.deepEqual(readHandsAnnouncement({ zoomRole: 'host', can: ten }, ON), { zoomRole: 'host', can: ten });
-  assert.equal(readHandsAnnouncement({ zoomRole: 'host', can: [...ten, 'post_to_chat'] }, ON), null);
-  assert.equal(readHandsAnnouncement({ zoomRole: 'host', can: [...ten.slice(0, 9), 'zoom_save_notes'] }, ON), null);
+  assert.equal(twelve.length, 12);
+  assert.deepEqual([...twelve].sort(), [...handNames(ON)].sort());
+  assert.deepEqual(readHandsAnnouncement({ zoomRole: 'host', can: twelve }, ON), { zoomRole: 'host', can: twelve, state: null });
+  assert.equal(readHandsAnnouncement({ zoomRole: 'host', can: [...twelve, 'post_to_chat'] }, ON), null);
+  assert.equal(readHandsAnnouncement({ zoomRole: 'host', can: [...twelve.slice(0, 11), 'zoom_save_notes'] }, ON), null);
   // the panel reports as for opening an issue
   assert.equal(RESULT_CODES.includes('share_failed'), true);
 });
@@ -308,7 +308,10 @@ test('an owner types "open the notes as a doc": the sheet, on their own panel, w
   assert.equal(data.request, 'open the notes for this meeting as a doc');
   assert.deepEqual(record(s), [[NAME, 'waiting_approval', ASKED, true]]);
   // the model that picks got the request and nothing of the notes
-  assert.deepEqual(s.t.chosen, [{ request: 'open the notes for this meeting as a doc' }]);
+  assert.deepEqual(s.t.chosen, [{
+    request: 'open the notes for this meeting as a doc',
+    state: ['The notes are not shared.', 'Not known: whether the notes are open as a document, a screen is shared or a timer runs.'],
+  }]);
   assert.equal(OF_THE_DOC.test(everyoneSees(s)), false);
 });
 

@@ -153,6 +153,36 @@ test('an update with a bad value, nothing to change, or an unknown id is refused
   assert.equal(store.updateAction('OTHER==', stored.id, { status: 'done' }), null);
 });
 
+test('an action recorded without a tool takes one once; one that has a tool keeps it', () => {
+  const { store } = held();
+  const waiting = store.appendAction(M, {
+    tool: 'none', label: 'Asked Arlo to do something', askedBy: 'Priya', channel: 'voice', status: 'waiting_approval', public: true,
+  });
+  // not a tool of the table: refused whole, also with a status that would be fine
+  for (const tool of ['none', 'delete_everything', 'open_doc', '', 'toString', '__proto__', null, 5, ['stop_timer'], { name: 'stop_timer' }]) {
+    assert.equal(store.updateAction(M, waiting.id, { status: 'pending', tool }), null, JSON.stringify(tool));
+    assert.equal(store.updateAction(M, waiting.id, { tool }), null, JSON.stringify(tool));
+  }
+  assert.deepEqual(store.listActions(M), [waiting]);
+  const chosen = store.updateAction(M, waiting.id, { status: 'pending', tool: 'stop_timer', label: 'Asked to stop the timer' });
+  assert.deepEqual(chosen, {
+    ...waiting, status: 'pending', tool: 'stop_timer', label: 'Asked to stop the timer',
+  });
+  // it has a tool now: another one in a patch is not looked at, as for every action that has one
+  assert.equal(store.updateAction(M, waiting.id, { tool: 'post_to_chat' }), null);
+  assert.equal(store.updateAction(M, waiting.id, { status: 'done', tool: 'post_to_chat' }).tool, 'stop_timer');
+  // the tool alone can be given too
+  const other = store.appendAction(M, { ...ACTION, tool: 'none', public: false });
+  assert.equal(store.updateAction(M, other.id, { tool: 'share_notes' }).tool, 'share_notes');
+  // one that ended under 'none' stays so
+  const ended = store.appendAction(M, { ...ACTION, tool: 'none', status: 'declined' });
+  assert.equal(store.updateAction(M, ended.id, { tool: 'share_notes' }), null);
+  // a tool a deployment has turned off can still be recorded, as appendAction takes it
+  const off = store.appendAction(M, { ...ACTION, tool: 'none' });
+  assert.equal(store.updateAction(M, off.id, { tool: 'web_search' }).tool, 'web_search');
+  assert.equal(ALL_TOOL_NAMES.includes('web_search'), true);
+});
+
 test('an action that ended stays as it ended', () => {
   const { store } = held();
   for (const ended of ['done', 'declined', 'failed', 'expired']) {

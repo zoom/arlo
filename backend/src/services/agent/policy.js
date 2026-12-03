@@ -48,6 +48,14 @@
  * transcript goes to the AI provider for something nobody could see.
  *
  * Anything unknown takes the stricter way: never 'run'.
+ *
+ * LOOSE UNDERSTANDING, STRICT EXECUTION. The model that picks a tool is
+ * shown the meeting's state and asked what is most likely wanted
+ * (services/openrouter.js), so "stop the notes" can become closing the
+ * document, stopping a share or unsharing, depending on what runs. None of
+ * that is decided here, and none of it loosens what runs without the sheet:
+ * typedRequestCovers() below stays a list of whole sentences per tool, read
+ * from the words alone, and it never looks at the state.
  */
 const { isIssueNumber, onlyIssueIn } = require('../../lib/github');
 const { isTimerMinutes } = require('./texts');
@@ -240,12 +248,25 @@ const SHARE_NOTES_FORMS = Object.freeze(
   ['share the notes', 'share notes', 'share arlo\'s notes', 'share my notes']
     .flatMap((form) => ['', ' with everyone', ' with everybody', ' with the meeting', ' with all'].map((tail) => `${form}${tail}`)),
 );
-// The whole of a request to stop sharing them, or to close the notes opened
-// for everyone. Not "stop the notes": that can mean pausing Arlo
-const STOP_SHARING_FORMS = Object.freeze([
-  ...['stop sharing', 'stop sharing notes', 'stop sharing the notes', 'unshare the notes', 'unshare notes', 'close the notes', 'close notes', 'take the notes down']
+// The whole of a request to stop sharing them. Not "stop the notes": that can
+// mean pausing Arlo, a share or the document, and is for the sheet. Not
+// "close the notes" either (owner 2026-12-02): closing ends what is open for
+// everyone, and the notes stay shared (CLOSE_NOTES_FORMS). And not "stop
+// sharing" alone: it names neither the notes nor a screen, and both can be
+// shared at once, so it gets the sheet or the choice
+const STOP_SHARING_FORMS = Object.freeze(
+  ['stop sharing notes', 'stop sharing the notes', 'unshare the notes', 'unshare notes']
     .flatMap((form) => ['', ' with everyone', ' for everyone'].map((tail) => `${form}${tail}`)),
+);
+// The whole of a request to close the notes that are open for everyone as a
+// document (Zoom's Collaborate mode)
+const CLOSE_NOTES_FORMS = Object.freeze([
+  ...['close the notes', 'close notes', 'take the notes down'].flatMap((form) => ['', ' for everyone'].map((tail) => `${form}${tail}`)),
   ...['stop', 'end', 'close'].flatMap((verb) => [`${verb} collaborate`, `${verb} collaborate mode`, `${verb} the collaborate mode`]),
+]);
+// The whole of a request to stop one's own screen share
+const STOP_SCREEN_SHARE_FORMS = Object.freeze([
+  'stop sharing my screen', 'stop sharing the screen', 'stop my screen share', 'stop the screen share', 'stop screen sharing', 'stop screen share',
 ]);
 const NOTES_WORD = words('notes');
 /**
@@ -363,11 +384,24 @@ function asksForTimer(text) {
  *                            (60) or "half an hour" (30). Two different
  *                            lengths, seconds or a number that is not read
  *                            for sure ("twenty five minutes"): the sheet
- *   stop_sharing_notes       the typed text is "stop sharing (the notes)",
- *                            "unshare / close the notes", or "stop / end /
- *                            close collaborate (mode)", and nothing else
+ *   stop_sharing_notes       the typed text is "stop sharing (the notes)" or
+ *                            "unshare (the) notes", with "with everyone" or
+ *                            "for everyone" after it or not, and nothing else
+ *   close_notes_for_everyone the typed text is "close (the) notes" or "take
+ *                            the notes down", with "for everyone" after it or
+ *                            not, or "stop / end / close collaborate (mode)",
+ *                            and nothing else. "Close" ends what is open for
+ *                            everyone; the notes stay shared
+ *   stop_screen_share        the typed text is "stop sharing my / the
+ *                            screen", "stop my / the screen share", "stop
+ *                            screen sharing" or "stop screen share", and
+ *                            nothing else
  *   stop_timer               the typed text is "stop / cancel / end (the)
  *                            timer" and nothing else but the polite words
+ * These are the only words that run one of the stop and close tools without
+ * the sheet. What a model worked out from the meeting's state ("stop the
+ * notes" while the notes are open for everyone) is not the owner's own words:
+ * it always gets the sheet.
  *   invite_everyone          never: it shares the notes and sends an
  *                            invitation, and only the sheet says both
  *   open_notes_for_everyone  never: it shares the notes and shows the owner's
@@ -383,6 +417,8 @@ function typedRequestCovers(typed, toolName, args) {
   if (toolName === 'post_to_chat') return isPlainPost(typed, args.message);
   if (toolName === 'share_notes') return isPlainRequest(text, SHARE_NOTES_FORMS);
   if (toolName === 'stop_sharing_notes') return isPlainRequest(text, STOP_SHARING_FORMS);
+  if (toolName === 'close_notes_for_everyone') return isPlainRequest(text, CLOSE_NOTES_FORMS);
+  if (toolName === 'stop_screen_share') return isPlainRequest(text, STOP_SCREEN_SHARE_FORMS);
   if (toolName === 'send_reaction') {
     const { reaction } = args;
     return typeof reaction === 'string' && Object.prototype.hasOwnProperty.call(REACTION_WORDS, reaction)

@@ -25,8 +25,10 @@ test('set_timer and stop_timer are in every deployment\'s table: a panel\'s tool
     assert.deepEqual([tool.runs, tool.changesMeeting, tool.needsHost === true], ['panel', true, false], name);
     assert.equal(PANEL_TOOL_NAMES.includes(name), true);
     assert.equal(HOST_TOOL_NAMES.includes(name), false);
-    assert.match(tool.description, /everyone/i);
   }
+  assert.match(getTool('set_timer').description, /everyone/i);
+  // stopping says what it does and when it applies, not which words ask for it
+  assert.equal(getTool('stop_timer').description, 'End the countdown timer. Applies while a timer runs.');
   assert.deepEqual(getTool('set_timer').parameters.properties.minutes.type, 'integer');
   assert.deepEqual([getTool('set_timer').parameters.properties.minutes.minimum, getTool('set_timer').parameters.properties.minutes.maximum], [1, 120]);
   assert.deepEqual(getTool('set_timer').parameters.required, ['minutes']);
@@ -214,7 +216,7 @@ test('what the record, the sheet and the asker\'s panel say about a timer', () =
 });
 
 test('a host\'s panel can announce every panel tool there is at once', () => {
-  // nine today; the server takes ten names
-  assert.equal(PANEL_TOOL_NAMES.length, 9);
-  assert.deepEqual(readHandsAnnouncement({ zoomRole: 'host', can: [...PANEL_TOOL_NAMES] }), { zoomRole: 'host', can: [...PANEL_TOOL_NAMES] });
+  // eleven today; the server takes twelve names
+  assert.equal(PANEL_TOOL_NAMES.length, 11);
+  assert.deepEqual(readHandsAnnouncement({ zoomRole: 'host', can: [...PANEL_TOOL_NAMES] }), { zoomRole: 'host', can: [...PANEL_TOOL_NAMES], state: null });
 });

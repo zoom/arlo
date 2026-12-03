@@ -780,15 +780,15 @@ describe('Arlo is thinking', () => {
       expect(lastIndicator(sdk)).toBe('Arlo is paused');
     });
 
-    test('a sheet of Arlo\'s is open: "Arlo is waiting for an OK", in bold; answered: transcribing again', async () => {
+    test('a sheet of Arlo\'s is open: "Arlo needs confirmation", in bold; answered: transcribing again', async () => {
       const { sdk } = await broughtInHere();
       await send(serverMessage.approval(ADMIT));
-      await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo is waiting for an OK'));
-      expect(sdk.setDynamicIndicator).toHaveBeenLastCalledWith({ text: 'Arlo is waiting for an OK', ...INDICATOR_STYLES.waiting });
+      await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo needs confirmation'));
+      expect(sdk.setDynamicIndicator).toHaveBeenLastCalledWith({ text: 'Arlo needs confirmation', ...INDICATOR_STYLES.waiting });
       // waiting is said before thinking
       await send(serverMessage.thinking(true));
       await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 350); }); });
-      expect(lastIndicator(sdk)).toBe('Arlo is waiting for an OK');
+      expect(lastIndicator(sdk)).toBe('Arlo needs confirmation');
       await send(serverMessage.thinking(false));
       await send(serverMessage.approvalClosed(ID1, 'declined'));
       await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo is transcribing'));

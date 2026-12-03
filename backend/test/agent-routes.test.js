@@ -118,12 +118,16 @@ test('a typed question is answered as before; the picking model gets the request
   assert.equal(res.cache, 'no-store');
   assert.equal(chosen.length, 1);
   assert.equal(chosen[0].request, 'When do we ship?');
-  // nothing of the meeting goes to the model that picks: no transcript, no notes
-  assert.deepEqual(Object.keys(chosen[0]).filter((key) => key !== 'signal').sort(), ['model', 'request', 'tools']);
+  // nothing of the meeting goes to the model that picks but its state as fixed sentences: no transcript, no notes
+  assert.deepEqual(Object.keys(chosen[0]).filter((key) => key !== 'signal').sort(), ['model', 'request', 'state', 'tools']);
+  assert.deepEqual(chosen[0].state, ['The notes are not shared.', 'Not known: whether the notes are open as a document, a screen is shared or a timer runs.']);
   assert.equal(JSON.stringify(chosen[0]).includes('Friday'), false);
   // and it can be stopped: when the request's time is up, or the meeting's data goes
   assert.ok(chosen[0].signal instanceof AbortSignal);
-  assert.deepEqual(chosen[0].tools.map((tool) => tool.name), ['answer_from_meeting', 'summarize_so_far', 'post_to_chat', 'admit_from_waiting_room', 'share_notes', 'stop_sharing_notes', 'invite_everyone', 'open_notes_for_everyone', 'send_reaction', 'mute_participant', 'set_timer', 'stop_timer']);
+  assert.deepEqual(chosen[0].tools.map((tool) => tool.name), [
+    'answer_from_meeting', 'summarize_so_far', 'post_to_chat', 'admit_from_waiting_room', 'share_notes', 'stop_sharing_notes', 'close_notes_for_everyone',
+    'invite_everyone', 'open_notes_for_everyone', 'send_reaction', 'mute_participant', 'set_timer', 'stop_timer', 'stop_screen_share',
+  ]);
   assert.equal(typeof chosen[0].model, 'string');
 
   // recorded as the owner's own, private action
@@ -396,6 +400,111 @@ test('spoken by someone not verified: the owners get the sheet, and agreeing doe
   }
   assert.equal(of(anaPanel, 'arlo.thinking').at(-1).data.on, false);
   closeAll(anaPanel, cyPanel, benPanel, guestPanel);
+});
+
+test('two things fit what was said: the owners get a choice, a button is the approval of exactly that action, and anything else is refused', async () => {
+  const m = await meetingWith('AG-CHOICE==', { secondOwner: true });
+  const [anaPanel, cyPanel, benPanel] = await Promise.all([panel(m.meetingId, m.owner), panel(m.meetingId, m.owner2), panel(m.meetingId, m.participant)]);
+  // what the owners' panels say is running on them; a participant's claim counts for nothing
+  const running = {
+    collaborate: false, sharingScreen: true, sharingArlo: false, timerRunning: true,
+  };
+  const hands = ['stop_timer', 'stop_screen_share'];
+  anaPanel.socket.send(JSON.stringify({ type: 'arlo.hands', payload: { zoomRole: 'host', can: hands, state: running } }));
+  cyPanel.socket.send(JSON.stringify({ type: 'arlo.hands', payload: { zoomRole: 'attendee', can: hands } }));
+  benPanel.socket.send(JSON.stringify({
+    type: 'arlo.hands',
+    payload: {
+      zoomRole: 'host',
+      can: hands,
+      state: {
+        collaborate: true, sharingScreen: true, sharingArlo: true, timerRunning: true,
+      },
+    },
+  }));
+  await h.wait(50);
+  pick = async () => ({ tool: 'stop_timer', args: {}, also: [{ tool: 'stop_screen_share', args: {} }] });
+  await say(m.meetingId, 'Arlo, turn that off.');
+  await h.wait(150);
+
+  // the model that picks was given the state as fixed sentences: the owners' panels' claims, never the participant's
+  assert.deepEqual(chosen[0].state, ['The notes are not shared.', 'The person who uses Arlo is sharing their screen.', 'A timer is running.']);
+  const sheets = of(anaPanel, 'arlo.approval');
+  assert.equal(sheets.length, 1);
+  const { data } = sheets[0];
+  assert.deepEqual(data, {
+    meetingId: m.meetingId,
+    id: data.id,
+    kind: 'agent_choice',
+    askedBy: 'Ben',
+    expiresAt: data.expiresAt,
+    expiresInMs: data.expiresInMs,
+    askerVerified: false,
+    question: 'What should Arlo do?',
+    options: [{ id: '0', label: 'Stop the timer' }, { id: '1', label: 'Stop the screen share' }],
+    channel: 'voice',
+    request: 'turn that off.',
+  });
+  assert.deepEqual(of(cyPanel, 'arlo.approval'), sheets);
+  assert.deepEqual(of(benPanel, 'arlo.approval'), []);
+  // a panel that reloads still finds it, with its buttons
+  const listed = (await call('GET', m.meetingId, 'approvals', { headers: m.owner2 })).body.approvals;
+  assert.deepEqual(listed, [{ ...data, expiresInMs: listed[0].expiresInMs }]);
+  const waiting = (await actions(m, m.guest)).body.actions;
+  assert.deepEqual(waiting.map((action) => [action.tool, action.status, action.label]), [['none', 'waiting_approval', 'Asked Arlo to do something']]);
+
+  // agreeing to a choice is pressing one of its buttons: anything else is refused and nothing closes
+  const answer = (body, headers = m.owner) => call('POST', m.meetingId, `approvals/${data.id}`, { headers, body });
+  for (const body of [
+    { approve: true }, { approve: true, done: true }, { approve: true, option: '2' }, { approve: true, option: '3' }, { approve: true, option: 0 },
+    { approve: true, option: 'stop_timer' }, { approve: true, option: ['0'] }, { approve: true, option: null }, { approve: false, option: '0' },
+    { approve: true, option: '0', done: true }, { approve: true, option: '0', tool: 'post_to_chat' }, { option: '0' },
+  ]) {
+    assert.equal((await answer(body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal((await answer({ approve: true, option: '0' }, m.participant)).status, 403);
+  assert.equal((await call('GET', m.meetingId, 'approvals', { headers: m.owner })).body.approvals.length, 1);
+  assert.deepEqual(of(anaPanel, 'arlo.action'), []);
+
+  // the second button, pressed by Ana: exactly that runs, on her panel
+  const pressed = await answer({ approve: true, option: '1' });
+  assert.deepEqual([pressed.status, pressed.body], [200, { id: data.id, outcome: 'approved' }]);
+  // once: the other owner, or the other button, is too late
+  assert.equal((await answer({ approve: true, option: '0' }, m.owner2)).status, 404);
+  assert.equal((await answer({ approve: false }, m.owner2)).status, 404);
+  await h.wait(150);
+  const sent = of(anaPanel, 'arlo.action');
+  assert.deepEqual(sent.map((msg) => [msg.data.tool, msg.data.args]), [['stop_screen_share', {}]]);
+  assert.deepEqual(of(cyPanel, 'arlo.action'), []);
+  assert.equal((await call('POST', m.meetingId, `actions/${sent[0].data.actionId}/result`, { headers: m.owner, body: { ok: true } })).status, 200);
+  await h.wait(150);
+  const ended = (await actions(m, m.guest)).body.actions;
+  assert.deepEqual(ended.map((action) => [action.id, action.tool, action.status, action.label]), [[waiting[0].id, 'stop_screen_share', 'done', 'Stopped the screen share']]);
+  for (const ws of [anaPanel, cyPanel]) {
+    assert.deepEqual(of(ws, 'arlo.approval.closed'), [{ type: 'arlo.approval.closed', data: { meetingId: m.meetingId, id: data.id, outcome: 'approved' } }]);
+  }
+  assert.deepEqual(of(benPanel, 'arlo.did').map((msg) => [msg.data.action.tool, msg.data.action.status]), [['stop_screen_share', 'done']]);
+
+  // "None of these" ends the next one, and nothing runs
+  await say(m.meetingId, 'Arlo, turn that off again.');
+  await h.wait(150);
+  const second = of(anaPanel, 'arlo.approval').at(-1).data;
+  assert.equal(second.kind, 'agent_choice');
+  const none = await call('POST', m.meetingId, `approvals/${second.id}`, { headers: m.owner2, body: { approve: false } });
+  assert.deepEqual([none.status, none.body], [200, { id: second.id, outcome: 'declined' }]);
+  await h.wait(100);
+  assert.equal(of(anaPanel, 'arlo.action').length, 1);
+  assert.deepEqual((await actions(m, m.guest)).body.actions.at(-1).status, 'declined');
+
+  // a sheet with one button takes no option
+  pick = async () => ({ tool: 'stop_timer', args: {}, also: [] });
+  await say(m.meetingId, 'Arlo, turn the clock off.');
+  await h.wait(150);
+  const single = of(anaPanel, 'arlo.approval').at(-1).data;
+  assert.equal(single.kind, 'agent_action');
+  assert.equal((await call('POST', m.meetingId, `approvals/${single.id}`, { headers: m.owner, body: { approve: true, option: '0' } })).status, 400);
+  assert.equal((await call('POST', m.meetingId, `approvals/${single.id}`, { headers: m.owner, body: { approve: false } })).status, 200);
+  closeAll(anaPanel, cyPanel, benPanel);
 });
 
 test('"not now" ends a spoken request, and a request for the notes keeps working beside it', async () => {

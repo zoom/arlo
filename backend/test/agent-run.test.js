@@ -18,6 +18,9 @@ const BEN = { userId: 'user-ben', name: 'Ben Okafor' }; // signed in, not an own
 const BEN_SPEAKING = { speakerId: '8', speakerLabel: 'Ben' };
 const ANA_SPEAKING = { speakerId: '7', speakerLabel: 'Ana' };
 
+// What the model that picks is told of a meeting where nothing is shared and no panel said what runs: fixed sentences, nothing else
+const NOTHING_RUNS = ['The notes are not shared.', 'Not known: whether the notes are open as a document, a screen is shared or a timer runs.'];
+
 const deferred = () => {
   let resolve;
   let reject;
@@ -174,7 +177,7 @@ test('an owner types a question: the answer goes to them alone, and is recorded 
   assert.deepEqual(s.store.listActions(M), [res.action]);
 
   // the model that picks saw the request and nothing else: no transcript, no notes
-  assert.deepEqual(s.t.chosen, [{ request: 'When do we ship?' }]);
+  assert.deepEqual(s.t.chosen, [{ request: 'When do we ship?', state: NOTHING_RUNS }]);
   assert.deepEqual(s.t.answered, [{ question: 'When do we ship?', lines: ['Ana: We ship on Friday.', 'Ben: I will write the release notes.'] }]);
   assert.deepEqual(s.t.handed, []);
   // thinking went on and off again, to the owners
@@ -878,8 +881,8 @@ test('what people said never reaches the model that picks a tool', async () => {
   s.picks('none');
   await s.typed('what did we decide?');
   await s.said('what did we decide?');
-  // the request, cleaned, and nothing else: no transcript, no notes
-  assert.deepEqual(s.t.chosen, [{ request: 'what did we decide?' }, { request: 'what did we decide?' }]);
+  // the request, cleaned, the meeting's state as fixed sentences, and nothing else: no transcript, no notes
+  assert.deepEqual(s.t.chosen, [{ request: 'what did we decide?', state: NOTHING_RUNS }, { request: 'what did we decide?', state: NOTHING_RUNS }]);
   assert.equal(/INJECTED|NOTES-TEXT|Friday/.test(JSON.stringify(s.t.chosen)), false);
 
   // the request is one line of plain text, capped

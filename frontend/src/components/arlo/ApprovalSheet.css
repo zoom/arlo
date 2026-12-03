@@ -100,6 +100,18 @@
   width: 100%;
 }
 
+/* An option of a choice: the label is the server's, whole, on as many lines as it needs */
+.arlo-sheet .arlo-sheet-option {
+  height: auto;
+  min-height: 36px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
 .arlo-sheet-countdown {
   color: var(--muted-foreground);
   font-size: 0.75rem;

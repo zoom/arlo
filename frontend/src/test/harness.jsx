@@ -105,6 +105,10 @@ export function createZoomSdk({
     // word about it: sdk.emit('onShareApp', payload)
     shareApp: vi.fn(async () => ({ message: 'Success' })),
     onShareApp: on('onShareApp'),
+    // Someone's screen share started or stopped: sdk.emit('onShareScreen', { participantUUID,
+    // timestamp, action: 'start' | 'stop', withSound }); and ending this person's own
+    stopShareScreen: vi.fn(async () => ({ message: 'Success' })),
+    onShareScreen: on('onShareScreen'),
     sendAppInvitationToAllParticipants: vi.fn(async () => ({})),
     showAppInvitationDialog: vi.fn(async () => ({})),
     startCollaborate: vi.fn(async () => ({})),
@@ -266,7 +270,8 @@ export const serverMessagesFor = (ofMeeting) => ({
   }),
   notes: (notes, meetingId = ofMeeting) => ({ type: 'notes.updated', data: { meetingId, notes } }),
   // A request for the owners' approval, as only their panels are told; it runs out in a minute unless given
-  // `extra`: what an 'agent_action' carries besides ({ question, primaryLabel, body, request, askerVerified, channel })
+  // `extra`: what an 'agent_action' carries besides ({ question, primaryLabel, body, request, askerVerified, channel }),
+  // or an 'agent_choice' ({ question, options: [{ id, label }], request, askerVerified, channel })
   approval: ({ id, kind = 'share_notes', askedBy = null, expiresAt = Date.now() + 60000, ...extra }, meetingId = ofMeeting) => ({
     type: 'arlo.approval', data: { meetingId, id, kind, askedBy, expiresAt, ...extra },
   }),

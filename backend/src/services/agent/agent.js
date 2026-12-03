@@ -11,9 +11,16 @@
  *     cleaned (chatText, services/agent/texts.js), and it is either the body
  *     of a sheet an owner approved, posted byte for byte, or a message an
  *     owner typed themselves.
- *   - The model that picks a tool gets the request and the tool list, never
- *     the transcript or the notes: what people said cannot steer which tool
- *     runs or what its arguments are.
+ *   - The model that picks a tool gets the request, the tool list and the
+ *     state of the meeting as fixed sentences of this server
+ *     (services/agent/meetingState.js), never the transcript, the notes, a
+ *     name or a title: what people said cannot steer which tool runs or what
+ *     its arguments are.
+ *   - That model is asked what is most likely wanted, and may be wrong. So
+ *     what it worked out from the state never runs without the sheet: only
+ *     the strict whole-sentence forms of typedRequestCovers
+ *     (services/agent/policy.js) skip it. Loose understanding, strict
+ *     execution.
  *   - Arlo posts no line of its own ("busy", "the host declined"): how a
  *     request ended is in the record only.
  *
@@ -30,15 +37,36 @@
  *      A spoken request while no owner has a panel open in the meeting
  *      (`hasOwnerPanel`) is dropped here, before any model is asked and
  *      without a record: nothing it leads to could be shown or approved.
- *   2. A model picks one tool for the request (`choose`), from the request
- *      alone. What it answers is untrusted: the pick goes through
+ *   2. A model picks the tool that most likely does what is wanted
+ *      (`choose`), from the request and the meeting's state: what the server
+ *      knows (whether the notes are shared, the last thing Arlo did) and
+ *      what the owners' panels say is running on them (`panelStates`: the
+ *      notes open as a document, a screen share, a timer), each as a fixed
+ *      sentence. When two or three tools fit equally it may name them all
+ *      (`also`). What it answers is untrusted: every pick goes through
  *      validateToolCall() (the tool table, services/agent/tools.js), and
- *      anything that does not pass is "no tool". For a typed request, "no
- *      tool" (the model said none, picked something invalid, or could not be
- *      asked) means a question about the meeting: it is answered from the
- *      transcript with the text as typed. A spoken request no tool fits is
- *      silent; one the model could not be asked about is dropped and recorded
- *      for the owners as "Could not understand a request".
+ *      anything that does not pass is "no tool" (a first pick that does not
+ *      pass: no tool at all). Then each pick must fit what runs in the
+ *      meeting (`appliesWhen` in the tool table): one whose thing is known
+ *      not to run is dropped, and one whose thing is known to run goes
+ *      before those that are only possible. What is left decides:
+ *        - none, and something was dropped because nothing of it runs: no
+ *          sheet. Arlo says what it found ("The notes are not open for
+ *          everyone right now.", outcome code 'not_running'): to the panel
+ *          of someone who typed, and in the record (public for a spoken
+ *          request, the asker's own for a typed one).
+ *        - none at all: as "no tool". For a typed request, "no
+ *          tool" (the model said none, picked something invalid, or could
+ *          not be asked) means a question about the meeting: it is answered
+ *          from the transcript with the text as typed. A spoken request no
+ *          tool fits, or the model could not be asked about, is dropped and
+ *          recorded for the owners as "Could not understand a request".
+ *        - one: steps 3 to 7, as for any pick.
+ *        - two or three: when the request is word for word one of them
+ *          (typedRequestCovers), that one. Otherwise, when each has a button
+ *          text of its own (`choice` in services/agent/texts.js: tools
+ *          without arguments that post nothing a model wrote), the choice
+ *          sheet (step 6a). Otherwise the first one, as a single pick.
  *   3. The policy (services/agent/policy.js) says what happens: run, ask the
  *      owners, refuse, or stay silent. The model has no say in it. A tool
  *      that changes the meeting runs for an owner's typed request only when
@@ -58,6 +86,16 @@
  *      takes a turn of its own: the approved body is posted as it is (no
  *      model is asked again), or the tool runs. "Not now" or no answer ends
  *      it, in the record only.
+ *   6a. The choice sheet (askChoice): one action is recorded as waiting
+ *      ("Asked Arlo to do something", under no tool), and an approval of
+ *      kind 'agent_choice' is opened with the question "What should Arlo
+ *      do?" and one button per candidate, each the tool's fixed label. Never
+ *      a word a model wrote. It goes to the owners for a spoken request, to
+ *      the owner who typed for theirs (anyone else who typed: the owners).
+ *      Pressing a button is the approval of exactly that action: the record
+ *      becomes that tool's and it runs as a turn of its own, as the owner
+ *      who pressed. "None of these" or no answer ends it, in the record
+ *      only. A choice is asked once per request: no second sheet follows.
  *   7. Tools of the server run here (an answer or summary from the stored
  *      transcript, sharing the notes); a tool of the panel goes to the hands
  *      (services/agent/hands.js), and only to a panel of the owner who typed
@@ -157,7 +195,7 @@
  * changes they are told again. While a sheet waits for an owner Arlo is not
  * thinking: the approved run is a turn of its own, and says what it does.
  *
- * At most 5 sheets of the agent are open per meeting (services/approvals.js);
+ * At most 5 sheets of the agent are open per meeting, choices included (services/approvals.js);
  * a request that would need one more is dropped and recorded as failed, "Too
  * many requests are waiting".
  *
@@ -185,7 +223,8 @@
  * private answers are whose, and whether thinking is on. No request, answer or
  * transcript text is kept beyond the turn it is used in (an answer that waits
  * for an owner is held by the approval, and goes with it), and none is logged:
- * log lines carry a tool name and an outcome. All of it goes with the
+ * log lines carry a tool name and an outcome (for a choice: how many were
+ * offered). All of it goes with the
  * meeting's data (forget(), called by the meeting lifecycle), and every step
  * that follows a wait checks first that the store still holds the meeting:
  * after a flush nothing is stored or sent.
@@ -193,21 +232,22 @@
 const { newestLines } = require('../../lib/transcriptLines');
 const { cleanName } = require('../../lib/displayName');
 const {
-  getTool, validateToolCall, githubRepo, NO_TOOL_NAME,
+  getTool, validateToolCall, applies, githubRepo, NO_TOOL_NAME,
 } = require('./tools');
+const { buildState, LAST_DID } = require('./meetingState');
 const { issueUrl } = require('../../lib/github');
 const { hasNotes, notesToText, cutText } = require('../../lib/notesText');
 const { isDocTitle, isZoomDocUrl, defaultTitle } = require('../connectors/zoom');
 const {
   decide, panelMayAsk, voiceIsHeard, typedRequestCovers, spokenOpensNotes,
 } = require('./policy');
-const { approvalMessageData } = require('../approvals');
+const { approvalMessageData, CHOICE_OPTION_IDS } = require('../approvals');
 const {
   TOOL_TEXTS, NOT_UNDERSTOOD_LABEL, CHAT_PREFIX, isTimerMinutes, chatText, cleanLine, noHands, TOO_MANY_WAITING_LABEL,
   failedReply, INVITE_NOT_SENT, NOTES_NOT_OPENED, ISSUE_SHARE_FAILED_LABEL,
   issueSheetBody, createNotConfirmed, GITHUB_NOT_CONFIRMED, nobodyConnected,
   MAX_CHAT_ANSWER_CHARS, MAX_CHAT_MESSAGE_CHARS, MAX_SHEET_REQUEST_CHARS, MAX_SHEET_NAME_CHARS,
-  STEPS, toolStep, DOC_LINK_LINE, zoomFailure,
+  STEPS, toolStep, DOC_LINK_LINE, zoomFailure, choiceLabel, notRunning, CHOICE_QUESTION, CHOICE_ASKED_LABEL,
 } = require('./texts');
 
 const MAX_ID_CHARS = 256;
@@ -233,6 +273,10 @@ const NO_SPEAKER_NAME = 'Speaker';
 
 // A sheet names at most this many owners (services/approvals.js)
 const MAX_SHEET_OWNERS = 50;
+// A model's answer names one tool and at most two more that fit as well (services/openrouter.js)
+const MAX_ALSO_PICKED = 2;
+// The panels whose claims about what runs are looked at: more than a meeting's owners have open
+const MAX_STATE_PANELS = 50;
 const CODE = /^[a-z_]{1,40}$/;
 // Why a model's answer picked no tool (services/openrouter.js readToolChoice),
 // and what ended the hearing of a spoken request (services/agent/commandDetector.js):
@@ -310,9 +354,15 @@ function createAgent({
   //   panel of that owner and nobody else's;
   //   whoCan(meetingId, tool) -> the owners who have a panel open that can run it }
   hands,
-  // ({ request, signal }) -> Promise<{ tool, args } | { tool: 'none', why? }>; rejects when no model answered.
-  // Given the request and nothing of the meeting. `signal` aborts when the time is up or the meeting is gone
+  // ({ request, state, signal }) -> Promise<{ tool, args, also?: [{ tool, args }] } | { tool: 'none', why? }>;
+  // rejects when no model answered. Given the request and the meeting's state as fixed sentences
+  // (`state`, services/agent/meetingState.js), and nothing else of the meeting. `also`: up to two
+  // more tools that fit as well. `signal` aborts when the time is up or the meeting is gone
   choose,
+  // (meetingId, ownerUserIds) -> what each open panel of these owners says is running on it:
+  // [{ collaborate, sharingScreen, sharingArlo, timerRunning } | null] (services/agent/hands.js;
+  // null for a panel that said nothing). A claim: it picks sentences and drops picks, and runs nothing
+  panelStates = () => [],
   // ({ question, lines, signal }) -> Promise<string>
   answer,
   // ({ question, meetings: [{ topic, startedAt, durationMinutes, summary }], signal }) -> Promise<string>:
@@ -493,6 +543,50 @@ function createAgent({
     } catch {
       return false;
     }
+  }
+
+  /**
+   * The newest thing Arlo did that everyone saw and that the state has a
+   * sentence for (LAST_DID): { tool, at }, or null. An answer, a look-up or a
+   * mute after it does not hide it: "undo that" is about what can be undone.
+   * Never throws.
+   */
+  function lastDone(meetingId) {
+    try {
+      const actions = store.listActions(meetingId);
+      for (let i = actions.length - 1; i >= 0; i -= 1) {
+        const one = actions[i];
+        if (one.public === true && one.status === 'done' && Object.prototype.hasOwnProperty.call(LAST_DID, one.tool)) return { tool: one.tool, at: one.at };
+      }
+    } catch {
+      // Not known is an answer
+    }
+    return null;
+  }
+
+  /**
+   * What is happening in the meeting right now: { facts, lines }
+   * (services/agent/meetingState.js). From what the server holds and what the
+   * owners' panels claim as booleans; never from the transcript, the notes or
+   * anything written. A lookup that fails leaves its facts not known. Never throws.
+   */
+  function meetingStateNow(meetingId) {
+    let notesShared = null;
+    try {
+      notesShared = store.getMeta(meetingId).notesShared === true;
+    } catch {
+      notesShared = null;
+    }
+    let panels = [];
+    try {
+      const said = panelStates(meetingId, ownersOf(meetingId));
+      panels = Array.isArray(said) ? said.slice(0, MAX_STATE_PANELS) : [];
+    } catch {
+      panels = [];
+    }
+    return buildState({
+      notesShared, panels, lastAction: lastDone(meetingId), now: now(),
+    });
   }
 
   /**
@@ -915,6 +1009,11 @@ function createAgent({
           return await viaHands(meetingId, { tool: tool.name, args: { minutes: args.minutes } }, actorUserId);
         case 'stop_timer':
           return await viaHands(meetingId, { tool: tool.name, args: {} }, actorUserId);
+        case 'stop_screen_share':
+        case 'close_notes_for_everyone':
+          // The panel of the owner who typed or approved it ends its own share,
+          // or Zoom's Collaborate mode. Nothing is asked with it: no arguments
+          return await viaHands(meetingId, { tool: tool.name, args: {} }, actorUserId);
         default:
           // A tool of the panel goes to the hands; a tool of the server that
           // is not above (web search) is not built
@@ -943,6 +1042,12 @@ function createAgent({
     if (!outcome.ok && outcome.code === 'busy') failedLabel = TOO_MANY_WAITING_LABEL;
     // What the asker's panel is answered, when this failure has a sentence of its own
     let reply = outcome.ok ? null : failedReply(tool.name, outcome.code, args);
+    if (!outcome.ok && outcome.code === 'not_running') {
+      // Nothing of it runs: no sheet was shown. Said as what Arlo found
+      const found = notRunning(tool.name);
+      failedLabel = found.label;
+      reply = found.reply;
+    }
     if (!outcome.ok && outcome.sharedOnly === true) {
       // Half of it was done: the record must not read as if nothing happened
       const half = tool.name === 'open_notes_for_everyone' ? NOTES_NOT_OPENED : INVITE_NOT_SENT;
@@ -1167,6 +1272,120 @@ function createAgent({
   }
 
   /**
+   * An owner answered the choice sheet, or it ran out. `candidates`: what was
+   * offered, in the order of the buttons. Pressing a button is the approval
+   * of exactly that action: the record becomes that tool's, and it runs as a
+   * turn of its own, as the owner who pressed. Anything else runs nothing.
+   */
+  function choiceAnswered(ctx, action, candidates, outcome, by) {
+    const {
+      meetingId, state, req, alive,
+    } = ctx;
+    if (outcome === 'forgotten' || !alive()) return;
+    // The button pressed, as the approvals service checked it: one of the ids that were offered
+    const index = outcome === 'approved' && isPlainObject(by) && typeof by.option === 'string' ? CHOICE_OPTION_IDS.indexOf(by.option) : -1;
+    const picked = index >= 0 && index < candidates.length ? candidates[index] : null;
+    if (picked !== null) {
+      const chosen = { ...ctx, tool: picked.tool, args: picked.args };
+      const approver = isId(by.byUserId) ? by.byUserId : null;
+      enqueue(meetingId, state, () => thinkingWhile(meetingId, state, req, toolStep(picked.tool.name, picked.args), async () => {
+        // From here on it is that tool's action, in the record and in what the panels are told
+        const mine = store.updateAction(meetingId, action.id, {
+          status: 'pending', tool: picked.tool.name, label: TOOL_TEXTS[picked.tool.name].asked(picked.args),
+        });
+        // Nothing the meeting sees is done without a record of it
+        if (!mine) return refused('busy');
+        return runAndFinish(chosen, mine, approver, { approved: true });
+      })).catch(() => {});
+      return;
+    }
+    // "None of these", no answer, or an answer that names nothing offered: recorded, and nothing is done
+    const status = outcome === 'declined' || outcome === 'expired' ? outcome : 'failed';
+    finish(meetingId, state, action.id, status);
+    log.log(`Arlo agent: choice of ${candidates.length} ${status} (${req.channel})`);
+  }
+
+  /**
+   * Two or three things fit what was asked and none wins: an owner is asked
+   * which one, with a button each ("What should Arlo do?"). `candidates`:
+   * [{ tool, args }], each a tool of the table with a button text of its own
+   * (`choice`, services/agent/texts.js) and arguments the table accepted.
+   * Every text on the sheet is the server's: the question, and per button the
+   * tool's fixed label. Nothing a model wrote is on it, and no action that
+   * would post text is ever offered.
+   *
+   * Who is asked: the owners for a spoken request; the owner who typed, alone
+   * and in their own panel, for theirs; the owners when someone who is not
+   * one typed it. Asked once: whatever the answer, no second sheet follows.
+   */
+  function askChoice(ctx, candidates) {
+    const { meetingId, state, req } = ctx;
+    const owners = ownersOf(meetingId);
+    const typedByOwner = req.channel === 'panel' && owners.includes(req.userId);
+    const audience = (typedByOwner ? [req.userId] : owners).slice(0, MAX_SHEET_OWNERS);
+    const options = candidates.map((one, index) => ({ id: CHOICE_OPTION_IDS[index], label: choiceLabel(one.tool.name) }));
+    // Recorded under no tool: which one it is, is the owner's to say
+    const record = (status) => store.appendAction(meetingId, {
+      tool: NO_TOOL_NAME, label: CHOICE_ASKED_LABEL, askedBy: req.name, channel: req.channel, status, public: true,
+    });
+    const dropped = (action, code) => {
+      const stored = action ? finish(meetingId, state, action.id, 'failed', code === 'busy' ? TOO_MANY_WAITING_LABEL : undefined) : null;
+      log.log(`Arlo agent: choice of ${candidates.length} failed (${code}) (${req.channel})`);
+      return {
+        status: 'failed', tool: NO_TOOL_NAME, code, action: stored,
+      };
+    };
+    // Nobody to ask, or the owners have as many sheets open as they take
+    if (audience.length === 0 || !roomForSheet(meetingId)) {
+      const action = record('pending');
+      return action ? dropped(action, audience.length === 0 ? 'no_hands' : 'busy') : refused('busy');
+    }
+    const action = record('waiting_approval');
+    if (!action) return refused('busy');
+    const opened = approvals.open(meetingId, {
+      kind: 'agent_choice',
+      askedByUserId: req.userId,
+      askedByName: cleanLine(req.name, MAX_SHEET_NAME_CHARS),
+      askerVerified: ctx.askerVerified,
+      channel: req.channel,
+      question: CHOICE_QUESTION,
+      options,
+      request: cleanLine(req.text, MAX_SHEET_REQUEST_CHARS),
+      // What an owner typed in private is theirs to settle: no other owner is shown it
+      ...(typedByOwner && { forUserIds: audience }),
+      onOutcome: (outcome, by) => choiceAnswered(ctx, action, candidates, outcome, by),
+    });
+    if (!opened) return dropped(action, 'busy');
+    const approval = approvals.get(meetingId, opened.id);
+    if (approval) tellPanels('approval', meetingId, audience, approvalMessageData(meetingId, approval, now()));
+    log.log(`Arlo agent: choice of ${candidates.length} waiting for approval (${req.channel})`);
+    return {
+      status: 'waiting_approval', tool: NO_TOOL_NAME, action, askerIsAsked: typedByOwner,
+    };
+  }
+
+  /**
+   * What was asked fits nothing that runs (the tool's `appliesWhen` said no):
+   * no sheet, nothing is done, and Arlo says what it found. Recorded: for a
+   * spoken request where everyone reads it, like everything spoken; for a
+   * typed one as the asker's own, since nothing happened in the meeting.
+   */
+  function nothingRuns(ctx) {
+    const {
+      meetingId, state, req, tool, args,
+    } = ctx;
+    const isPublic = req.channel === 'voice';
+    const action = store.appendAction(meetingId, {
+      tool: tool.name, label: TOOL_TEXTS[tool.name].asked(args), askedBy: req.name, channel: req.channel, status: 'pending', public: isPublic,
+    });
+    if (action && !isPublic) {
+      if (state.privateAskers.size >= MAX_PRIVATE_ANSWERS) state.privateAskers.delete(state.privateAskers.keys().next().value);
+      state.privateAskers.set(action.id, req.userId);
+    }
+    return ended(ctx, action, { ok: false, code: 'not_running' });
+  }
+
+  /**
    * A spoken request that only reads: the text is written now, cleaned, and
    * shown to the owners as what would be posted. Nothing is posted here.
    */
@@ -1287,8 +1506,9 @@ function createAgent({
 
     let picked = null;
     let pickFailed = false;
-    // The request alone, as one line of plain text: nothing of the transcript
-    // or the notes, so what people said cannot steer the pick
+    // The request, as one line of plain text, and the meeting's state as
+    // fixed sentences: nothing of the transcript or the notes, so what people
+    // said cannot steer the pick
     const request = cleanLine(req.text, MAX_REQUEST_CHARS);
     // What the owners are shown of a spoken request nothing could be done
     // with: the same text an approval sheet would show as what was asked
@@ -1296,7 +1516,8 @@ function createAgent({
     try {
       if (request !== null) {
         setStep(meetingId, state, STEPS.choosing);
-        picked = await limited((signal) => choose({ request, signal }), chooseLimitMs, state);
+        const { lines } = meetingStateNow(meetingId);
+        picked = await limited((signal) => choose({ request, state: lines, signal }), chooseLimitMs, state);
       }
     } catch (error) {
       pickFailed = true;
@@ -1311,6 +1532,10 @@ function createAgent({
 
     let tool = null;
     let args = null;
+    // What fits what was asked after the checks, the model's first pick first
+    let candidates = [];
+    // The one thing picked is known not to be running: said, not done
+    let notRunningNow = false;
     if (pickFailed) {
       if (req.channel === 'voice') {
         // Dropped without a word in the meeting; the owners can see that it happened
@@ -1324,10 +1549,37 @@ function createAgent({
       }
       // Typed: no tool, which the policy answers as a question about the meeting
     } else if (isPlainObject(picked)) {
-      const call = validateToolCall(picked.tool, picked.args, toolOptions);
-      if (call.ok) {
-        tool = getTool(picked.tool, toolOptions);
-        args = call.args;
+      // Every pick is checked like a single one; a first pick that does not
+      // pass is no tool at all, whatever else was named
+      const named = [picked, ...(Array.isArray(picked.also) ? picked.also.slice(0, MAX_ALSO_PICKED) : [])];
+      const valid = [];
+      for (const one of named) {
+        const call = isPlainObject(one) ? validateToolCall(one.tool, one.args, toolOptions) : { ok: false };
+        if (!call.ok && valid.length === 0) break;
+        if (call.ok && !valid.some((other) => other.tool.name === one.tool)) valid.push({ tool: getTool(one.tool, toolOptions), args: call.args });
+      }
+      // Each must fit what runs in the meeting now: what is known not to run is dropped
+      const { facts } = meetingStateNow(meetingId);
+      const fits = valid.map((one) => ({ ...one, fit: applies(one.tool, facts) }));
+      candidates = fits.filter((one) => one.fit !== 'no');
+      // The asker's own words settle it first: a request that is word for word
+      // one of them is that one, also when another is known to run and this
+      // one is only possible ("stop sharing my screen" with a share the panel
+      // never saw start, while the notes are shared, is not about the notes)
+      const own = candidates.length > 1 && request !== null
+        ? candidates.find((one) => changes(one.tool) && typedRequestCovers(request, one.tool.name, one.args))
+        : undefined;
+      if (own !== undefined) candidates = [own];
+      else if (candidates.some((one) => one.fit === 'yes')) candidates = candidates.filter((one) => one.fit !== 'maybe');
+      if (candidates.length > 0) {
+        [{ tool, args }] = candidates;
+      } else {
+        // Nothing is left; when something was dropped because nothing of it runs, that is what Arlo found
+        const idle = fits.find((one) => one.fit === 'no');
+        if (idle !== undefined) {
+          ({ tool, args } = idle);
+          notRunningNow = true;
+        }
       }
     }
     if (tool === null && !pickFailed && request !== null && req.channel === 'voice') {
@@ -1364,6 +1616,12 @@ function createAgent({
     }
     if (outcome === 'silent') return { status: 'none' };
     if (outcome === 'refuse') return tool === null ? { status: 'none' } : refused('not_allowed');
+    // Nothing of it runs: no sheet and nothing done, whoever asked and however
+    if (notRunningNow) {
+      return nothingRuns({
+        meetingId, state, req, tool, args, alive, asker,
+      });
+    }
     // A Zoom Doc nobody named gets the server's title, here and once: the
     // sheet shows it, and the document that is created has it
     if (viaZoom(tool) && !isDocTitle(args.title)) args = { ...args, title: defaultTitle(now()) };
@@ -1390,6 +1648,14 @@ function createAgent({
       // Whether the server knows who asked: signed in and typing, or a speaker verified to be an owner
       askerVerified: req.channel === 'panel' || asker === 'owner',
     };
+    // Two or three things fit and none wins: an owner is asked which, with a
+    // button each. Only when every one of them is fully said by a label of
+    // the server's (no arguments, nothing a model wrote to post); otherwise
+    // the first one goes on alone, as a single pick
+    if (candidates.length > 1 && candidates.length <= CHOICE_OPTION_IDS.length
+        && candidates.every((one) => choiceLabel(one.tool.name) !== null && Object.keys(one.args).length === 0 && !viaConnector(one.tool) && !viaZoom(one.tool))) {
+      return askChoice(ctx, candidates.map((one) => ({ tool: one.tool, args: one.args })));
+    }
     // An answer or a summary that was asked for "in the chat" (the tool's
     // `post`), typed or spoken, by anyone who may ask: written now, and shown
     // to the owners as what would be posted. A model wrote it, so it is never

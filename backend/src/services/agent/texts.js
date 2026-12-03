@@ -37,6 +37,13 @@
  * chat itself is DOC_LINK_LINE and that link, after an owner agreed to
  * exactly that on the sheet ("… and post its link in the meeting chat?").
  *
+ * The choice sheet ("What should Arlo do?", when two or three things fit
+ * what was asked) is built from this file alone: its question, and per
+ * button the fixed `choice` text of a tool. A tool has one only when it is
+ * fully said without arguments and posts nothing a model wrote; any other
+ * tool is never a button. And when what was asked fits nothing that runs,
+ * what Arlo says it found is from here too (NOT_RUNNING).
+ *
  * Arlo posts no line of its own to the chat: not "I am busy", not "the host
  * declined". A line nobody approved is unapproved content; those outcomes are
  * in the record only.
@@ -111,6 +118,10 @@ function chatText(value, max) {
  *                   it: that is the sheet's `body` (services/agent/agent.js)
  *   primary(args)   the sheet's button that agrees
  *   reply(args)     what the panel of someone who typed the request is answered when it is done
+ *   choice()        only on a tool that is fully said without arguments and
+ *                   without a body: its button on a choice sheet ("What should
+ *                   Arlo do?", services/agent/agent.js askChoice). A tool
+ *                   without it is never offered in a choice
  */
 /**
  * The reactions Arlo can send, and the emoji each is shown as. The names are
@@ -225,6 +236,7 @@ const TOOL_TEXTS = Object.freeze({
     question: () => 'Share the notes with everyone in the meeting?',
     primary: () => 'Share notes',
     reply: () => 'Done: shared the notes with everyone.',
+    choice: () => 'Share the notes with everyone',
   }),
   stop_sharing_notes: Object.freeze({
     asked: () => 'Asked to stop sharing the notes',
@@ -232,6 +244,15 @@ const TOOL_TEXTS = Object.freeze({
     question: () => 'Stop sharing the notes with everyone? Notes that are open for everyone close too.',
     primary: () => 'Stop sharing',
     reply: () => 'Done: stopped sharing the notes.',
+    choice: () => 'Stop sharing the notes',
+  }),
+  close_notes_for_everyone: Object.freeze({
+    asked: () => 'Asked to close the notes for everyone',
+    done: () => 'Closed the notes for everyone',
+    question: () => 'Close the notes for everyone? They stay shared in Arlo.',
+    primary: () => 'Close notes',
+    reply: () => 'Done: closed the notes for everyone.',
+    choice: () => 'Close the notes for everyone',
   }),
   invite_everyone: Object.freeze({
     asked: () => 'Asked to share the notes and invite everyone to open Arlo',
@@ -247,6 +268,7 @@ const TOOL_TEXTS = Object.freeze({
     question: () => 'Open the notes for everyone in the meeting? Your Arlo view will be shared, and the notes stay shared until you stop sharing.',
     primary: () => 'Open notes',
     reply: () => 'Done: opened the notes for everyone.',
+    choice: () => 'Open the notes for everyone',
   }),
   send_reaction: Object.freeze({
     asked: (args) => `Asked to send ${aReaction(args)}`,
@@ -277,6 +299,16 @@ const TOOL_TEXTS = Object.freeze({
     question: () => 'Stop the timer?',
     primary: () => 'Stop timer',
     reply: () => 'Done: stopped the timer.',
+    choice: () => 'Stop the timer',
+  }),
+  stop_screen_share: Object.freeze({
+    asked: () => 'Asked to stop the screen share',
+    done: () => 'Stopped the screen share',
+    // "your screen": it is the share of the owner who agrees that ends
+    question: () => 'Stop sharing your screen?',
+    primary: () => 'Stop sharing',
+    reply: () => 'Done: stopped the screen share.',
+    choice: () => 'Stop the screen share',
   }),
   open_issue: Object.freeze({
     // The record is read by everyone in the meeting: no number in it
@@ -351,6 +383,49 @@ const TOOL_TEXTS = Object.freeze({
 /** A request the model that picks a tool could not be asked about. Owners only. */
 const NOT_UNDERSTOOD_LABEL = 'Could not understand a request';
 
+/**
+ * The choice sheet: two or three things fit what was asked and none wins, so
+ * an owner picks. The question and the record's line while it waits are
+ * these; each button is a tool's own `choice()` above. Nothing a model wrote
+ * is on it.
+ */
+const CHOICE_QUESTION = 'What should Arlo do?';
+const CHOICE_ASKED_LABEL = 'Asked Arlo to do something';
+// A button of the choice sheet is at most this long (services/approvals.js holds the same limit)
+const MAX_CHOICE_LABEL_CHARS = 60;
+
+/** The button for this tool on a choice sheet, or null for a tool that is never offered in one. */
+function choiceLabel(toolName) {
+  if (typeof toolName !== 'string' || !Object.prototype.hasOwnProperty.call(TOOL_TEXTS, toolName)) return null;
+  const { choice } = TOOL_TEXTS[toolName];
+  if (typeof choice !== 'function') return null;
+  const label = choice();
+  return typeof label === 'string' && label.length > 0 && label.length <= MAX_CHOICE_LABEL_CHARS ? label : null;
+}
+
+/**
+ * What was asked fits nothing that runs (outcome code 'not_running': the
+ * tool's `appliesWhen` said no, services/agent/tools.js). By tool: `reply`,
+ * what the asker's panel is answered, and `label`, the record's line, which
+ * keeps what was asked. No sheet was shown and nothing was done.
+ */
+const NOT_RUNNING = Object.freeze({
+  stop_sharing_notes: Object.freeze({
+    reply: 'The notes are not shared right now.',
+    label: 'Asked to stop sharing the notes. They are not shared right now.',
+  }),
+  close_notes_for_everyone: Object.freeze({
+    reply: 'The notes are not open for everyone right now.',
+    label: 'Asked to close the notes for everyone. They are not open right now.',
+  }),
+});
+// A tool that has no sentence of its own for it (none today)
+const NOT_RUNNING_ANY = Object.freeze({ reply: 'That is not running right now.', label: 'Asked for something that is not running right now' });
+/** { reply, label } for a tool whose thing is known not to run. */
+const notRunning = (toolName) => (typeof toolName === 'string' && Object.prototype.hasOwnProperty.call(NOT_RUNNING, toolName)
+  ? NOT_RUNNING[toolName]
+  : NOT_RUNNING_ANY);
+
 // Why something was not done, by outcome code
 const REASONS = Object.freeze({
   no_hands: 'nobody who can do it has Arlo open in the meeting',
@@ -366,6 +441,7 @@ const REASONS = Object.freeze({
   model_error: 'the AI service could not answer right now',
   busy: 'too many requests are waiting for an answer',
   empty: 'there was nothing to post',
+  not_running: 'that is not running right now',
 });
 
 /** What a panel is answered when a request it typed was not done. */
@@ -385,6 +461,9 @@ const TOOL_FAILURES = Object.freeze({
     // Half of it was done: the issue is open in the browser. null when no share was asked for
     share_failed: (args) => (sharesToo(args) ? issueShareFailed(args) : null),
   }),
+  // Nothing of it runs: said as what Arlo found, not as something that went wrong
+  stop_sharing_notes: Object.freeze({ not_running: () => NOT_RUNNING.stop_sharing_notes.reply }),
+  close_notes_for_everyone: Object.freeze({ not_running: () => NOT_RUNNING.close_notes_for_everyone.reply }),
 });
 
 /**
@@ -540,7 +619,10 @@ const NO_HANDS = Object.freeze({
 // table; a test holds the two lists together), and the ones any panel of the
 // owner runs that post nothing to the chat
 const NEEDS_HOST_PANEL = new Set(['admit_from_waiting_room', 'mute_participant']);
-const NEEDS_OWN_PANEL = new Set(['invite_everyone', 'open_notes_for_everyone', 'send_reaction', 'open_issue', 'set_timer', 'stop_timer', 'zoom_save_notes']);
+const NEEDS_OWN_PANEL = new Set([
+  'invite_everyone', 'open_notes_for_everyone', 'close_notes_for_everyone', 'send_reaction', 'open_issue', 'set_timer', 'stop_timer',
+  'stop_screen_share', 'zoom_save_notes',
+]);
 function noHands(toolName) {
   if (NEEDS_HOST_PANEL.has(toolName)) return NO_HANDS.host;
   return NEEDS_OWN_PANEL.has(toolName) ? NO_HANDS.panel : NO_HANDS.chat;
@@ -586,6 +668,8 @@ const STEPS = Object.freeze({
   // Nothing of what is looked up, and not whose: every owner is told the step of a spoken request
   lookingAtPastMeetings: 'Looking at past meetings',
   endingSharing: 'Ending note sharing',
+  stoppingScreenShare: 'Stopping the screen share',
+  closingNotes: 'Closing the notes for everyone',
 });
 // The name came with the request: shown only when it is a name (lib/displayName.js), and short
 const stepName = (args) => cleanName(args !== null && typeof args === 'object' ? args.name : null, MAX_STEP_NAME_CHARS);
@@ -610,6 +694,8 @@ const TOOL_STEPS = Object.freeze({
   // The minutes only as the tool table gives them
   set_timer: (args) => `Starting ${aTimer(args)}`,
   stop_timer: () => STEPS.stoppingTimer,
+  stop_screen_share: () => STEPS.stoppingScreenShare,
+  close_notes_for_everyone: () => STEPS.closingNotes,
   github_list_issues: () => STEPS.lookingAtGithub,
   github_get_issue: () => STEPS.lookingAtGithub,
   github_create_issue: () => STEPS.creatingGithubIssue,
@@ -633,6 +719,12 @@ const CHAT_PREFIX = 'Arlo: ';
 module.exports = {
   TOOL_TEXTS,
   NOT_UNDERSTOOD_LABEL,
+  CHOICE_QUESTION,
+  CHOICE_ASKED_LABEL,
+  MAX_CHOICE_LABEL_CHARS,
+  choiceLabel,
+  NOT_RUNNING,
+  notRunning,
   REPLIES,
   CHAT_PREFIX,
   couldNot,
