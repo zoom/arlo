@@ -119,7 +119,7 @@ test('a speaker is an owner by participant id and nothing else: never by a name,
 test('which tools a verified owner\'s voice runs without the sheet is in the tool table', () => {
   const spoken = listTools(ON).filter((tool) => tool.spoken === true).map((tool) => tool.name);
   assert.deepEqual(spoken, [
-    'answer_from_meeting', 'summarize_so_far', 'share_notes', 'stop_sharing_notes', 'close_notes_for_everyone', 'open_notes_for_everyone', 'set_timer',
+    'answer_from_meeting', 'answer_general', 'summarize_so_far', 'share_notes', 'stop_sharing_notes', 'close_notes_for_everyone', 'open_notes_for_everyone', 'set_timer',
     'stop_timer', 'stop_screen_share', 'open_issue', 'github_list_issues', 'github_get_issue', 'zoom_find_meetings', 'zoom_meeting_summary',
   ]);
   for (const name of ['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant', 'github_create_issue', 'zoom_save_notes']) {

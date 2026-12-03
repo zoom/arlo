@@ -62,6 +62,16 @@ function getAgentRuntime() {
       answer: ({ question, lines, signal }) => openrouter.answerFromTranscript({
         question, lines, model: config.notesModel, signal,
       }),
+      // A general question: the model that answers (also in Zoom AI Services mode,
+      // services/aiProvider.js), given the question and the asker's time zone and nothing of the meeting
+      answerGeneral: ({ question, timeZone, signal }) => openrouter.answerGeneral({
+        question, timeZone, model: config.notesModel, signal,
+      }),
+      // The time zone each open panel of these people announced (`timeZone` of `arlo.hands`),
+      // or null. The agent asks for an owner's panels, or for the one person who typed
+      panelZones: (meetingId, userIds) => handsPanels(meetingId)
+        .filter((panel) => Array.isArray(userIds) && userIds.includes(panel.userId))
+        .map((panel) => ({ userId: panel.userId, timeZone: panel.timeZone })),
       summaryWriterFor: (meetingId) => aiProvider.summaryFor(meetingId),
       // A question about an owner's past Zoom meetings: the model that answers, given what Zoom returned
       answerPast: ({ question, meetings, signal }) => openrouter.answerFromPastMeetings({

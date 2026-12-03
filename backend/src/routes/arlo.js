@@ -51,6 +51,7 @@ const { REPLIES, couldNot, noHands } = require('../services/agent/texts');
 const { RESULT_CODES } = require('../services/agent/hands');
 const { userStore } = require('../lib/memoryStore');
 const { showableName, cleanName } = require('../lib/displayName');
+const { isTimeZone } = require('../lib/timeZone');
 
 const router = express.Router({ mergeParams: true });
 
@@ -246,12 +247,12 @@ const actionSummary = (action) => (action ? {
   },
 } : {});
 // A request that only reads: when its model fails, the answer is an error, as before there were tools
-const ANSWER_TOOLS = new Set(['answer_from_meeting', 'summarize_so_far', 'web_search']);
+const ANSWER_TOOLS = new Set(['answer_from_meeting', 'answer_general', 'summarize_so_far', 'web_search']);
 const BUSY_MESSAGE = 'Arlo is busy right now. Try again in a moment.';
 
 /**
  * POST /ask
- * { question } -> { answer } and, when Arlo did more than answer a question,
+ * { question, timeZone? } -> { answer } and, when Arlo did more than answer a question,
  * { answer, action: { id, tool, status, label } } (`id`: the stored action's,
  * the same one sent in `arlo.did` when it ends). For an owner, and for other
  * signed-in people in the meeting only when the meeting's setting is "anyone".
@@ -260,6 +261,10 @@ const BUSY_MESSAGE = 'Arlo is busy right now. Try again in a moment.';
  * one: a model picks a tool from the table, the server checks the pick and
  * decides whether it runs, needs an owner's approval, or is refused.
  *   - A question about the meeting: `answer` is the answer, for the asker alone.
+ *   - A general question, about the world and not the meeting: { answer,
+ *     general: true }, for the asker alone. A model wrote it from what it
+ *     knows, given the question, today's date and the asker's time zone and
+ *     nothing of the meeting; `general` is what makes the panel say so.
  *   - A summary: `answer` is the summary, `action.status` 'done'.
  *   - GitHub issues listed or one looked up, for an owner who connected
  *     their GitHub account and typed it: `answer` is a short sentence of the
@@ -277,6 +282,10 @@ const BUSY_MESSAGE = 'Arlo is busy right now. Try again in a moment.';
  * asked, the text is answered from the transcript as typed: the Ask input
  * always answers a question about the meeting. A typed request waits ahead of
  * spoken ones in the meeting's queue.
+ * `timeZone` is optional: the zone the asker's browser reports, for a general
+ * question that depends on the day. Anything but a string is 400; a string
+ * that is not a zone name this server knows (lib/timeZone.js) is dropped and
+ * the request is handled without one. It is never logged or stored.
  * 409 `no_transcript` only when what was asked is written from the transcript
  * (an answer, a summary) and nothing has been said yet; anything else typed
  * before the first line is handled as at any other time.
@@ -288,9 +297,13 @@ router.post('/ask', requireAuth, requireMeetingAccess, aiLimiter, requireJson, a
   const mayAsk = getArloPresence().isOwner(meetingId, req.user.id)
     || store.getMeta(meetingId).whoCanAsk === 'anyone';
   if (!mayAsk) return forbidden(res, cannotAsk);
-  if (!hasExactly(req.body, ['question']) || typeof req.body.question !== 'string') {
+  if (!(hasExactly(req.body, ['question']) || hasExactly(req.body, ['question', 'timeZone'])) || typeof req.body.question !== 'string') {
     return invalid(res, 'question is required');
   }
+  const hasZone = Object.prototype.hasOwnProperty.call(req.body, 'timeZone');
+  if (hasZone && typeof req.body.timeZone !== 'string') return invalid(res, 'timeZone must be a string');
+  // A zone name this server knows, or none: never cleaned up into one
+  const timeZone = hasZone && isTimeZone(req.body.timeZone) ? req.body.timeZone : null;
   const question = req.body.question.trim();
   if (question.length === 0 || req.body.question.length > MAX_QUESTION_CHARS) {
     return invalid(res, `question must be 1 to ${MAX_QUESTION_CHARS} characters`);
@@ -302,12 +315,15 @@ router.post('/ask', requireAuth, requireMeetingAccess, aiLimiter, requireJson, a
   // transcript (the notes shared, GitHub, past Zoom meetings) is done all the
   // same. A tool that reads the transcript fails with `no_transcript` below
   const result = await getAgentRuntime().agent.handle(meetingId, {
-    text: question, channel: 'panel', askedBy: { userId: req.user.id, name: accountName(req.user.id) },
+    text: question, channel: 'panel', askedBy: { userId: req.user.id, name: accountName(req.user.id) }, timeZone,
   });
   switch (result.status) {
     case 'answered':
       // A plain answer is the answer and nothing else, as it always was
-      return res.json({ answer: result.answer, ...(result.tool === 'answer_from_meeting' ? {} : actionSummary(result.action)) });
+      if (result.tool === 'answer_from_meeting') return res.json({ answer: result.answer });
+      // Not from the meeting: the panel says so under it
+      if (result.tool === 'answer_general') return res.json({ answer: result.answer, general: true });
+      return res.json({ answer: result.answer, ...actionSummary(result.action) });
     case 'done':
       // `result`: what GitHub answered this owner's own typed read, rebuilt by the connector
       return res.json({

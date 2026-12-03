@@ -11,7 +11,7 @@
  * client posted or admitted something they never saw.
  *
  * A panel says what it can do after it subscribes, over its socket:
- *   { type: 'arlo.hands', payload: { zoomRole, can: [tool names], state? } }
+ *   { type: 'arlo.hands', payload: { zoomRole, can: [tool names], state?, timeZone? } }
  * (readHandsAnnouncement below; services/websocket.js keeps it on the socket).
  * An announcement is a claim, so it only counts for a socket whose user is an
  * owner of the meeting at the moment an action is sent, not when it was made.
@@ -26,6 +26,13 @@
  * (services/agent/meetingState.js) and uses them to drop a pick that fits
  * nothing that runs. A panel without it (an older one) is taken, and what
  * runs on it is not known. Nothing here acts on it.
+ *
+ * `timeZone` is the zone that panel's browser reports ("America/Denver"),
+ * for a general question that depends on the day (services/agent/agent.js
+ * zoneFor). A zone name the runtime knows (lib/timeZone.js) or it is dropped
+ * (lib/timeZone.js): the rest of the announcement stands, since a client
+ * whose zone this server does not know can still post to the chat. Nothing
+ * here acts on it, and it is never logged or sent to a panel.
  *
  * run(meetingId, { tool, args, userId }) picks one panel:
  *   - its user is `userId`, who is an owner of the meeting now, and it listed
@@ -74,6 +81,7 @@
  */
 const crypto = require('node:crypto');
 const { PANEL_TOOL_NAMES, HOST_TOOL_NAMES, zoomDocsOn } = require('./tools');
+const { isTimeZone } = require('../../lib/timeZone');
 
 const MAX_ID_CHARS = 256;
 const MAX_ROLE_CHARS = 32;
@@ -128,19 +136,22 @@ function readPanelState(value) {
 }
 
 /**
- * What a panel announced, rebuilt: { zoomRole, can, state }, or null when it
- * is not an announcement: fields other than `zoomRole`, `can` and (optional)
- * `state`, a role that is not a short string, a list with more than twelve
- * entries or with anything that is not a panel tool's name (or `open_doc`
- * where the deployment has it), or a `state` that is not exactly four
- * booleans (readPanelState). Refused as a whole, never cleaned up. `state` is
- * null when the panel sent none. `options`: as for handNames (tests).
+ * What a panel announced, rebuilt: { zoomRole, can, state, timeZone }, or
+ * null when it is not an announcement: fields other than `zoomRole`, `can`
+ * and (optional) `state` and `timeZone`, a role that is not a short string, a
+ * list with more than twelve entries or with anything that is not a panel
+ * tool's name (or `open_doc` where the deployment has it), or a `state` that
+ * is not exactly four booleans (readPanelState). Refused as a whole, never
+ * cleaned up. `state` is null when the panel sent none. `timeZone` is the
+ * one field that is dropped alone: null when the panel sent none or sent
+ * anything that is not a zone name. `options`: as for handNames (tests).
  */
 function readHandsAnnouncement(payload, options) {
   if (!isPlainObject(payload)) return null;
   const keys = Object.keys(payload);
   const withState = keys.includes('state');
-  if (keys.length !== (withState ? 3 : 2) || !keys.includes('zoomRole') || !keys.includes('can')) return null;
+  const withZone = keys.includes('timeZone');
+  if (keys.length !== 2 + (withState ? 1 : 0) + (withZone ? 1 : 0) || !keys.includes('zoomRole') || !keys.includes('can')) return null;
   const { zoomRole, can } = payload;
   if (typeof zoomRole !== 'string' || zoomRole.length > MAX_ROLE_CHARS) return null;
   if (!Array.isArray(can) || can.length > MAX_ANNOUNCED_TOOLS) return null;
@@ -148,13 +159,18 @@ function readHandsAnnouncement(payload, options) {
   if (!can.every((name) => typeof name === 'string' && allowed.includes(name))) return null;
   const state = withState ? readPanelState(payload.state) : null;
   if (withState && state === null) return null;
-  return { zoomRole: ZOOM_ROLES.has(zoomRole) ? zoomRole : 'attendee', can: [...new Set(can)], state };
+  return {
+    zoomRole: ZOOM_ROLES.has(zoomRole) ? zoomRole : 'attendee',
+    can: [...new Set(can)],
+    state,
+    timeZone: withZone && isTimeZone(payload.timeZone) ? payload.timeZone : null,
+  };
 }
 
 function createHands({
   // (meetingId) -> the open sockets verified for that meeting that announced
-  // hands: [{ userId, zoomRole, can, state, since, send(message) -> boolean }]
-  // (`state` is not read here)
+  // hands: [{ userId, zoomRole, can, state, timeZone, since, send(message) -> boolean }]
+  // (`state` and `timeZone` are not read here)
   panels,
   // (meetingId, userId) -> whether this Arlo user is an owner of the meeting now
   isOwner,

@@ -598,6 +598,15 @@
   overflow-wrap: anywhere;
 }
 
+/* "Not from this meeting. May be wrong.": under a general answer, in the Ask
+   box and on the card for one asked aloud */
+.arlo-general-marker {
+  margin-top: 4px;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
 .arlo-ask-answer-foot {
   display: flex;
   align-items: center;

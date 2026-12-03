@@ -345,8 +345,8 @@ async function handleWebSocketMessage(ws, data) {
 
     case 'arlo.hands': {
       // What this panel can do for Arlo with the Zoom Apps SDK, and what it
-      // says is running on it: { zoomRole, can: [tool names], state? } (four
-      // booleans, or none). Kept on the socket, the newest one counts. A claim only: whether this user is an owner of the meeting is
+      // says is running on it: { zoomRole, can: [tool names], state?, timeZone? } (four
+      // booleans, or none; a zone name the runtime knows, or it is dropped alone). Kept on the socket, the newest one counts. A claim only: whether this user is an owner of the meeting is
       // checked when an action is sent (services/agent/hands.js). Someone not
       // signed in has no hands, and what is not an announcement is ignored.
       // eslint-disable-next-line global-require
@@ -657,6 +657,9 @@ function handsPanels(meetingId) {
       can: [...ws.arloHands.can],
       // What this panel said is running on it (four booleans), or null: a claim, like the rest
       state: ws.arloHands.state ? { ...ws.arloHands.state } : null,
+      // The time zone this panel's browser reported, or null. For the model that
+      // answers a general question, and nothing else: never logged or sent on
+      timeZone: typeof ws.arloHands.timeZone === 'string' ? ws.arloHands.timeZone : null,
       since: ws.connectedAt,
       send(message) {
         // Not to a socket whose session ended since it was listed

@@ -1096,6 +1096,42 @@ describe('asking Arlo to do something', () => {
     expect(screen.queryByText(WAITING)).not.toBeInTheDocument();
   });
 
+  describe('an answer that is not from this meeting', () => {
+    const MARKER = 'Not from this meeting. May be wrong.';
+
+    test('says so under the answer, until the answer is cleared', async () => {
+      await openAsOwner({ routes: askWith(json({ answer: 'January 1, <b>New Year\'s Day</b>.', general: true })) });
+      await type('when is the next holiday');
+      const answer = await screen.findByText('January 1, <b>New Year\'s Day</b>.');
+      const box = answer.closest('.arlo-ask-answer');
+      expect(box.querySelector('b, a')).toBeNull();
+      expect(within(box).getByText(MARKER)).toBeInTheDocument();
+      await userEvent.click(within(box).getByRole('button', { name: 'Clear' }));
+      expect(screen.queryByText(MARKER)).not.toBeInTheDocument();
+    });
+
+    test.each([
+      ['an answer from the meeting', { answer: 'Ben will confirm.' }],
+      ['"true" as text', { answer: 'Ben will confirm.', general: 'true' }],
+      ['false', { answer: 'Ben will confirm.', general: false }],
+    ])('%s has no such line', async (_name, answered) => {
+      await openAsOwner({ routes: askWith(json(answered)) });
+      await type('what did Ben say');
+      expect(await screen.findByText('Ben will confirm.')).toBeInTheDocument();
+      expect(screen.queryByText(MARKER)).not.toBeInTheDocument();
+    });
+
+    test('the next answer, from the meeting, takes the line with it', async () => {
+      const answers = [{ answer: 'January 1.', general: true }, { answer: 'Ben will confirm.' }];
+      await openAsOwner({ routes: { [`POST ${arloPath('ask')}`]: () => json(answers.shift()) } });
+      await type('when is the next holiday');
+      expect(await screen.findByText(MARKER)).toBeInTheDocument();
+      await type('what did Ben say');
+      expect(await screen.findByText('Ben will confirm.')).toBeInTheDocument();
+      expect(screen.queryByText(MARKER)).not.toBeInTheDocument();
+    });
+  });
+
   test('429: "Arlo is busy. Try again in a moment."', async () => {
     await openAsOwner({ routes: askWith(json({ error: 'Arlo is busy with other requests.' }, 429)) });
     await type('summarize');

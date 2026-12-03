@@ -110,6 +110,97 @@ function chatText(value, max) {
   return text.length > 0 ? text : null;
 }
 
+// An answer that is not from the meeting (answer_general) is longer in the
+// asker's own panel than in the chat, and keeps its lines there
+const MAX_GENERAL_ANSWER_CHARS = 1200;
+// The first words of a general answer in the meeting chat, so nobody takes it
+// for something that was said or decided here. Arlo's own, never a model's
+const GENERAL_PREFIX = 'From general knowledge: ';
+
+// A markdown link or image: its text is kept, where it points is not. Both
+// parts bounded, so a long run of "[" costs little
+const MARKDOWN_LINK = /!?\[([^\]\n]{0,300})\]\([^)\n]{0,500}\)/gu;
+// Emphasis and code marks. A "*" with a digit or a space on both sides is a
+// multiplication sign ("0.15 * 240", "12*12") and stays; a "_" inside a word
+// ("snake_case") is part of the word and stays
+const MARKDOWN_MARKS = /\*(?![ \d])|(?<![ \d])\*|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])|`/gu;
+// What opens a heading, a quote or a list item at the start of a line. Not
+// "1.": a number left at the start of a line is plain text
+const LINE_MARKS = /^(?:\s*(?:#{1,6}|>+|[-+\u2022]\s))+\s*/u;
+const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/u;
+// Taking a mark out can put an address together ("ht*tp://"): looked at again, this often at most
+const MAX_PLAIN_PASSES = 5;
+// More than a model is ever given room to write; what is beyond it is not looked at
+const MAX_PLAIN_INPUT_CHARS = 4000;
+// The endings a bare name is taken for an address by ("evil.com"). Not every
+// ending there is: one that is also a word ("Node.js", "ends.It") would take
+// ordinary text with it. A name with any ending and a path ("a.zz/b") is one too
+const ADDRESS_ENDINGS = 'com|org|net|io|co|gov|edu|info|biz|app|dev|xyz|top|link|site|online|ru|cn|uk|de|fr|jp|ly';
+const BARE_ADDRESS = new RegExp(`^(?:[\\p{L}\\p{N}-]+\\.)+(?:(?:${ADDRESS_ENDINGS})(?=$|[/:?#])|[\\p{L}]{2,}/)`, 'iu');
+const MAIL_ADDRESS = /@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/u;
+const AROUND_A_WORD = /^[("'\[{<]+|[)"'\]}>.,;:!?]+$/gu;
+
+/**
+ * Whether a word (no space in it) is an address of some kind: anything with
+ * "://", a "//" or "www." start, "mailto:" or "tel:", a mail address, or a
+ * bare domain name. Such a word is dropped whole from a model's answer.
+ */
+function isAddress(word) {
+  if (word.includes('://') || /^(?:mailto|tel):/iu.test(word) || MAIL_ADDRESS.test(word)) return true;
+  const bare = word.replace(AROUND_A_WORD, '');
+  return bare.startsWith('//') || /^www\./iu.test(bare) || /(?<![\p{L}\p{N}])www\./iu.test(bare) || BARE_ADDRESS.test(bare);
+}
+const withoutAddresses = (line) => line.split(' ').filter((word) => !isAddress(word)).join(' ');
+
+
+/**
+ * An answer a model wrote from what it knows (answer_general), rebuilt as
+ * plain text of at most `max` characters, or null when nothing is left. The
+ * model is told to write plain sentences; this holds whatever it wrote:
+ *   - control and invisible characters are removed (NOT_IN_TEXT);
+ *   - a markdown link "[text](address)" becomes its text;
+ *   - "*" (but not one between two spaces: a multiplication sign), "_" and
+ *     backticks are removed, and what opens a heading, a quote
+ *     or a list item at the start of a line (a number and a dot stay: an
+ *     answer may begin with one);
+ *   - a word that is an address is dropped whole (isAddress: "://", "www.",
+ *     "mailto:", a mail address, a bare domain name with a common ending or
+ *     a path), also one that only appears once the marks are gone;
+ *   - whitespace is one space within a line, and a line with nothing left is
+ *     dropped. Lines stay lines: the asker's panel shows them; for the chat
+ *     the text goes through chatText as well.
+ * Cleaning a cleaned text changes nothing.
+ */
+function plainAnswer(value, max) {
+  if (typeof value !== 'string') return null;
+  // One pass: marks out, addresses out, spaces single. A line is done when a pass changes nothing
+  const pass = (line) => withoutAddresses(line.replace(MARKDOWN_LINK, '$1').replace(MARKDOWN_MARKS, '').replace(LINE_MARKS, ''))
+    .replace(/ +/gu, ' ').trim();
+  const lines = value.slice(0, MAX_PLAIN_INPUT_CHARS).normalize('NFC').split(LINE_BREAK).map((raw) => {
+    let line = raw.replace(/\s/gu, ' ').replace(NOT_IN_TEXT_ANYWHERE, '').replace(/ +/gu, ' ').trim();
+    for (let turn = 0; turn < MAX_PLAIN_PASSES; turn += 1) {
+      const next = pass(line);
+      if (next === line) return line;
+      line = next;
+    }
+    // Still changing after that many passes: built to get past the cleaning. Nothing of the line is kept
+    return pass(line) === line ? line : '';
+  }).filter((line) => line.length > 0);
+  const text = cutAtWord(lines.join('\n'), max).trim();
+  // Nothing anyone could read (marks, joiners): no answer
+  return /[\p{L}\p{N}]/u.test(text) ? text : null;
+}
+
+/**
+ * A general answer as the approval sheet shows it and as it is posted: the
+ * fixed first words, then the answer as one line for the chat; at most 500
+ * characters together. null when nothing is left of the answer.
+ */
+function generalChatBody(value) {
+  const text = chatText(value, MAX_CHAT_ANSWER_CHARS - GENERAL_PREFIX.length);
+  return text === null ? null : `${GENERAL_PREFIX}${text}`;
+}
+
 /**
  * Per tool:
  *   asked(args)     the record while it waits, and when it was declined, ran out or failed
@@ -204,6 +295,14 @@ const TOOL_TEXTS = Object.freeze({
   answer_from_meeting: Object.freeze({
     asked: () => 'Asked a question',
     done: () => 'Answered a question',
+    question: () => POST_ANSWER_QUESTION,
+    primary: () => POST_ANSWER_PRIMARY,
+    reply: () => 'Done: answered.',
+  }),
+  // A question about the world: the labels say that one was asked, never what
+  answer_general: Object.freeze({
+    asked: () => 'Asked a general question',
+    done: () => 'Answered a general question',
     question: () => POST_ANSWER_QUESTION,
     primary: () => POST_ANSWER_PRIMARY,
     reply: () => 'Done: answered.',
@@ -675,6 +774,7 @@ const STEPS = Object.freeze({
 const stepName = (args) => cleanName(args !== null && typeof args === 'object' ? args.name : null, MAX_STEP_NAME_CHARS);
 const TOOL_STEPS = Object.freeze({
   answer_from_meeting: () => STEPS.answering,
+  answer_general: () => STEPS.answering,
   summarize_so_far: () => STEPS.summarizing,
   post_to_chat: () => STEPS.posting,
   share_notes: () => STEPS.sharing,
@@ -760,6 +860,10 @@ module.exports = {
   TOO_MANY_WAITING_LABEL,
   cleanLine,
   chatText,
+  plainAnswer,
+  generalChatBody,
+  GENERAL_PREFIX,
+  MAX_GENERAL_ANSWER_CHARS,
   NOT_IN_TEXT,
   MAX_CHAT_ANSWER_CHARS,
   MAX_CHAT_MESSAGE_CHARS,

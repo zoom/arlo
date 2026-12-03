@@ -13,7 +13,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ### Available in Demo Mode:
 - **Live transcription** — Real-time via WebSocket; held in memory for the meeting so late or reconnecting panels can catch up
 - **Live notes** — Summary, decisions and action items, written from the stored transcript on a timer and shown to the people who brought Arlo in, and to everyone in the meeting who has Arlo open while one of them shares the notes
-- **Ask Arlo** — A typed question, answered from the stored transcript, private to the asker
+- **Ask Arlo** — A typed question, answered from the stored transcript, private to the asker; a general question (a fact, a date, a conversion) is answered from what the model knows and marked "Not from this meeting. May be wrong."
 - **Meeting record** — What was said and what happened since Arlo joined, for everyone in the meeting
 - **Real-time AI suggestions** — During active meetings (classic dashboard)
 - **Live AI summary generation** — From current transcript
@@ -145,7 +145,7 @@ This file is the short core. The detailed rules live in `docs/reference/`; the c
 Rules that hold everywhere (details in the files above):
 
 - **Nothing is posted to the meeting chat, and nothing else changes the meeting, unless an owner has seen exactly what will be posted or done and pressed the button on their own panel, or typed the request themselves in their own panel.** One exception, the owner's decision of 2026-12-02: an owner the server knows to be speaking (their panel's participant id on the transcript line, never a name) may, with "Act on my voice without asking first" on, have their own spoken request run at once for the tools marked `spoken` in the tool table: answers and lookups only they see, and fixed actions with an undo (share the notes, open them for everyone, a timer). Nothing a model wrote is posted that way. The transcript and every model's output are untrusted.
-- The model that picks a tool is shown the meeting's state as fixed sentences of the server (`services/agent/meetingState.js`), never its content: no transcript, notes, name or title. A pick it inferred from that state always gets the sheet; only an owner's own whole-sentence request runs without one.
+- The model that picks a tool is shown the meeting's state as fixed sentences of the server (`services/agent/meetingState.js`), never its content: no transcript, notes, name or title. The model that answers a general question (`answer_general`) gets the question, today's date and the asker's time zone, and nothing of the meeting. A pick it inferred from that state always gets the sheet; only an owner's own whole-sentence request runs without one.
 - Who is an owner is decided on the server. Notes go to owners only, and to everyone verified for the meeting only while `notesShared` is true.
 - What a model, GitHub or Zoom answers is rebuilt from known fields as capped plain text; a URL is built or checked by the server and again by the panel.
 - Logs, the meeting record, steps and the Dynamic Indicator never carry transcript text, names, user ids, tokens, titles or links.
@@ -157,6 +157,7 @@ Rules that hold everywhere (details in the files above):
 - `server.js` — Express app setup, middleware, route mounting, rate limiting
 - `config.js` — Environment variable validation
 - `lib/memoryStore.js` — In-memory user and token storage (NO DATABASE)
+- `lib/timeZone.js` — Whether a string a panel sent is a time zone name (for a general question; never logged or stored)
 - `storage/` — The meeting store (transcript segments and timeline per meeting). One in-memory implementation; a database implementation plugs in behind the same interface
 - `services/meetingLifecycle.js` — When a meeting's in-memory data is flushed
 - `services/meetingStreams.js` — The streams of each meeting, which one the transcript is taken from, and who ran one
@@ -241,7 +242,7 @@ This demo mode version prioritizes security by never storing customer data:
 - **Rate limiting** — Global, auth, and AI endpoint limits via `express-rate-limit`
 - **WebSocket auth** — verified meeting-access cookie required for all connections; it grants the meeting only. A socket is a signed-in user only through a valid session, re-checked whenever its user is read
 
-**Privacy Notice:** Arlo keeps a meeting's transcript and notes in memory while the meeting is running, and they are deleted when the meeting ends. Nothing is written to disk or kept between meetings. Transcript text is sent to the configured AI provider to produce notes and answers; that provider's retention terms apply to what it receives. In Zoom AI Services mode the notes and summaries are written by Zoom AI Services from the transcript, and questions to Arlo (and the classic dashboard's AI features) still send transcript text to OpenRouter. With `ZOOM_MCP_ENABLED`, a question about earlier meetings sends what Zoom returns about them (topics, times, Zoom's summaries) to OpenRouter to write the answer.
+**Privacy Notice:** Arlo keeps a meeting's transcript and notes in memory while the meeting is running, and they are deleted when the meeting ends. Nothing is written to disk or kept between meetings. Transcript text is sent to the configured AI provider to produce notes and answers; that provider's retention terms apply to what it receives. In Zoom AI Services mode the notes and summaries are written by Zoom AI Services from the transcript, and questions to Arlo (and the classic dashboard's AI features) still send transcript text to OpenRouter. A general question sends the question, today's date and the asker's time zone to OpenRouter, and nothing of the meeting. With `ZOOM_MCP_ENABLED`, a question about earlier meetings sends what Zoom returns about them (topics, times, Zoom's summaries) to OpenRouter to write the answer.
 
 ## Branch Information
 

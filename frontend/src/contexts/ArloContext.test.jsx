@@ -203,6 +203,32 @@ describe('ask', () => {
     expect(init.headers['Content-Type']).toBe('application/json');
   });
 
+  test.each([
+    ['the panel\'s time zone goes with the question', () => ({ timeZone: 'America/Denver' }), { question: 'When is the next holiday?', timeZone: 'America/Denver' }],
+    ['an empty zone is not sent', () => ({ timeZone: '' }), { question: 'When is the next holiday?' }],
+    ['a zone longer than 64 characters is not sent', () => ({ timeZone: 'x'.repeat(65) }), { question: 'When is the next holiday?' }],
+    ['a browser that cannot say its zone sends the question alone', () => { throw new RangeError('no'); }, { question: 'When is the next holiday?' }],
+  ])('%s', async (_name, resolved, sent) => {
+    const bodies = [];
+    await open({
+      [`POST ${arloPath('ask')}`]: ({ body }) => { bodies.push(body); return json({ answer: 'January 1.' }); },
+    });
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(resolved);
+    await act(async () => { await arlo.ask('When is the next holiday?'); });
+    expect(bodies).toEqual([sent]);
+  });
+
+  test.each([
+    ['a general answer says that it is one', { answer: 'January 1.', general: true }, { answer: 'January 1.', general: true }],
+    ['only the boolean counts', { answer: 'January 1.', general: 'true' }, { answer: 'January 1.' }],
+    ['an answer from the meeting is not general', { answer: 'March 3.', general: false }, { answer: 'March 3.' }],
+  ])('%s', async (_name, answered, expected) => {
+    await open({ [`POST ${arloPath('ask')}`]: () => json(answered) });
+    let result;
+    await act(async () => { result = await arlo.ask('When?'); });
+    expect(result).toEqual(expected);
+  });
+
   test('an empty or too long question is refused without a request', async () => {
     const fetchMock = await open();
     let empty; let long; let notText;

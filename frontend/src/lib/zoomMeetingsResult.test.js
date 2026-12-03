@@ -1,4 +1,6 @@
-import { parseZoomMeetingsResult, zoomAnswerChatMessage, meetingDay, sourcesLine } from './zoomMeetingsResult';
+import {
+  parseZoomMeetingsResult, zoomAnswerChatMessage, meetingDay, sourcesLine, GENERAL_ANSWER_MARKER,
+} from './zoomMeetingsResult';
 
 // Arlo's answer from past meetings, as the server sends it to one owner: read
 // as untrusted input and rebuilt from known fields.
@@ -50,6 +52,22 @@ test('an answer from this meeting that Arlo was asked aloud: the text, up to 400
   expect(parseZoomMeetingsResult({ kind: 'meeting_answer', answer: 'x'.repeat(4001) })).toBeNull();
   expect(parseZoomMeetingsResult({ kind: 'meeting_answer', answer: '  ' })).toBeNull();
   expect(zoomAnswerChatMessage({ kind: 'meeting_answer', answer: 'On Friday.', sources: [] })).toBe('Arlo: On Friday.');
+});
+
+test('an answer to a general question that Arlo was asked aloud: read as an answer from the meeting, under its own kind', () => {
+  expect(GENERAL_ANSWER_MARKER).toBe('Not from this meeting. May be wrong.');
+  expect(parseZoomMeetingsResult({ kind: 'general_answer', answer: 'January 1.\nNew Year\'s Day.', sources: [SOURCE], general: false, url: 'https://evil.example' }))
+    .toEqual({ kind: 'general_answer', answer: 'January 1.\nNew Year\'s Day.', sources: [] });
+  expect(parseZoomMeetingsResult({ kind: 'general_answer', answer: 'x'.repeat(4000) }).answer).toHaveLength(4000);
+  for (const answer of ['', '  ', 'x'.repeat(4001), 7, null, undefined, ['x'], { text: 'x' }]) {
+    expect(parseZoomMeetingsResult({ kind: 'general_answer', answer })).toBeNull();
+  }
+});
+
+test('what is posted for a general answer says that it is one, or nothing is posted', () => {
+  expect(zoomAnswerChatMessage({ kind: 'general_answer', answer: 'January 1.\nNew Year\'s Day.', sources: [] }))
+    .toBe('Arlo: From general knowledge: January 1. New Year\'s Day.');
+  expect(zoomAnswerChatMessage({ kind: 'general_answer', answer: 'x'.repeat(4000), sources: [] })).toBe('');
 });
 
 test('where an answer is from, in one line', () => {

@@ -1,7 +1,9 @@
 import React from 'react';
 import { useArlo } from '../../contexts/ArloContext';
 import { useZoomSdk } from '../../contexts/ZoomSdkContext';
-import { sourcesLine, zoomAnswerChatMessage, MEETING_ANSWER } from '../../lib/zoomMeetingsResult';
+import {
+  sourcesLine, zoomAnswerChatMessage, MEETING_ANSWER, GENERAL_ANSWER, GENERAL_ANSWER_MARKER,
+} from '../../lib/zoomMeetingsResult';
 import { PostResultToChat } from './GithubResult';
 import Button from '../ui/Button';
 
@@ -15,7 +17,9 @@ import Button from '../ui/Button';
  *
  * The same card shows an answer from this meeting's transcript to something
  * the owner asked Arlo aloud (`meeting_answer`: no sources, region "Arlo's
- * answer"): a spoken request has no Ask box to answer into.
+ * answer"): a spoken request has no Ask box to answer into. An answer to a
+ * general question asked aloud (`general_answer`) is shown the same way, with
+ * the fixed line under it that it is not from this meeting and may be wrong.
  *
  * Everything is rendered as text. "Post to chat" first shows the one message
  * that is then posted (the answer, as Arlo; never a meeting's topic): the
@@ -27,13 +31,15 @@ export default function ZoomMeetingsResult() {
   const { chatSupported } = useZoomSdk();
   if (!result) return null;
   const message = chatSupported ? zoomAnswerChatMessage(result) : '';
+  const fromPastMeetings = result.kind !== MEETING_ANSWER && result.kind !== GENERAL_ANSWER;
 
   return (
-    <section className="arlo-github" aria-label={result.kind === MEETING_ANSWER ? 'Arlo\'s answer' : 'From your Zoom meetings'}>
+    <section className="arlo-github" aria-label={fromPastMeetings ? 'From your Zoom meetings' : 'Arlo\'s answer'}>
       <div aria-live="polite">
         <p className="arlo-github-body" style={{ whiteSpace: 'pre-wrap' }}>{result.answer}</p>
         {/* Where it is from, in one line: a list of rows with the same generic topic said nothing more */}
         {result.sources.length > 0 && <p className="arlo-github-labels">{sourcesLine(result.sources)}</p>}
+        {result.kind === GENERAL_ANSWER && <p className="arlo-general-marker">{GENERAL_ANSWER_MARKER}</p>}
       </div>
       <div className="arlo-ask-answer-foot">
         <span className="arlo-muted">Only you see this.</span>

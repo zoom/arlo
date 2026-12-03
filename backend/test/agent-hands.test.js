@@ -405,7 +405,7 @@ test('the meeting is flushed: what waited ends as gone, and nothing is left', as
 test('what a panel announces: a Zoom role and the panel tools it can run, nothing else', () => {
   const read = readHandsAnnouncement;
   // without `state` (an older panel): taken, and what runs in the meeting is not known
-  const said = (zoomRole, can) => ({ zoomRole, can, state: null });
+  const said = (zoomRole, can) => ({ zoomRole, can, state: null, timeZone: null });
   assert.deepEqual(read({ zoomRole: 'host', can: ['post_to_chat', 'admit_from_waiting_room'] }), said('host', ['post_to_chat', 'admit_from_waiting_room']));
   assert.deepEqual(read({ zoomRole: 'coHost', can: [] }), said('coHost', []));
   assert.deepEqual(read({ zoomRole: 'panelist', can: ['post_to_chat'] }), said('panelist', ['post_to_chat']));
@@ -441,7 +441,7 @@ test('what a panel says is running: exactly four booleans, or the whole announce
     collaborate: false, sharingScreen: false, sharingArlo: false, timerRunning: false,
   };
   const with_ = (state) => ({ zoomRole: 'host', can: ['post_to_chat'], state });
-  assert.deepEqual(read(with_(off)), { zoomRole: 'host', can: ['post_to_chat'], state: off });
+  assert.deepEqual(read(with_(off)), { zoomRole: 'host', can: ['post_to_chat'], state: off, timeZone: null });
   const on = {
     collaborate: true, sharingScreen: true, sharingArlo: true, timerRunning: true,
   };

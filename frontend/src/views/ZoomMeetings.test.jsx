@@ -154,6 +154,65 @@ describe('an answer to something the owner asked Arlo aloud', () => {
   });
 });
 
+describe('an answer to a general question the owner asked Arlo aloud', () => {
+  const MARKER = 'Not from this meeting. May be wrong.';
+
+  test('on their notes screen, as text, with the line that it is not from this meeting', async () => {
+    const sdk = createZoomSdk();
+    await open({ sdk });
+    await send(result({ kind: 'general_answer', answer: 'January 1, <b>New Year\'s Day</b>.' }));
+    const region = await screen.findByRole('region', { name: 'Arlo\'s answer' });
+    expect(region.querySelector('.arlo-github-body').textContent).toBe('January 1, <b>New Year\'s Day</b>.');
+    expect(region.querySelector('b, a, ul')).toBeNull();
+    expect(within(region).getByText(MARKER)).toBeInTheDocument();
+    expect(within(region).getByText('Only you see this.')).toBeInTheDocument();
+    // What this owner posts themselves says where the answer is from, as the sheet's message does
+    await act(async () => { within(region).getByRole('button', { name: 'Post to chat' }).click(); });
+    await act(async () => { within(region).getByRole('button', { name: 'Post' }).click(); });
+    await waitFor(() => expect(sdk.sendMessageToChat).toHaveBeenCalledWith({ message: 'Arlo: From general knowledge: January 1, <b>New Year\'s Day</b>.' }));
+  });
+
+  test('an answer from the meeting or from past meetings has no such line', async () => {
+    await open();
+    await send(result({ kind: 'meeting_answer', answer: 'You ship on Friday.' }));
+    await screen.findByRole('region', { name: 'Arlo\'s answer' });
+    expect(screen.queryByText(MARKER)).not.toBeInTheDocument();
+    await send(result(RESULT));
+    await screen.findByRole('region', { name: 'From your Zoom meetings' });
+    expect(screen.queryByText(MARKER)).not.toBeInTheDocument();
+  });
+
+  test.each([
+    ['no answer', { kind: 'general_answer' }],
+    ['an empty answer', { kind: 'general_answer', answer: '  ' }],
+    ['an answer that is not text', { kind: 'general_answer', answer: { text: 'January 1.' } }],
+    ['an answer longer than 4000 characters', { kind: 'general_answer', answer: 'x'.repeat(4001) }],
+  ])('%s shows nothing', async (_name, value) => {
+    await open();
+    await send(result(value));
+    await screen.findByText(NOTES.summary);
+    expect(screen.queryByRole('region', { name: 'Arlo\'s answer' })).not.toBeInTheDocument();
+    expect(screen.queryByText(MARKER)).not.toBeInTheDocument();
+  });
+
+  test('"Close" takes the answer and the line away', async () => {
+    await open();
+    await send(result({ kind: 'general_answer', answer: 'January 1.' }));
+    const region = await screen.findByRole('region', { name: 'Arlo\'s answer' });
+    await act(async () => { within(region).getByRole('button', { name: 'Close' }).click(); });
+    expect(screen.queryByText(MARKER)).not.toBeInTheDocument();
+    expect(screen.queryByText('January 1.')).not.toBeInTheDocument();
+  });
+
+  test('never for a participant', async () => {
+    await open({ sdk: createZoomSdk({ role: 'attendee', screenName: 'Ben' }), state: PARTICIPANT });
+    await send(result({ kind: 'general_answer', answer: 'January 1.' }));
+    await screen.findByText(NOTES.summary);
+    expect(screen.queryByText(MARKER)).not.toBeInTheDocument();
+    expect(screen.queryByText('January 1.')).not.toBeInTheDocument();
+  });
+});
+
 describe('Settings: "Act on my voice without asking first"', () => {
   const SWITCH = 'Act on my voice without asking first';
   async function openSettings({ preferences = {}, put, signedIn = true } = {}) {

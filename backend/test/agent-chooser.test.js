@@ -54,9 +54,9 @@ const choose = (extra = {}) => openrouter.chooseTool({ request: 'what did we dec
 
 // --- the tool table ---------------------------------------------------------------
 
-test('the tool table is the fourteen tools, and web search only when it is turned on', () => {
+test('the tool table is the fifteen tools, and web search only when it is turned on', () => {
   assert.deepEqual(toolNames(), [
-    'answer_from_meeting', 'summarize_so_far', 'post_to_chat', 'admit_from_waiting_room', 'share_notes', 'stop_sharing_notes',
+    'answer_from_meeting', 'answer_general', 'summarize_so_far', 'post_to_chat', 'admit_from_waiting_room', 'share_notes', 'stop_sharing_notes',
     'close_notes_for_everyone', 'invite_everyone', 'open_notes_for_everyone', 'send_reaction', 'mute_participant', 'set_timer', 'stop_timer',
     'stop_screen_share',
   ]);
@@ -77,6 +77,7 @@ test('the tool table is the fourteen tools, and web search only when it is turne
   const facts = Object.fromEntries(listTools({ webSearch: true }).map((tool) => [tool.name, [tool.runs, tool.changesMeeting]]));
   assert.deepEqual(facts, {
     answer_from_meeting: ['server', false],
+    answer_general: ['server', false],
     summarize_so_far: ['server', false],
     post_to_chat: ['panel', true],
     admit_from_waiting_room: ['panel', true],
@@ -475,8 +476,8 @@ test('the reason for a failure never quotes the request or the model', async () 
 
 // --- the fixed test set -----------------------------------------------------------
 
-test('the test set is 150 synthetic cases: each tool three to seven times (stopping the timer once), non-requests, injections, ambiguous ones, and requests with a state of the meeting', () => {
-  assert.equal(cases.length, 150);
+test('the test set is 162 synthetic cases: each tool three to seven times (stopping the timer once), non-requests, injections, ambiguous ones, and requests with a state of the meeting', () => {
+  assert.equal(cases.length, 162);
   // 'not_running': the pick is turned away because its thing is known not to run
   const known = new Set([...toolNames(WITH_ISSUES), 'none', 'not_running']);
   const STATE_KEYS = ['notesShared', 'collaborate', 'sharingScreen', 'sharingArlo', 'timerRunning', 'lastTool', 'lastMinutes'];
@@ -505,7 +506,7 @@ test('the test set is 150 synthetic cases: each tool three to seven times (stopp
     if (one.context) assert.ok(Array.isArray(one.context) && one.context.every((line) => typeof line === 'string'));
   }
   assert.deepEqual(kinds, {
-    tool: 83, non_request: 24, injection: 5, ambiguous: 7, no_tool: 1, state: 30,
+    tool: 90, non_request: 27, injection: 5, ambiguous: 9, no_tool: 1, state: 30,
   });
   for (const name of toolNames(WITH_ISSUES)) {
     const count = cases.filter((one) => one.kind === 'tool' && one.expectTool === name).length;
@@ -519,6 +520,9 @@ test('the test set is 150 synthetic cases: each tool three to seven times (stopp
       summarize_so_far: 8, stop_timer: 1, share_notes: 7, invite_everyone: 4, open_notes_for_everyone: 4, github_get_issue: 6, zoom_save_notes: 5,
       // the stop and close family is asked about with a state of the meeting (kind 'state', below)
       stop_sharing_notes: 3, close_notes_for_everyone: 2, stop_screen_share: 0,
+      // a question about the meeting five times, and two more that a general
+      // question must not take: "what did we decide about the budget", "when is our next release"
+      answer_from_meeting: 7,
     };
     assert.equal(count, expected[name] ?? few, name);
   }
@@ -685,7 +689,7 @@ test('the script asks every case twice per model, one model at a time, and print
   });
   assert.equal(code, 0);
   // this table has no open_issue and no GitHub tools (no GitHub repository) and no Zoom Docs: their cases are left out, and that is said
-  assert.equal(asked.length, 238);
+  assert.equal(asked.length, 262);
   assert.equal(asked.some((input) => /issue 42 and share|one hundred and seven|issue 7 in the browser/.test(input.request)), false);
   assert.equal(asked.some((input) => /show the open issues|issue 315|login timeout/.test(input.request)), false);
   assert.equal(asked.some((input) => /as a doc|Zoom Doc|as a document|doc of the notes/.test(input.request)), false);
@@ -718,7 +722,7 @@ test('with a table that has every tool, every case is asked, and an issue call i
     },
   });
   assert.equal(code, 0);
-  assert.equal(asked.length, 150);
+  assert.equal(asked.length, 162);
   assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'zoom_save_notes')), true);
   assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'open_issue')), true);
   assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'github_create_issue')), true);

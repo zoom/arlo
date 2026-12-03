@@ -180,6 +180,25 @@
  *     or a log line. The notes' text goes to Zoom and to the owners' sheet,
  *     and nowhere else from here.
  *
+ * A general question (answer_general, "when is the next federal holiday") is
+ * about the world, not the meeting. One model call (`answerGeneral`) is given
+ * the question and the asker's time zone, and nothing of the meeting: the
+ * transcript is not read, so it is answered before anyone has spoken too.
+ *   - The zone is the one the asker's panel sent with a typed request, else
+ *     the one a panel of that person announced; for a spoken request the
+ *     panel of the owner the server knows to be speaking, else the first
+ *     owner's panel that announced one (`panelZones`). It goes to that one
+ *     model call and nowhere else: no log line, no record, no panel.
+ *   - What the model wrote is rebuilt as plain text (plainAnswer,
+ *     services/agent/texts.js: no link, no markdown, no control character)
+ *     and bounded, or there is no answer.
+ *   - It goes where an answer from the meeting goes: to the asker alone when
+ *     typed; to the speaking owner alone when their voice runs things
+ *     (`send.result`, kind 'general_answer'); otherwise, and whenever it was
+ *     asked for "in the chat", onto the sheet. There its body begins with
+ *     Arlo's own "From general knowledge: ", inside the 500 characters, and
+ *     approving posts exactly that body.
+ *
  * The notes feed a summary only when the result goes to an owner in private,
  * or while the notes are shared with everyone; otherwise the summary is
  * written from the transcript, which everyone in the meeting can read anyway.
@@ -203,6 +222,7 @@
  *   { status: 'refused', reason }  'invalid' | 'no_owner' | 'not_allowed' | 'busy' | 'rate_limited' | 'gone'
  *   { status: 'none' }             a spoken request no tool fits, or one nobody's panel could show
  *   { status: 'answered', tool, answer, action }  typed only: the text, for the asker
+ *                                  (`tool` 'answer_general': not from the meeting)
  *   { status: 'done', tool, reply, action, result? }  `reply`: a sentence for the asker's panel;
  *                                  `result`: what GitHub answered an owner's own typed read
  *   { status: 'waiting_approval', tool, action, askerIsAsked }  `askerIsAsked`: the sheet is on
@@ -231,6 +251,7 @@
  */
 const { newestLines } = require('../../lib/transcriptLines');
 const { cleanName } = require('../../lib/displayName');
+const { isTimeZone } = require('../../lib/timeZone');
 const {
   getTool, validateToolCall, applies, githubRepo, NO_TOOL_NAME,
 } = require('./tools');
@@ -248,6 +269,7 @@ const {
   issueSheetBody, createNotConfirmed, GITHUB_NOT_CONFIRMED, nobodyConnected,
   MAX_CHAT_ANSWER_CHARS, MAX_CHAT_MESSAGE_CHARS, MAX_SHEET_REQUEST_CHARS, MAX_SHEET_NAME_CHARS,
   STEPS, toolStep, DOC_LINK_LINE, zoomFailure, choiceLabel, notRunning, CHOICE_QUESTION, CHOICE_ASKED_LABEL,
+  plainAnswer, generalChatBody, MAX_GENERAL_ANSWER_CHARS,
 } = require('./texts');
 
 const MAX_ID_CHARS = 256;
@@ -277,6 +299,8 @@ const MAX_SHEET_OWNERS = 50;
 const MAX_ALSO_PICKED = 2;
 // The panels whose claims about what runs are looked at: more than a meeting's owners have open
 const MAX_STATE_PANELS = 50;
+// The panels whose time zone is looked at for a general question
+const MAX_ZONE_PANELS = 50;
 const CODE = /^[a-z_]{1,40}$/;
 // Why a model's answer picked no tool (services/openrouter.js readToolChoice),
 // and what ended the hearing of a spoken request (services/agent/commandDetector.js):
@@ -290,7 +314,7 @@ const viaConnector = (tool) => tool.connector === 'github' || tool.connector ===
 /** Saving to Zoom Docs: as the one owner who agreed, with their own Zoom sign-in. */
 const viaZoom = (tool) => tool.connector === 'zoom';
 /** Whether this call asks for what Arlo writes (an answer, a summary) to be put in the meeting chat. */
-const postsWhatItWrites = (tool, args) => (tool.name === 'summarize_so_far' || tool.name === 'answer_from_meeting')
+const postsWhatItWrites = (tool, args) => (tool.name === 'summarize_so_far' || tool.name === 'answer_from_meeting' || tool.name === 'answer_general')
   && isPlainObject(args) && args.post === true;
 /** Whether people in the meeting see an effect, or something outside it is written. */
 const changes = (tool) => tool.changesMeeting === true || tool.changesOutside === true;
@@ -318,8 +342,11 @@ const defaultSchedule = (fn, ms) => {
 
 /**
  * A request rebuilt from its known fields, or null when it is not one.
- * Typed: askedBy { userId, name? }. Spoken: askedBy { speakerId?, speakerLabel? },
- * and `closedBy` (what ended the hearing, services/agent/commandDetector.js).
+ * Typed: askedBy { userId, name? }, and `timeZone`, the zone the asker's panel
+ * sent with the request (lib/timeZone.js; anything that is not a zone name
+ * counts as none). Spoken: askedBy { speakerId?, speakerLabel? }, and
+ * `closedBy` (what ended the hearing, services/agent/commandDetector.js); a
+ * spoken request has no zone of its own.
  */
 function readRequest(raw) {
   if (!isPlainObject(raw) || typeof raw.text !== 'string' || raw.text.length > MAX_REQUEST_CHARS) return null;
@@ -328,7 +355,13 @@ function readRequest(raw) {
   if (raw.channel === 'panel') {
     if (!isId(raw.askedBy.userId)) return null;
     return {
-      text, channel: 'panel', userId: raw.askedBy.userId, name: cleanName(raw.askedBy.name) || null, speaker: null,
+      text,
+      channel: 'panel',
+      userId: raw.askedBy.userId,
+      name: cleanName(raw.askedBy.name) || null,
+      speaker: null,
+      // For a general question only; never logged, recorded or sent to a panel
+      timeZone: isTimeZone(raw.timeZone) ? raw.timeZone : null,
     };
   }
   if (raw.channel === 'voice') {
@@ -339,6 +372,7 @@ function readRequest(raw) {
       userId: null,
       name: speakerLabel === NO_SPEAKER_NAME ? null : cleanName(speakerLabel) || null,
       speaker: { speakerId: stringOrNull(raw.askedBy.speakerId), speakerLabel },
+      timeZone: null,
       // What ended the hearing: one of six words, for the log only
       closedBy: CLOSED_BY.has(raw.closedBy) ? raw.closedBy : null,
     };
@@ -365,6 +399,14 @@ function createAgent({
   panelStates = () => [],
   // ({ question, lines, signal }) -> Promise<string>
   answer,
+  // ({ question, timeZone, signal }) -> Promise<string>: a question about the world, answered by a
+  // model from what it knows. It is given the question and the asker's time zone (a zone name or
+  // null) and nothing of the meeting: no transcript, notes, name or title. null: not built in
+  answerGeneral = null,
+  // (meetingId, userIds) -> the time zone each open panel of these people announced:
+  // [{ userId, timeZone: string | null }] (`arlo.hands`, services/websocket.js handsPanels).
+  // Read for a general question only; never logged, recorded or sent to a panel
+  panelZones = () => [],
   // ({ question, meetings: [{ topic, startedAt, durationMinutes, summary }], signal }) -> Promise<string>:
   // a question answered from one owner's past Zoom meetings. null: not on this deployment
   answerPast = null,
@@ -930,6 +972,69 @@ function createAgent({
   }
 
   /**
+   * The time zones these people's open panels announced, in the panels'
+   * order: [{ userId, timeZone }], only entries of these people with a zone
+   * name. A lookup that fails gives none. Never throws.
+   */
+  function zonesOf(meetingId, userIds) {
+    try {
+      const said = panelZones(meetingId, userIds);
+      return (Array.isArray(said) ? said.slice(0, MAX_ZONE_PANELS) : [])
+        .filter((one) => isPlainObject(one) && userIds.includes(one.userId) && isTimeZone(one.timeZone))
+        .map((one) => ({ userId: one.userId, timeZone: one.timeZone }));
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * The time zone a general question is answered for, or null when none is
+   * known. Typed: the one the asker's panel sent with the request, else the
+   * one a panel of that same person announced; never anyone else's. Spoken:
+   * the panel of the owner the server knows to be speaking, else the first
+   * owner's panel that announced one (the people in a meeting are mostly not
+   * far apart, and the answer names the place it assumed).
+   */
+  function zoneFor(meetingId, req) {
+    if (req.channel === 'panel') {
+      if (req.timeZone !== null) return req.timeZone;
+      const own = zonesOf(meetingId, [req.userId]);
+      return own.length > 0 ? own[0].timeZone : null;
+    }
+    const zones = zonesOf(meetingId, ownersOf(meetingId));
+    if (zones.length === 0) return null;
+    const speaker = speakingOwner(meetingId, req);
+    return (zones.find((one) => one.userId === speaker) || zones[0]).timeZone;
+  }
+
+  /**
+   * A general question answered by a model from what it knows:
+   * { ok: true, text, general: true } or { ok: false, code }. The model is
+   * given the question and the asker's time zone and nothing of the meeting:
+   * the transcript is not read here, so a meeting where nobody has spoken is
+   * answered like any other. What comes back is untrusted: rebuilt as plain
+   * text (no link, no markdown, no control character) and bounded, or it is
+   * no answer. `general` marks it for whoever passes it on: it is said not
+   * to be from the meeting wherever it is shown or posted.
+   */
+  async function generalAnswer(ctx) {
+    const {
+      meetingId, state, args, req,
+    } = ctx;
+    if (typeof answerGeneral !== 'function') return { ok: false, code: 'unsupported' };
+    if (!isPlainObject(args) || typeof args.question !== 'string') return { ok: false, code: 'unsupported' };
+    try {
+      const timeZone = zoneFor(meetingId, req);
+      const written = await limited((signal) => answerGeneral({ question: args.question, timeZone, signal }), runLimitMs, state);
+      const text = plainAnswer(written, MAX_GENERAL_ANSWER_CHARS);
+      return text === null ? { ok: false, code: 'model_error' } : { ok: true, text, general: true };
+    } catch (error) {
+      if (error && error.code === 'timeout') return { ok: false, code: 'timeout' };
+      return { ok: false, code: error && error.code === 'rate_limited' ? 'model_rate_limited' : 'model_error' };
+    }
+  }
+
+  /**
    * Do what the tool does: { ok: true, text? } or { ok: false, code }. Never
    * throws. `action`: the stored action, for a tool that tells a result itself.
    */
@@ -951,6 +1056,9 @@ function createAgent({
         case 'answer_from_meeting':
           // From the transcript only, which everyone in the meeting can read
           return await answerWith(meetingId, args.question);
+        case 'answer_general':
+          // From what a model knows: nothing of the meeting is read or sent
+          return await generalAnswer(ctx);
         case 'summarize_so_far': {
           const fromNotes = notesMayFeed(meetingId, req, asker) ? summaryFromNotes(meetingId) : null;
           return fromNotes !== null ? { ok: true, text: fromNotes } : await summaryWith(meetingId);
@@ -1402,8 +1510,13 @@ function createAgent({
     if (!roomForSheet(meetingId)) return ended(ctx, action, { ok: false, code: 'busy' });
     const result = await runTool(ctx, null);
     if (!alive()) return GONE;
-    // What a model wrote is untrusted: one line of plain text, bounded, or nothing
-    const body = result.ok && typeof result.text === 'string' ? chatText(result.text, MAX_CHAT_ANSWER_CHARS) : null;
+    // What a model wrote is untrusted: one line of plain text, bounded, or nothing.
+    // An answer that is not from the meeting says so in its first words: they
+    // are part of the body the owners see, and so of what is posted
+    let body = null;
+    if (result.ok && typeof result.text === 'string') {
+      body = result.general === true ? generalChatBody(result.text) : chatText(result.text, MAX_CHAT_ANSWER_CHARS);
+    }
     if (body === null) return ended(ctx, action, result.ok ? { ok: false, code: 'empty' } : result);
     return askOwners(ctx, { action, body });
   }
@@ -1483,7 +1596,8 @@ function createAgent({
       // An answer or a summary a model wrote: untrusted, text only, bounded
       const answer = cut(result.text.trim(), MAX_ANSWER_CHARS);
       if (answer.length === 0) return ended(ctx, action, { ok: false, code: 'empty' });
-      tellResult(meetingId, ownerId, action.id, { kind: 'meeting_answer', answer });
+      // Not from the meeting: the panel says so under it
+      tellResult(meetingId, ownerId, action.id, { kind: result.general === true ? 'general_answer' : 'meeting_answer', answer });
     } else if (result.ok && isPlainObject(result.result)) {
       tellResult(meetingId, ownerId, action.id, result.result);
     }

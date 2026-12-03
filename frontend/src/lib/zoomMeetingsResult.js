@@ -24,6 +24,14 @@ export const ZOOM_MEETINGS_ANSWER = 'zoom_meetings_answer';
 // An answer from this meeting's transcript to something the owner asked Arlo aloud:
 // { kind: 'meeting_answer', answer } (4000 characters at most, no sources)
 export const MEETING_ANSWER = 'meeting_answer';
+// An answer to a general question the owner asked Arlo aloud, written by a
+// model from what it knows and nothing of this meeting: { kind: 'general_answer', answer }
+// (read as a meeting answer is: plain text, 4000 characters at most, no sources)
+export const GENERAL_ANSWER = 'general_answer';
+// Under a general answer wherever one is shown: fixed words
+export const GENERAL_ANSWER_MARKER = 'Not from this meeting. May be wrong.';
+// What this owner posts of a general answer says where it is from, as the server's sheet does
+const GENERAL_CHAT_PREFIX = 'From general knowledge: ';
 export const ZOOM_MEETINGS_LIMITS = Object.freeze({ answer: 1500, meetingAnswer: 4000, topic: 200, sources: 3 });
 // Text longer than this is not looked at
 const MAX_RAW_CHARS = 20000;
@@ -36,6 +44,8 @@ const NOT_SHOWN = /(?![\u200C\u200D])[\p{Cf}\p{Co}\p{Cn}\p{Cs}]/gu;
 const BREAKS = /[\t\n\v\f\r\u0085\p{Zl}\p{Zp}]/gu;
 const LINE_BREAKS = /\r\n?|[\n\v\f\u0085\p{Zl}\p{Zp}]/gu;
 const CONTROLS = /\p{Cc}/gu;
+
+const POSTED_KINDS = new Set([ZOOM_MEETINGS_ANSWER, MEETING_ANSWER, GENERAL_ANSWER]);
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const oneLine = (value) => value.replace(BREAKS, ' ').replace(CONTROLS, '').replace(NOT_SHOWN, '').replace(/\s+/gu, ' ').trim();
@@ -72,9 +82,9 @@ function answerOf(value, max) {
 /** The result as this panel may show it, or null. */
 export function parseZoomMeetingsResult(value) {
   if (!isObject(value)) return null;
-  if (value.kind === MEETING_ANSWER) {
+  if (value.kind === MEETING_ANSWER || value.kind === GENERAL_ANSWER) {
     const own = answerOf(value.answer, ZOOM_MEETINGS_LIMITS.meetingAnswer);
-    return own === null ? null : { kind: MEETING_ANSWER, answer: own, sources: [] };
+    return own === null ? null : { kind: value.kind, answer: own, sources: [] };
   }
   if (value.kind !== ZOOM_MEETINGS_ANSWER) return null;
   const answer = answerOf(value.answer, ZOOM_MEETINGS_LIMITS.answer);
@@ -104,13 +114,13 @@ export function sourcesLine(sources) {
 
 /**
  * What "Post to chat" posts for a result (already parsed): the answer on one
- * line, as Arlo. Never a meeting's topic. '' when there is nothing this panel
- * would post.
+ * line, as Arlo (a general answer after "From general knowledge: "). Never a
+ * meeting's topic. '' when there is nothing this panel would post.
  */
 export function zoomAnswerChatMessage(result) {
-  if ((result?.kind !== ZOOM_MEETINGS_ANSWER && result?.kind !== MEETING_ANSWER) || typeof result.answer !== 'string') return '';
+  if (!POSTED_KINDS.has(result?.kind) || typeof result.answer !== 'string') return '';
   const line = oneLine(result.answer);
   if (line.length === 0) return '';
-  const message = `Arlo: ${line}`;
+  const message = `Arlo: ${result.kind === GENERAL_ANSWER ? GENERAL_CHAT_PREFIX : ''}${line}`;
   return message.length <= CHAT_MESSAGE_MAX_CHARS ? message : '';
 }

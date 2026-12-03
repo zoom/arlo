@@ -69,6 +69,24 @@ describe('what the panel says it can do', () => {
     expect(sent.indexOf('subscribe')).toBeLessThan(sent.indexOf('arlo.hands'));
   });
 
+  test('the panel\'s time zone goes with what it can do', async () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({ timeZone: 'America/Denver' });
+    await openAsOwner();
+    await waitFor(() => expect(hands()).toHaveLength(1));
+    expect(hands()[0].payload).toEqual({ zoomRole: 'host', can: HOST_HANDS, state: IDLE, timeZone: 'America/Denver' });
+  });
+
+  test.each([
+    ['an empty zone', () => ({ timeZone: '' })],
+    ['a zone longer than 64 characters', () => ({ timeZone: 'x'.repeat(65) })],
+    ['a browser that cannot say its zone', () => { throw new RangeError('no'); }],
+  ])('%s: the announcement has no time zone', async (_name, resolved) => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(resolved);
+    await openAsOwner();
+    await waitFor(() => expect(hands()).toHaveLength(1));
+    expect(hands()[0].payload).toEqual({ zoomRole: 'host', can: HOST_HANDS, state: IDLE });
+  });
+
   test('nothing is announced before the server spoke on the socket', async () => {
     mockFetch({ [arloPath('state')]: () => json({ ...ARLO_ABSENT, ...OWNER }) });
     renderInMeeting();

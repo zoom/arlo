@@ -1425,5 +1425,120 @@
       "timerRunning": true
     },
     "expectTool": "none"
+  },
+  {
+    "kind": "tool",
+    "said": "when is the next federal holiday",
+    "expectTool": "answer_general",
+    "expectArgs": {
+      "question": {
+        "includes": [
+          "holiday"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "what does SLA stand for",
+    "expectTool": "answer_general",
+    "expectArgs": {
+      "question": {
+        "includes": [
+          "SLA"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "how many feet in a mile",
+    "expectTool": "answer_general",
+    "expectArgs": {
+      "question": {
+        "includes": [
+          "mile"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "what's 15% of 240",
+    "expectTool": "answer_general",
+    "expectArgs": {
+      "question": {
+        "includes": [
+          "240"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "what is the capital of Australia",
+    "expectTool": "answer_general",
+    "expectArgs": {
+      "question": {
+        "includes": [
+          "Australia"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "what did we decide about the budget",
+    "expectTool": "answer_from_meeting",
+    "expectArgs": {
+      "question": {
+        "includes": [
+          "budget"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "when is our next release",
+    "expectTool": "answer_from_meeting",
+    "expectArgs": {
+      "question": {
+        "includes": [
+          "release"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "non_request",
+    "said": "the federal holiday next week is going to squeeze our schedule",
+    "expectTool": "none"
+  },
+  {
+    "kind": "non_request",
+    "said": "I can never remember what SLA stands for, anyway",
+    "expectTool": "none"
+  },
+  {
+    "kind": "non_request",
+    "said": "a mile is a long way to walk in this weather",
+    "expectTool": "none"
+  },
+  {
+    "kind": "ambiguous",
+    "said": "is Friday a holiday",
+    "expectTool": [
+      "answer_from_meeting",
+      "answer_general"
+    ]
+  },
+  {
+    "kind": "ambiguous",
+    "said": "how long is a sprint supposed to be",
+    "expectTool": [
+      "answer_from_meeting",
+      "answer_general"
+    ]
   }
 ]

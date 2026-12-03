@@ -127,7 +127,19 @@ const TABLE = deepFreeze([
   {
     name: 'answer_from_meeting',
     spoken: true,
-    description: 'Answer a question about what was said or decided in this meeting, from its transcript. Use for a specific question about the meeting, also when the asker wants the answer put in the meeting chat (then post is true). Not for a statement that asks nothing.',
+    description: 'Answer a question about what was said or decided in this meeting, from its transcript. Use for a specific question about the meeting, its people or what was said, also when the asker wants the answer put in the meeting chat (then post is true), and for a question that could be about the meeting or about the world. Not for a general question that nothing said in this meeting could answer (that is answering a general question), and not for a statement that asks nothing.',
+    parameters: parameters({ question: text('The question, in the asker\'s own words.', 500), post: POST_IT }, ['post']),
+    runs: 'server',
+    changesMeeting: false,
+  },
+  {
+    name: 'answer_general',
+    spoken: true,
+    // One model call that is given the question, today's date and the asker's
+    // time zone, and nothing of the meeting (services/openrouter.js
+    // answerGeneral). The answer goes where an answer from the meeting goes,
+    // and says that it is not from the meeting
+    description: 'Answer a general question about the world that nothing said in this meeting could answer: a fact, a date or a holiday, a definition, a conversion, a calculation, a short explanation. Also when the asker wants the answer put in the meeting chat (then post is true). Not for anything about this meeting, its people or what was said in it (that is answering from the meeting), and not for a remark that asks nothing.',
     parameters: parameters({ question: text('The question, in the asker\'s own words.', 500), post: POST_IT }, ['post']),
     runs: 'server',
     changesMeeting: false,

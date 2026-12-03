@@ -246,7 +246,7 @@ test('open_doc is a hand and no tool: announced and run only where notes are sav
   assert.deepEqual(handNames(ON), [...PANEL_TOOL_NAMES, 'open_doc']);
   assert.deepEqual(handNames({ zoomDocs: false }), [...PANEL_TOOL_NAMES]);
   assert.deepEqual(handNames(), [...PANEL_TOOL_NAMES]);
-  assert.deepEqual(readHandsAnnouncement({ zoomRole: 'attendee', can: ['open_doc'] }, ON), { zoomRole: 'attendee', can: ['open_doc'], state: null });
+  assert.deepEqual(readHandsAnnouncement({ zoomRole: 'attendee', can: ['open_doc'] }, ON), { zoomRole: 'attendee', can: ['open_doc'], state: null, timeZone: null });
   // the flag is off in this process: the name is not one, and the announcement is refused as a whole
   assert.equal(readHandsAnnouncement({ zoomRole: 'attendee', can: ['post_to_chat', 'open_doc'] }), null);
   assert.equal(readHandsAnnouncement({ zoomRole: 'attendee', can: ['open_doc'] }, { zoomDocs: false }), null);
@@ -257,7 +257,7 @@ test('open_doc is a hand and no tool: announced and run only where notes are sav
   ];
   assert.equal(twelve.length, 12);
   assert.deepEqual([...twelve].sort(), [...handNames(ON)].sort());
-  assert.deepEqual(readHandsAnnouncement({ zoomRole: 'host', can: twelve }, ON), { zoomRole: 'host', can: twelve, state: null });
+  assert.deepEqual(readHandsAnnouncement({ zoomRole: 'host', can: twelve }, ON), { zoomRole: 'host', can: twelve, state: null, timeZone: null });
   assert.equal(readHandsAnnouncement({ zoomRole: 'host', can: [...twelve, 'post_to_chat'] }, ON), null);
   assert.equal(readHandsAnnouncement({ zoomRole: 'host', can: [...twelve.slice(0, 11), 'zoom_save_notes'] }, ON), null);
   // the panel reports as for opening an issue

@@ -14,6 +14,7 @@ import { readThinkingStep, readThinkingChannel } from '../lib/thinkingStep';
 import { parseGithubResult } from '../lib/githubResult';
 import { parseZoomResult } from '../lib/zoomResult';
 import { parseZoomMeetingsResult } from '../lib/zoomMeetingsResult';
+import { panelTimeZone } from '../lib/timeZone';
 import { useZoomSdk } from './ZoomSdkContext';
 import { useServerSettings } from './ServerSettingsContext';
 
@@ -134,7 +135,10 @@ import { useServerSettings } from './ServerSettingsContext';
  *   indicator never gets the step: everyone in the meeting sees it.
  * - `ask` answers { answer } or { answer, action: { id, tool, status } } when
  *   the request was something to do: status 'done', 'failed' or
- *   'waiting_approval'. `id` is the action's, as in `actions`.
+ *   'waiting_approval'. `id` is the action's, as in `actions`. With
+ *   `general: true` when the server says the answer is not from this meeting
+ *   (a general question, answered from what the model knows). The panel's
+ *   time zone goes with the question when the browser names one.
  *
  * Nothing here is logged: state, notes, questions and answers are meeting content.
  */
@@ -834,7 +838,9 @@ export function ArloProvider({ children }) {
   // by an owner, and again when the Zoom role, the abilities or what the panel
   // knows about the meeting (`state`: four booleans) change. Someone who
   // announced and is no longer an owner (or whose meeting is over) clears it,
-  // and says nothing about the meeting.
+  // and says nothing about the meeting. An owner's announcement also names
+  // the panel's time zone when the browser names one (lib/timeZone.js), for
+  // an answer to something said aloud.
   const hands = useMemo(
     () => handsFor({
       chatSupported, waitingRoomSupported, invitationSupported, reactionSupported, muteSupported, openUrlSupported, githubRepo,
@@ -856,7 +862,10 @@ export function ArloProvider({ children }) {
     if (!ws || liveSocket !== ws || ws.readyState !== SOCKET_OPEN) return;
     const sent = handsSentRef.current.socket === ws ? handsSentRef.current.json : null;
     if (!hasHands && sent === null) return;
-    const payload = hasHands ? { zoomRole, can: hands, state: handsState } : { zoomRole, can: [] };
+    const timeZone = hasHands ? panelTimeZone() : null;
+    const payload = hasHands
+      ? { zoomRole, can: hands, state: handsState, ...(timeZone !== null && { timeZone }) }
+      : { zoomRole, can: [] };
     const json = JSON.stringify(payload);
     if (json === sent) return;
     try {
@@ -1074,12 +1083,14 @@ export function ArloProvider({ children }) {
     if (askingRef.current) return { error: ASK_MESSAGES.busy };
     askingRef.current = true;
     setAsking(true);
+    // For a date in the answer: this person's zone, when the browser names one
+    const timeZone = panelTimeZone();
     try {
       const res = await fetch(arloUrl(id, 'ask'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ question: text }),
+        body: JSON.stringify({ question: text, ...(timeZone !== null && { timeZone }) }),
       });
       // The server's own error text is not shown: short, known messages only
       if (!res.ok) return { error: ASK_MESSAGES[res.status] || ASK_MESSAGES.failed };
@@ -1102,7 +1113,13 @@ export function ArloProvider({ children }) {
       const known = typeof actionId === 'string' && actionId.length > 0 && actionId.length <= MAX_ACTION_ID_CHARS
         && typeof tool === 'string' && tool.length > 0 && tool.length <= MAX_TOOL_CHARS
         && ASK_ACTION_STATUSES.has(status);
-      return { answer, ...(known && { action: { id: actionId, tool, status } }), ...(inResult && { inResult: true }) };
+      return {
+        answer,
+        // Only the server's own `true` marks an answer as not from this meeting
+        ...(data.general === true && { general: true }),
+        ...(known && { action: { id: actionId, tool, status } }),
+        ...(inResult && { inResult: true }),
+      };
     } catch {
       return { error: ASK_MESSAGES.failed };
     } finally {
