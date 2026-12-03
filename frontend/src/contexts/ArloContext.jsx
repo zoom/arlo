@@ -229,7 +229,7 @@ const arloUrl = (meetingId, name) => `/api/meetings/by-zoom-id/${encodeURICompon
 export function ArloProvider({ children }) {
   const {
     ws, meetingId, verifiedMeetingId, meetingAccess, meetingEnded, leftMeeting, lastMeetingId, switchingMeeting,
-    setRecordRetained, setArloThinking, setArloWaiting, reportArloDid,
+    setRecordRetained, setArloThinking, setArloThinkingStep, setArloWaiting, reportArloDid,
   } = useMeeting();
   // The id for everything asked of the server and accepted from it; none before
   // access is verified or out of the meeting
@@ -400,28 +400,33 @@ export function ArloProvider({ children }) {
   // what GitHub answered, or the Zoom Doc the notes were saved to. One this
   // panel may not show (lib/githubResult.js, lib/zoomResult.js) changes
   // nothing; one it may show takes the place of the one before, of either kind
+  // Answers whether the result is shown. There is one place for what Arlo
+  // last answered or found: a result that is shown stands there alone, and
+  // the Ask box then shows no sentence of its own beside it
   const takeResult = useCallback((value) => {
-    if (stateRef.current.role !== 'owner' || !signedInRef.current || endedRef.current) return;
+    if (stateRef.current.role !== 'owner' || !signedInRef.current || endedRef.current) return false;
     const fromGithub = parseGithubResult(value, githubRepoRef.current);
     if (fromGithub !== null) {
       setGithubResult(fromGithub);
       setZoomDocResult(null);
       setZoomMeetingsResult(null);
-      return;
+      return true;
     }
     const fromZoom = parseZoomResult(value);
     if (fromZoom !== null) {
       setZoomDocResult(fromZoom);
       setGithubResult(null);
       setZoomMeetingsResult(null);
-      return;
+      return true;
     }
     const fromMeetings = parseZoomMeetingsResult(value);
     if (fromMeetings !== null) {
       setZoomMeetingsResult(fromMeetings);
       setGithubResult(null);
       setZoomDocResult(null);
+      return true;
     }
+    return false;
   }, []);
   const dismissZoomMeetingsResult = useCallback(() => setZoomMeetingsResult(null), []);
   const dismissGithubResult = useCallback(() => setGithubResult(null), []);
@@ -992,13 +997,20 @@ export function ArloProvider({ children }) {
       }
       const answer = data.answer.trim().slice(0, MAX_ANSWER_CHARS);
       // What Arlo found or did on GitHub, for the same meeting it was asked in
-      if (data.result !== undefined && serverMeetingIdRef.current === id) takeResult(data.result);
+      // A result that is shown is the answer on the screen: once, in one place
+      const inResult = data.result !== undefined && serverMeetingIdRef.current === id && takeResult(data.result) === true;
+      // A plain answer takes that place from an earlier result
+      if (!inResult) {
+        setGithubResult(null);
+        setZoomDocResult(null);
+        setZoomMeetingsResult(null);
+      }
       // The request was something to do: how it stands
       const { id: actionId, tool, status } = data.action ?? {};
       const known = typeof actionId === 'string' && actionId.length > 0 && actionId.length <= MAX_ACTION_ID_CHARS
         && typeof tool === 'string' && tool.length > 0 && tool.length <= MAX_TOOL_CHARS
         && ASK_ACTION_STATUSES.has(status);
-      return known ? { answer, action: { id: actionId, tool, status } } : { answer };
+      return { answer, ...(known && { action: { id: actionId, tool, status } }), ...(inResult && { inResult: true }) };
     } catch {
       return { error: ASK_MESSAGES.failed };
     } finally {
@@ -1106,6 +1118,12 @@ export function ArloProvider({ children }) {
   useEffect(() => {
     setArloThinking(thinkingAloud);
   }, [thinkingAloud, setArloThinking]);
+  // The step of a request said aloud goes with it; the indicator shows it only
+  // when it is one of its own fixed sentences (never a name or a number)
+  const stepAloud = thinkingAloud ? thinkingStep : null;
+  useEffect(() => {
+    setArloThinkingStep?.(stepAloud);
+  }, [stepAloud, setArloThinkingStep]);
   const shownActions = switchingMeeting ? NO_ACTIONS : actions;
   // Only for an owner, and not about a meeting that is over
   const resultsHidden = switchingMeeting || role !== 'owner' || !isAuthenticated || meetingOver;

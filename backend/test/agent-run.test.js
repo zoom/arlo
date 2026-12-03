@@ -96,7 +96,10 @@ function setup(options = {}) {
     choose: (input) => { const { signal, ...given } = input; t.signals.push(signal); t.chosen.push(given); return t.choose(input); },
     answer: (input) => { const { signal, ...given } = input; t.signals.push(signal); t.answered.push(given); return t.answer(input); },
     shareNotes: (meetingId, userId) => { t.shared.push([meetingId, userId]); return t.share(); },
-    isVerifiedOwnerSpeaker: (meetingId, speaker) => t.verified(meetingId, speaker),
+    // Who speaks is known by the participant id an owner's panel reported; here "Act on
+    // my voice" is off, so what a known owner says still gets the sheet (agent-voice-owner.test.js has it on)
+    speakerOwnerId: (meetingId, speaker) => (t.verified(meetingId, speaker) ? t.owners[0] : null),
+    actsOnVoice: () => false,
     hasOwnerPanel: (meetingId, ownerUserIds) => { t.panelAsked.push([meetingId, ownerUserIds]); return t.panelOpen(); },
     send: {
       thinking: (meetingId, userIds, on, detail) => {

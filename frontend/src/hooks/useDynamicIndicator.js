@@ -1,7 +1,7 @@
 import {
   useCallback, useEffect, useRef, useState,
 } from 'react';
-import { indicatorState, hasDidText } from '../lib/dynamicIndicator';
+import { indicatorState, hasDidText, countdownFrom, INDICATOR_GUESSES } from '../lib/dynamicIndicator';
 
 /** Changes of state within this time are one call to Zoom: the last one. */
 export const COALESCE_MS = 250;
@@ -39,9 +39,11 @@ const UNKNOWN = Symbol('unknown');
  * A style Zoom refuses: the same text is sent again without one, and this
  * panel sends text only from then on. A refused text is logged and left.
  *
- * While a timer this panel started runs, nothing is sent: a status text might
- * end the countdown (not known). When the timer is over the state of that
- * moment is set, whatever was shown before; a panel that has no state to show
+ * While a timer this panel started runs, a status text alone might end the
+ * countdown (not known), so every status is sent with the countdown started
+ * again at the time that is left, and "Arlo is transcribing" is said as
+ * "Timer". Nothing is sent in a countdown's last seconds. When the timer is
+ * over the state of that moment is set, whatever was shown before; a panel that has no state to show
  * (it does not own the indicator) takes the indicator down instead, unless a
  * "stop the timer" did that already. The stream this panel started stopping
  * ends the timer with it.
@@ -79,8 +81,11 @@ export function useDynamicIndicator({
   /** Ask Zoom for the state of this moment, when it is not what was asked last. */
   const apply = useCallback(() => {
     const sdk = sdkRef.current;
-    if (!supportedRef.current || !sdk || timed()) return;
+    if (!supportedRef.current || !sdk) return;
     const now = stateRef.current;
+    const counting = timed();
+    // A panel with no status of its own leaves a countdown alone; so does any panel in its last seconds
+    if (counting && (now === null || timerRef.current.remainingSeconds() < INDICATOR_GUESSES.timerResendMinSeconds)) return;
     const signature = signatureOf(now, textOnlyRef.current);
     if (signature === shownRef.current) return;
     if (now === null) {
@@ -88,13 +93,18 @@ export function useDynamicIndicator({
       return;
     }
     shownRef.current = signature;
-    const { text } = now;
+    // Beside a countdown, "Arlo is transcribing" is said as "Timer"
+    const text = counting && now.key === 'transcribing' ? INDICATOR_GUESSES.timerText : now.text;
     const style = textOnlyRef.current ? null : now.style;
+    // The countdown goes with every status sent while it runs, at the time that is left then
+    const withCountdown = (options) => (timed() && timerRef.current.remainingSeconds() >= INDICATOR_GUESSES.timerResendMinSeconds
+      ? { ...options, timer: countdownFrom(timerRef.current.remainingSeconds()) }
+      : options);
     // Status texts only (fixed sentences, no meeting content), so they are safe to log
     const answered = (result) => console.log(`[indicator] set "${text}": Zoom answered`, result?.message ?? result);
     const failed = (error) => console.warn(`[indicator] set "${text}" failed:`, error?.code, error?.message);
     const send = (options) => new Promise((resolve) => { resolve(sdk.setDynamicIndicator(options)); });
-    send(style ? { text, ...style } : { text })
+    send(withCountdown(style ? { text, ...style } : { text }))
       .then(answered)
       .catch((error) => {
         if (!style) {
@@ -104,10 +114,10 @@ export function useDynamicIndicator({
         // The colors' format is a guess (lib/dynamicIndicator.js): text only from here on
         textOnlyRef.current = true;
         console.warn('[indicator] Zoom refused the style; text only from now on:', error?.code, error?.message);
-        // Not over a timer that started meanwhile, and not when something newer was asked for
-        if (timed() || shownRef.current !== signature) return undefined;
+        // Not when something newer was asked for
+        if (shownRef.current !== signature) return undefined;
         shownRef.current = signatureOf(now, true);
-        return send({ text }).then(answered).catch(failed);
+        return send(withCountdown({ text })).then(answered).catch(failed);
       });
   }, [remove]);
 

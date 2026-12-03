@@ -602,12 +602,17 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  /* The question before posting is wider than the row: it takes a row of its
+     own under "Only you see this." instead of squeezing it into a column */
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 6px;
 }
 
 .arlo-ask-answer-foot .arlo-muted {
+  flex: none;
   font-size: 0.75rem;
+  white-space: nowrap;
 }
 
 .arlo-waiting-spinner {
@@ -699,4 +704,14 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0 8px;
+}
+
+/* The owner's three ways of sharing the notes, opened by "Share": a row of
+   their own under the record link */
+.arlo-share-controls {
+  display: flex;
+  flex: 0 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
 }

@@ -67,7 +67,7 @@
  * is the last step before Zoom acts. Nothing is logged: a message, a name and
  * Zoom's error text are meeting content.
  */
-import { INDICATOR_GUESSES } from './dynamicIndicator';
+import { INDICATOR_GUESSES, countdownFrom } from './dynamicIndicator';
 import { isTimerMinutes } from './indicatorTimer';
 import { startCollaborateForEveryone } from './collaborate';
 
@@ -443,19 +443,13 @@ async function setTimer(zoomSdk, args, stillAllowed, indicatorTimer) {
   if (!has(zoomSdk, 'setDynamicIndicator') || !isTimer(indicatorTimer)) return fail('unsupported');
   if (typeof stillAllowed !== 'function' || stillAllowed() !== true) return fail('not_allowed');
 
-  // From here on the status hook sends nothing: a status text might end the countdown
+  // From here on the status hook sends the countdown with every status: a status text alone might end it
   if (indicatorTimer.start(args.minutes) !== true) return fail('unsupported');
   try {
     await zoomSdk.setDynamicIndicator({
       text: INDICATOR_GUESSES.timerText,
-      timer: {
-        action: 'start',
-        direction: 'down',
-        // A guess: `timer.start` in seconds (INDICATOR_GUESSES in lib/dynamicIndicator.js)
-        start: args.minutes * INDICATOR_GUESSES.timerStartPerMinute,
-        showNotification: true,
-        withSound: false,
-      },
+      // A guess: `timer.start` in seconds (INDICATOR_GUESSES in lib/dynamicIndicator.js)
+      timer: countdownFrom(args.minutes * INDICATOR_GUESSES.timerStartPerMinute),
     });
   } catch {
     // No countdown: the status goes back on the indicator

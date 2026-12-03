@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Activity, TrendingUp, TrendingDown, Minus, Sparkles } from 'lucide-react';
 import Card from '../../components/ui/Card';
-import { getPreferredAiModel } from '../../utils/aiModel';
 import PromptInfo from '../../components/PromptInfo';
 import './SentimentMeter.css';
 
@@ -29,7 +28,7 @@ async function analyzeSentimentAI(text) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ text, model: getPreferredAiModel() }),
+      body: JSON.stringify({ text }),
     });
 
     if (!response.ok) {

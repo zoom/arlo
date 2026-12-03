@@ -31,6 +31,11 @@
  *   voice, no owner's panel open silent (whoever spoke, whatever was asked)
  *   voice, an owner's panel open read, change: sheet        none: silent
  *
+ * One way round the sheet is not decided here but by the agent, before this
+ * outcome is used (services/agent/agent.js, runSpoken): an owner the server
+ * knows to be speaking, who lets their voice act, has the tools marked
+ * `spoken` in the tool table run at once. For everything else:
+ *
  * Nothing spoken is ever done without the sheet: what a spoken request leads
  * to is posted to the meeting chat or changes the meeting, the words came out
  * of a transcript anyone in the meeting can speak into, and a model made the
@@ -235,6 +240,28 @@ const SHARE_NOTES_FORMS = Object.freeze(
   ['share the notes', 'share notes', 'share arlo\'s notes', 'share my notes']
     .flatMap((form) => ['', ' with everyone', ' with everybody', ' with the meeting', ' with all'].map((tail) => `${form}${tail}`)),
 );
+// The whole of a request to stop sharing them, or to close the notes opened
+// for everyone. Not "stop the notes": that can mean pausing Arlo
+const STOP_SHARING_FORMS = Object.freeze([
+  ...['stop sharing', 'stop sharing notes', 'stop sharing the notes', 'unshare the notes', 'unshare notes', 'close the notes', 'close notes', 'take the notes down']
+    .flatMap((form) => ['', ' with everyone', ' for everyone'].map((tail) => `${form}${tail}`)),
+  ...['stop', 'end', 'close'].flatMap((verb) => [`${verb} collaborate`, `${verb} collaborate mode`, `${verb} the collaborate mode`]),
+]);
+const NOTES_WORD = words('notes');
+/**
+ * Whether a request an owner said aloud may open the notes for everyone
+ * without the sheet: it is about the notes, and no word in it says not to
+ * ("don't open the notes yet", "stop showing the notes"). Not a list of
+ * forms: it is said in many ways ("let's all look at the notes together"),
+ * and a model picked the tool from them; this only keeps the opposite of a
+ * request from running. A typed request is not read here: it gets the sheet.
+ */
+function spokenOpensNotes(said) {
+  if (typeof said !== 'string') return false;
+  const text = plain(said);
+  return NOTES_WORD.test(text) && !NEGATION.test(text);
+}
+
 const STOP_TIMER_FORMS = Object.freeze(['stop', 'cancel', 'end'].flatMap((verb) => [`${verb} the timer`, `${verb} timer`]));
 
 // Where the message stood in a typed request to post it: a character that is
@@ -336,6 +363,9 @@ function asksForTimer(text) {
  *                            (60) or "half an hour" (30). Two different
  *                            lengths, seconds or a number that is not read
  *                            for sure ("twenty five minutes"): the sheet
+ *   stop_sharing_notes       the typed text is "stop sharing (the notes)",
+ *                            "unshare / close the notes", or "stop / end /
+ *                            close collaborate (mode)", and nothing else
  *   stop_timer               the typed text is "stop / cancel / end (the)
  *                            timer" and nothing else but the polite words
  *   invite_everyone          never: it shares the notes and sends an
@@ -352,6 +382,7 @@ function typedRequestCovers(typed, toolName, args) {
   const nameOf = (value) => (typeof value === 'string' && plain(value).length > 0 ? plain(value) : null);
   if (toolName === 'post_to_chat') return isPlainPost(typed, args.message);
   if (toolName === 'share_notes') return isPlainRequest(text, SHARE_NOTES_FORMS);
+  if (toolName === 'stop_sharing_notes') return isPlainRequest(text, STOP_SHARING_FORMS);
   if (toolName === 'send_reaction') {
     const { reaction } = args;
     return typeof reaction === 'string' && Object.prototype.hasOwnProperty.call(REACTION_WORDS, reaction)
@@ -391,5 +422,5 @@ function typedRequestCovers(typed, toolName, args) {
 }
 
 module.exports = {
-  decide, panelMayAsk, voiceIsHeard, typedRequestCovers, minutesIn,
+  decide, panelMayAsk, voiceIsHeard, typedRequestCovers, spokenOpensNotes, minutesIn,
 };

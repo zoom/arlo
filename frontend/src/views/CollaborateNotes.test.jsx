@@ -4,6 +4,7 @@ import { vi } from 'vitest';
 import {
   createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage,
   arloPath, ARLO_ABSENT, arloAction,
+ openShare,
 } from '../test/harness';
 
 // Arlo's notes opened for everyone in Zoom's Collaborate mode: the button on
@@ -45,6 +46,7 @@ async function open({ sdk = createZoomSdk(), guest = false, state = OWNER, notes
   await send(serverMessage.status('rtms_started'));
   await send(serverMessage.arloState(state));
   if (notes) await send(serverMessage.notes(notes));
+  await openShare();
   return { ...result, sdk, fetchMock };
 }
 const inCollaborate = (options = {}) => createZoomSdk({ runningContext: 'inCollaborate', ...options });

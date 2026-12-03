@@ -522,6 +522,8 @@ router.post('/refresh', async (req, res) => {
 const PRIVACY_NOTICE = 'Arlo keeps this meeting\'s transcript and notes in memory while the meeting is running, and they are deleted when the meeting ends. Nothing is written to disk or kept between meetings.';
 // Added where Zoom AI Services write the notes: who is sent the transcript
 const PRIVACY_NOTICE_ZOOM_AI = 'Notes and summaries are written by Zoom AI Services from the transcript, or by OpenRouter when the person who brought Arlo in chooses it for the meeting. Questions to Arlo, and the classic dashboard\'s AI features, send transcript text to OpenRouter.';
+// Added where Arlo can look up past meetings (ZOOM_MCP_ENABLED): what leaves Zoom for the model that answers
+const PRIVACY_NOTICE_PAST_MEETINGS = 'When someone who brought Arlo in asks about their earlier Zoom meetings, what Zoom returns about them (topics, times and Zoom\'s summaries) is sent to OpenRouter to write the answer, and is not kept.';
 
 /**
  * GET /api/auth/settings
@@ -562,7 +564,11 @@ router.get('/settings', optionalAuth, (req, res) => {
       // For everyone: nothing secret, and never anything of the key
       ai: { provider: getAiProvider().providerFor('notes') },
     },
-    privacyNotice: getAiProvider().providerFor('notes') === 'zoom' ? `${PRIVACY_NOTICE} ${PRIVACY_NOTICE_ZOOM_AI}` : PRIVACY_NOTICE,
+    privacyNotice: [
+      PRIVACY_NOTICE,
+      ...(getAiProvider().providerFor('notes') === 'zoom' ? [PRIVACY_NOTICE_ZOOM_AI] : []),
+      ...(config.zoomMcpEnabled === true ? [PRIVACY_NOTICE_PAST_MEETINGS] : []),
+    ].join(' '),
   });
 });
 

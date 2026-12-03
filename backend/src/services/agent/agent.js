@@ -111,8 +111,15 @@
  * one person in the same way as GitHub is, with the same rules for who runs
  * it, who gets the sheet and where the answer goes; "connected" there means
  * that the owner's Zoom sign-in has the scopes the read needs (asked of the
- * Zoom connector). What Zoom answered is customer content of other meetings:
- * that one owner's panel, and nowhere else. No model is given it.
+ * Zoom connector). What Zoom answered is customer content of other meetings.
+ * It is given to the model that answers (`answerPast`), with the asker's
+ * question, to write a short answer in words; that answer and the names of
+ * the meetings it is from go to that one owner's panel, and nowhere else:
+ * never the chat (posting it is that owner's own button), the record, a
+ * step or a log line. The model that picks tools never sees it.
+ * Spoken, it is one press (owner's decision 2026-12-02): Zoom is asked at
+ * once as the first owner whose sign-in has the scopes, and that owner alone
+ * gets the sheet with the answer as what would be posted ("Post answer").
  *
  * Zoom Docs (zoom_save_notes, "open the notes as a doc") is done as one
  * person too: the owner who pressed the approval, with their own Zoom
@@ -192,7 +199,7 @@ const { issueUrl } = require('../../lib/github');
 const { hasNotes, notesToText, cutText } = require('../../lib/notesText');
 const { isDocTitle, isZoomDocUrl, defaultTitle } = require('../connectors/zoom');
 const {
-  decide, panelMayAsk, voiceIsHeard, typedRequestCovers,
+  decide, panelMayAsk, voiceIsHeard, typedRequestCovers, spokenOpensNotes,
 } = require('./policy');
 const { approvalMessageData } = require('../approvals');
 const {
@@ -207,6 +214,10 @@ const MAX_ID_CHARS = 256;
 const MAX_REQUEST_CHARS = 1000;
 const MAX_NAME_CHARS = 200;
 const MAX_ANSWER_CHARS = 4000;
+// An answer written from past meetings: short enough to post in the chat as it is
+const MAX_PAST_ANSWER_CHARS = 1500;
+const MAX_PAST_MEETINGS = 10;
+const MAX_PAST_SOURCES = 3;
 const MAX_TRANSCRIPT_CHARS = 12000;
 const MAX_MEETINGS = 5000;
 // People whose typed requests are counted per meeting, and private answers remembered
@@ -234,6 +245,9 @@ const HEARD_WORD = /[\p{L}\p{N}]+/gu;
 const viaConnector = (tool) => tool.connector === 'github' || tool.connector === 'zoom_meetings';
 /** Saving to Zoom Docs: as the one owner who agreed, with their own Zoom sign-in. */
 const viaZoom = (tool) => tool.connector === 'zoom';
+/** Whether this call asks for what Arlo writes (an answer, a summary) to be put in the meeting chat. */
+const postsWhatItWrites = (tool, args) => (tool.name === 'summarize_so_far' || tool.name === 'answer_from_meeting')
+  && isPlainObject(args) && args.post === true;
 /** Whether people in the meeting see an effect, or something outside it is written. */
 const changes = (tool) => tool.changesMeeting === true || tool.changesOutside === true;
 
@@ -301,6 +315,9 @@ function createAgent({
   choose,
   // ({ question, lines, signal }) -> Promise<string>
   answer,
+  // ({ question, meetings: [{ topic, startedAt, durationMinutes, summary }], signal }) -> Promise<string>:
+  // a question answered from one owner's past Zoom meetings. null: not on this deployment
+  answerPast = null,
   // Who writes a summary from the transcript (services/aiProvider.js decides):
   // null: the model that answers, asked one more question. Otherwise
   // ({ lines, signal }) -> Promise<string>, and `answer` is never asked for a
@@ -316,8 +333,17 @@ function createAgent({
   summaryWriterFor = null,
   // (meetingId, ownerUserId) -> whether the notes are shared with everyone now
   shareNotes = () => false,
+  // (meetingId, ownerUserId) -> whether the notes are not shared with everyone now
+  stopSharingNotes = () => false,
   // (meetingId, { speakerId, speakerLabel }) -> boolean; see services/agent/speakerMatch.js
-  isVerifiedOwnerSpeaker = () => false,
+  // (meetingId, { speakerId, speakerLabel }) -> the Arlo user id of the owner
+  // who said it, or null (services/agent/speakerMatch.js: the participant id
+  // their panel reported, never a name). Whether they are still an owner is
+  // asked here again
+  speakerOwnerId = () => null,
+  // (userId) -> whether that owner lets their voice run things without the
+  // approval sheet ("Act on my voice without asking first", Settings)
+  actsOnVoice = () => false,
   // (meetingId, ownerUserIds) -> whether one of these owners has a panel open
   // in the meeting right now. Without it nothing spoken is heard.
   hasOwnerPanel = () => false,
@@ -771,6 +797,45 @@ function createAgent({
   }
 
   /**
+   * The asker's question answered in words from what Zoom returned about one
+   * owner's past meetings (services/connectors/zoomMeetings.js): { ok: true,
+   * result: { kind: 'zoom_meetings_answer', answer, sources } } or { ok:
+   * false, code }. The model that answers is given the question and the
+   * meetings (topic, time, length, Zoom's summary) and nothing of this
+   * meeting. What it writes is untrusted: text only, cut. `sources`: the
+   * meetings whose summaries it read (three at most), or the first one found.
+   * The answer is that owner's: the caller sends it to their panel only.
+   */
+  async function answerFromPast(ctx, found) {
+    const { meetingId, state, req } = ctx;
+    if (!isPlainObject(found) || found.kind !== 'zoom_past_meetings' || !Array.isArray(found.meetings) || found.meetings.length === 0) {
+      return { ok: false, code: 'error' };
+    }
+    if (typeof answerPast !== 'function') return { ok: false, code: 'unsupported' };
+    const past = found.meetings.slice(0, MAX_PAST_MEETINGS).filter((one) => isPlainObject(one) && typeof one.topic === 'string' && typeof one.startedAt === 'string')
+      .map((one) => ({
+        topic: one.topic,
+        startedAt: one.startedAt,
+        durationMinutes: Number.isInteger(one.durationMinutes) ? one.durationMinutes : null,
+        summary: typeof one.summary === 'string' && one.summary.length > 0 ? one.summary : null,
+      }));
+    if (past.length === 0) return { ok: false, code: 'error' };
+    // Zoom took a while: a meeting whose data went meanwhile gives nothing of Zoom's answer to a model
+    if (!ctx.alive()) return { ok: false, code: 'gone' };
+    setStep(meetingId, state, STEPS.answering);
+    try {
+      const text = await limited((signal) => answerPast({ question: req.text, meetings: past, signal }), runLimitMs, state);
+      if (typeof text !== 'string' || text.trim().length === 0) return { ok: false, code: 'model_error' };
+      const read = past.filter((one) => one.summary !== null).slice(0, MAX_PAST_SOURCES);
+      const sources = (read.length > 0 ? read : past.slice(0, 1)).map((one) => ({ topic: one.topic, startedAt: one.startedAt }));
+      return { ok: true, result: { kind: 'zoom_meetings_answer', answer: cut(text.trim(), MAX_PAST_ANSWER_CHARS), sources } };
+    } catch (error) {
+      if (error && error.code === 'timeout') return { ok: false, code: 'timeout' };
+      return { ok: false, code: error && error.code === 'rate_limited' ? 'model_rate_limited' : 'model_error' };
+    }
+  }
+
+  /**
    * Do what the tool does: { ok: true, text? } or { ok: false, code }. Never
    * throws. `action`: the stored action, for a tool that tells a result itself.
    */
@@ -781,7 +846,11 @@ function createAgent({
     try {
       setStep(meetingId, state, toolStep(tool.name, args));
       // GitHub, as the owner who typed it or agreed to it, with their own connection
-      if (viaConnector(tool)) return await viaGithub(meetingId, tool, args, actorUserId);
+      if (viaConnector(tool)) {
+        const found = await viaGithub(meetingId, tool, args, actorUserId);
+        // Past Zoom meetings: what was found is not the answer. The question is answered in words from it
+        return found.ok && tool.connector === 'zoom_meetings' ? await answerFromPast(ctx, found.result) : found;
+      }
       // Zoom Docs, as the owner who agreed to it, with their own Zoom sign-in
       if (viaZoom(tool)) return await saveToZoomDocs(ctx, actorUserId, action);
       switch (tool.name) {
@@ -797,6 +866,12 @@ function createAgent({
         case 'share_notes':
           // As the owner who typed or approved it, and nobody else
           return isId(actorUserId) && shareNotes(meetingId, actorUserId) === true
+            ? { ok: true }
+            : { ok: false, code: 'not_allowed' };
+        case 'stop_sharing_notes':
+          // As the owner who asked or approved it. The owners' panels end
+          // Zoom's Collaborate mode when they are told sharing stopped
+          return isId(actorUserId) && stopSharingNotes(meetingId, actorUserId) === true
             ? { ok: true }
             : { ok: false, code: 'not_allowed' };
         case 'invite_everyone': {
@@ -1029,6 +1104,8 @@ function createAgent({
     if (viaConnector(tool)) audience = connectedAmong(meetingId, tool);
     else if (viaZoom(tool)) audience = docsAmong(meetingId);
     else if (tool.needsHost === true) audience = hostsAmong(meetingId, tool.name);
+    // An answer written from one owner's past meetings is theirs: only they are shown it and asked
+    if (answer !== null && Array.isArray(answer.forUserIds)) audience = audience.filter((userId) => answer.forUserIds.includes(userId));
     let nobody = 'no_hands';
     if (viaConnector(tool)) nobody = 'nobody_connected';
     else if (viaZoom(tool)) nobody = 'no_zoom_access';
@@ -1068,8 +1145,9 @@ function createAgent({
       askedByName: cleanLine(req.name, MAX_SHEET_NAME_CHARS),
       askerVerified: ctx.askerVerified,
       channel: req.channel,
-      question: texts.question(args),
-      primaryLabel: texts.primary(args),
+      // With an answer from past meetings on the sheet, the question is whether to post it
+      question: (answer !== null && tool.connector === 'zoom_meetings' ? TOOL_TEXTS.answer_from_meeting : texts).question(args),
+      primaryLabel: (answer !== null && tool.connector === 'zoom_meetings' ? TOOL_TEXTS.answer_from_meeting : texts).primary(args),
       body,
       request: cleanLine(req.text, MAX_SHEET_REQUEST_CHARS),
       ...(some && { forUserIds: audience }),
@@ -1111,11 +1189,93 @@ function createAgent({
     return askOwners(ctx, { action, body });
   }
 
+  /**
+   * A question about past Zoom meetings that an owner the server knows to be
+   * speaking asked aloud (owner's decision 2026-12-02: one press), when their
+   * own Zoom sign-in has the scopes. Zoom is asked at once, as them, and the
+   * answer is written; then they, and nobody else, get the sheet with the
+   * answer as what would be posted. Nothing is posted here. The answer is
+   * from their meetings: no other owner is shown it, and when they decline it
+   * is gone. Anyone else's spoken question looks nothing up: the owners get
+   * the sheet first, and Zoom is asked as the owner who agrees (2026-12-03).
+   */
+  async function pastAnswerThenAsk(ctx, ownerId) {
+    const {
+      meetingId, req, tool, args, alive,
+    } = ctx;
+    if (!isId(ownerId) || !connected(ownerId, tool)) return askOwners(ctx);
+    const action = store.appendAction(meetingId, {
+      tool: tool.name, label: TOOL_TEXTS[tool.name].asked(args), askedBy: req.name, channel: req.channel, status: 'pending', public: true,
+    });
+    if (!action) return refused('busy');
+    // The owners have as many sheets open as they take: dropped before Zoom or a model is asked
+    if (!roomForSheet(meetingId)) return ended(ctx, action, { ok: false, code: 'busy' });
+    const result = await runTool(ctx, ownerId);
+    if (!alive()) return GONE;
+    // What a model wrote is untrusted: one line of plain text, bounded, or nothing
+    const written = result.ok && isPlainObject(result.result) && typeof result.result.answer === 'string' ? result.result.answer : null;
+    const body = written === null ? null : chatText(written, MAX_CHAT_ANSWER_CHARS);
+    if (body === null) return ended(ctx, action, result.ok ? { ok: false, code: 'empty' } : result);
+    return askOwners(ctx, { action, body, forUserIds: [ownerId] });
+  }
+
+  /**
+   * The owner who spoke this request, by the participant id their panel
+   * reported, or null: for a typed request, for a speaker nobody reported,
+   * and for someone who is not an owner of this meeting (any more).
+   */
+  function speakingOwner(meetingId, req) {
+    if (req.channel !== 'voice') return null;
+    try {
+      const userId = speakerOwnerId(meetingId, req.speaker);
+      return isId(userId) && ownersOf(meetingId).includes(userId) ? userId : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Whether this owner lets their voice run things without the sheet. A check that fails says no. */
+  function voiceActs(userId) {
+    try {
+      return actsOnVoice(userId) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * A spoken request of an owner the server knows to be speaking, for a tool
+   * marked `spoken` (services/agent/tools.js): done now, as that owner, with
+   * no sheet. What a tool wrote or found goes to that owner's panels and
+   * nobody else's (`send.result`); nothing is posted. The record has it like
+   * everything spoken, with the server's label and no content.
+   */
+  async function runSpoken(ctx, ownerId) {
+    const {
+      meetingId, req, tool, args, alive,
+    } = ctx;
+    const action = store.appendAction(meetingId, {
+      tool: tool.name, label: TOOL_TEXTS[tool.name].asked(args), askedBy: req.name, channel: req.channel, status: 'pending', public: true,
+    });
+    if (!action) return refused('busy');
+    const result = await runTool(ctx, ownerId, action);
+    if (!alive()) return GONE;
+    if (result.ok && typeof result.text === 'string') {
+      // An answer or a summary a model wrote: untrusted, text only, bounded
+      const answer = cut(result.text.trim(), MAX_ANSWER_CHARS);
+      if (answer.length === 0) return ended(ctx, action, { ok: false, code: 'empty' });
+      tellResult(meetingId, ownerId, action.id, { kind: 'meeting_answer', answer });
+    } else if (result.ok && isPlainObject(result.result)) {
+      tellResult(meetingId, ownerId, action.id, result.result);
+    }
+    return ended(ctx, action, result);
+  }
+
   /** 'owner' or 'other', decided here: typed by an owner, or spoken by a speaker verified to be one. */
   function askerOf(meetingId, req) {
     try {
       if (req.channel === 'panel') return presence.isOwner(meetingId, req.userId) === true ? 'owner' : 'other';
-      return isVerifiedOwnerSpeaker(meetingId, req.speaker) === true ? 'owner' : 'other';
+      return speakingOwner(meetingId, req) !== null ? 'owner' : 'other';
     } catch {
       return 'other';
     }
@@ -1230,7 +1390,27 @@ function createAgent({
       // Whether the server knows who asked: signed in and typing, or a speaker verified to be an owner
       askerVerified: req.channel === 'panel' || asker === 'owner',
     };
-    // Nothing spoken runs without the sheet, whatever was decided above
+    // An answer or a summary that was asked for "in the chat" (the tool's
+    // `post`), typed or spoken, by anyone who may ask: written now, and shown
+    // to the owners as what would be posted. A model wrote it, so it is never
+    // posted unseen, also not for an owner who typed the request
+    if (postsWhatItWrites(tool, args)) return answerThenAsk(ctx);
+    // An owner the server knows to be speaking, who lets their voice act: the
+    // tools marked for it run now, as them. A tool that changes something
+    // runs only when what the model made of it is in their own words (as for
+    // a typed request); opening the notes for everyone has no arguments and
+    // is the owner's own decision of 2026-12-02, unless the words say not to. A connector tool only with
+    // their own account. Anything else spoken gets the sheet, as below
+    const speaker = speakingOwner(meetingId, req);
+    if (speaker !== null && tool.spoken === true && voiceActs(speaker)
+        && (!changes(tool) || (request !== null && (tool.name === 'open_notes_for_everyone' ? spokenOpensNotes(request) : typedRequestCovers(request, tool.name, args))))
+        && (!viaConnector(tool) || connected(speaker, tool))) {
+      return runSpoken(ctx, speaker);
+    }
+    // Nothing else spoken runs without the sheet, whatever was decided above
+    // A question about past meetings, spoken by an owner the server knows: answered
+    // first as them, then one sheet to post it. Anyone else's: the sheet first
+    if (req.channel === 'voice' && tool.connector === 'zoom_meetings' && speaker !== null) return pastAnswerThenAsk(ctx, speaker);
     if (req.channel === 'voice') return changes(tool) || asksFirst ? askOwners(ctx) : answerThenAsk(ctx);
     if (outcome === 'sheet' || asksFirst) return askOwners(ctx);
 

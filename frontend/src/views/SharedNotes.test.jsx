@@ -4,6 +4,7 @@ import { vi } from 'vitest';
 import {
   createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage,
   arloPath, ARLO_ABSENT, pastSheetGuard,
+ openShare,
 } from '../test/harness';
 
 // Sharing means the notes are live in everyone's Arlo panel. The owner turns
@@ -64,6 +65,7 @@ async function openAsOwner({ state = OWNER, routes = {}, ...options } = {}) {
   });
   await screen.findByText('Arlo is in the meeting');
   await screen.findByText(NOTES.summary);
+  await openShare();
   return result;
 }
 

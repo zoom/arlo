@@ -10,20 +10,16 @@ import {
 // (`arlo.result`), and the line about it in Settings. Driven through the real
 // app in a fake meeting.
 
-const DAY = (iso) => new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-const LIST = {
-  kind: 'zoom_meetings',
-  total: 2,
-  meetings: [
-    { topic: 'Pricing sync', startedAt: '2026-11-25T16:00:00.000Z', durationMinutes: 45, hasSummary: true },
-    { topic: '<b>Weekly</b> https://evil.example', startedAt: '2026-11-20T10:00:00.000Z', durationMinutes: null, hasSummary: false },
+const ANSWER = 'You last met about pricing on November 25.\nBen sends the offer.';
+const RESULT = {
+  kind: 'zoom_meetings_answer',
+  answer: ANSWER,
+  sources: [
+    { topic: 'Pricing sync', startedAt: '2026-11-25T16:00:00.000Z' },
+    { topic: '<b>Weekly</b> https://evil.example', startedAt: '2026-11-20T10:00:00.000Z' },
   ],
 };
-const SUMMARY = {
-  kind: 'zoom_meeting_summary',
-  meeting: { topic: 'Pricing sync', startedAt: '2026-11-25T16:00:00.000Z' },
-  summary: 'They agreed on the price.\nBen sends the offer.',
-};
+const CHAT_MESSAGE = 'Arlo: You last met about pricing on November 25. Ben sends the offer.';
 const DOC = { kind: 'zoom_doc_created', title: 'Meeting notes', url: 'https://us01docs.zoom.us/doc/AbC' };
 const OWNER = { present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true };
 const PARTICIPANT = { present: true, role: 'participant', ownerName: 'Ana', whoCanAsk: 'anyone', notesShared: true };
@@ -35,10 +31,11 @@ const send = (message) => act(async () => { server().serverSend(message); });
 const result = (value) => ({ type: 'arlo.result', data: { meetingId: MEETING, actionId: A1, result: value } });
 const card = () => screen.queryByRole('region', { name: 'From your Zoom meetings' });
 
-async function open({ sdk = createZoomSdk(), guest = false, state = OWNER } = {}) {
+async function open({ sdk = createZoomSdk(), guest = false, state = OWNER, routes = {} } = {}) {
   mockFetch({
     '/api/auth/settings': () => json({ demoMode: true, features: { autoStart: true, ownStream: true, zoomDocs: { enabled: true } } }),
     [arloPath('state')]: () => json({ ...ARLO_ABSENT, ...state }),
+    ...routes,
   }, { signedIn: !guest });
   renderInMeeting({ sdk, guest });
   await waitFor(() => expect(server()?.readyState).toBe(FakeWebSocket.OPEN));
@@ -53,53 +50,62 @@ afterEach(() => {
   resetHarness();
 });
 
-describe('what Zoom answered about past meetings, on the owner\'s notes screen', () => {
-  test('a list: each meeting\'s topic as text, its day and length, and whether Zoom has a summary', async () => {
+describe('Arlo\'s answer from past meetings, on the owner\'s notes screen', () => {
+  test('the answer in words with its lines, and the meetings it is from, as text', async () => {
     await open();
-    await send(result(LIST));
+    await send(result(RESULT));
     const region = await screen.findByRole('region', { name: 'From your Zoom meetings' });
-    expect(within(region).getByRole('heading', { name: 'Past meetings' })).toBeInTheDocument();
-    const items = within(region).getAllByRole('listitem').map((item) => item.textContent);
-    expect(items).toEqual([
-      `Pricing sync${DAY(LIST.meetings[0].startedAt)} · 45 min · has a summary`,
-      `<b>Weekly</b> https://evil.example${DAY(LIST.meetings[1].startedAt)}`,
-    ]);
-    // Text only: nothing of Zoom's becomes markup or a link
+    expect(region.querySelector('.arlo-github-body').textContent).toBe(ANSWER);
+    // Where it is from, in one line: how many meetings and their days, each day once
+    const short = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    expect(within(region).getByText(`From 2 meetings: ${short(RESULT.sources[0].startedAt)}, ${short(RESULT.sources[1].startedAt)}`)).toBeInTheDocument();
+    expect(region.querySelector('ul')).toBeNull();
+    expect(region.textContent).not.toMatch(/evil\.example/);
+    // Text only: nothing of Zoom's or a model's becomes markup or a link
     expect(region.querySelector('b, a')).toBeNull();
     expect(within(region).getByText('Only you see this.')).toBeInTheDocument();
-    // Other meetings' content is never posted from here
-    expect(within(region).queryByRole('button', { name: /chat/i })).not.toBeInTheDocument();
     await act(async () => { within(region).getByRole('button', { name: 'Close' }).click(); });
     expect(card()).not.toBeInTheDocument();
   });
 
-  test('a summary: the meeting, the day, and Zoom\'s words as plain text with their lines', async () => {
-    await open();
-    await send(result(SUMMARY));
+  test('"Post to chat" shows the exact message first, and posts that and nothing else: never a meeting\'s topic', async () => {
+    const sdk = createZoomSdk();
+    await open({ sdk });
+    await send(result(RESULT));
     const region = await screen.findByRole('region', { name: 'From your Zoom meetings' });
-    expect(within(region).getByRole('heading', { name: 'Pricing sync' })).toBeInTheDocument();
-    expect(within(region).getByText(`${DAY(SUMMARY.meeting.startedAt)} · From Zoom's summary of that meeting`)).toBeInTheDocument();
-    const body = region.querySelector('.arlo-github-body');
-    expect(body.textContent).toBe(SUMMARY.summary);
-    expect(within(region).queryByRole('button', { name: /chat/i })).not.toBeInTheDocument();
+    await act(async () => { within(region).getByRole('button', { name: 'Post to chat' }).click(); });
+    expect(sdk.sendMessageToChat).not.toHaveBeenCalled();
+    expect(within(region).getByText(CHAT_MESSAGE)).toBeInTheDocument();
+    await act(async () => { within(region).getByRole('button', { name: 'Post' }).click(); });
+    await waitFor(() => expect(sdk.sendMessageToChat).toHaveBeenCalledTimes(1));
+    expect(sdk.sendMessageToChat).toHaveBeenCalledWith({ message: CHAT_MESSAGE });
   });
 
-  test('a meeting without a summary says so', async () => {
-    await open();
-    await send(result({ ...SUMMARY, summary: null }));
+  test('a typed question: the answer is on the screen once, as the result, not in the Ask box as well', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    await open({
+      routes: {
+        [`POST ${arloPath('ask')}`]: () => json({
+          answer: ANSWER, result: RESULT, action: { id: A1, tool: 'zoom_find_meetings', status: 'done', label: 'Answered from past meetings' },
+        }),
+      },
+    });
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('textbox'), 'when did we last meet about pricing{Enter}');
     const region = await screen.findByRole('region', { name: 'From your Zoom meetings' });
-    expect(within(region).getByText('Zoom has no summary for that meeting.')).toBeInTheDocument();
+    expect(region.querySelector('.arlo-github-body').textContent).toBe(ANSWER);
+    expect(document.querySelectorAll('.arlo-ask-answer')).toHaveLength(0);
   });
 
   test('one result at a time: it takes the place of a Zoom Doc card, and a new one takes its place', async () => {
     await open();
     await send(result(DOC));
     expect(await screen.findByRole('region', { name: 'From Zoom Docs' })).toBeInTheDocument();
-    await send(result(LIST));
+    await send(result(RESULT));
     expect(await screen.findByRole('region', { name: 'From your Zoom meetings' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'From Zoom Docs' })).not.toBeInTheDocument();
-    await send(result(SUMMARY));
-    await screen.findByRole('heading', { name: 'Pricing sync' });
+    await send(result({ ...RESULT, answer: 'Another answer.' }));
+    await screen.findByText('Another answer.');
     expect(screen.getAllByRole('region', { name: 'From your Zoom meetings' })).toHaveLength(1);
     await send(result(DOC));
     await waitFor(() => expect(card()).not.toBeInTheDocument());
@@ -107,19 +113,96 @@ describe('what Zoom answered about past meetings, on the owner\'s notes screen',
 
   test('something that is not a result shows nothing and leaves the card that is there', async () => {
     await open();
-    await send(result(LIST));
+    await send(result(RESULT));
     await screen.findByRole('region', { name: 'From your Zoom meetings' });
-    await send(result({ kind: 'zoom_meetings', meetings: 'all of them' }));
-    await send(result({ kind: 'zoom_meeting_summary', meeting: null, summary: 'x' }));
-    expect(screen.getByRole('heading', { name: 'Past meetings' })).toBeInTheDocument();
+    await send(result({ kind: 'zoom_meetings_answer', answer: '' }));
+    await send(result({ kind: 'zoom_meetings', meetings: [{ topic: 'x', startedAt: '2026-11-25T16:00:00.000Z' }] }));
+    expect(card().querySelector('.arlo-github-body').textContent).toBe(ANSWER);
   });
 
-  test('never for a participant, a guest, or after the meeting', async () => {
+  test('never for a participant', async () => {
     await open({ sdk: createZoomSdk({ role: 'attendee', screenName: 'Ben' }), state: PARTICIPANT });
-    await send(result(LIST));
+    await send(result(RESULT));
     await screen.findByText(NOTES.summary);
     expect(card()).not.toBeInTheDocument();
-    expect(document.body.textContent).not.toMatch(/Pricing sync/);
+    expect(document.body.textContent).not.toMatch(/Pricing sync|November 25/);
+  });
+});
+
+describe('an answer to something the owner asked Arlo aloud', () => {
+  test('on their notes screen, as text, with "Post to chat"; it takes the place of a past-meetings answer', async () => {
+    const sdk = createZoomSdk();
+    await open({ sdk });
+    await send(result(RESULT));
+    await screen.findByRole('region', { name: 'From your Zoom meetings' });
+    await send(result({ kind: 'meeting_answer', answer: 'You ship on <b>Friday</b>.' }));
+    const region = await screen.findByRole('region', { name: 'Arlo\'s answer' });
+    expect(card()).not.toBeInTheDocument();
+    expect(region.querySelector('.arlo-github-body').textContent).toBe('You ship on <b>Friday</b>.');
+    expect(region.querySelector('b, a, ul')).toBeNull();
+    expect(within(region).getByText('Only you see this.')).toBeInTheDocument();
+    await act(async () => { within(region).getByRole('button', { name: 'Post to chat' }).click(); });
+    await act(async () => { within(region).getByRole('button', { name: 'Post' }).click(); });
+    await waitFor(() => expect(sdk.sendMessageToChat).toHaveBeenCalledWith({ message: 'Arlo: You ship on <b>Friday</b>.' }));
+  });
+
+  test('never for a participant', async () => {
+    await open({ sdk: createZoomSdk({ role: 'attendee', screenName: 'Ben' }), state: PARTICIPANT });
+    await send(result({ kind: 'meeting_answer', answer: 'You ship on Friday.' }));
+    await screen.findByText(NOTES.summary);
+    expect(screen.queryByRole('region', { name: 'Arlo\'s answer' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Settings: "Act on my voice without asking first"', () => {
+  const SWITCH = 'Act on my voice without asking first';
+  async function openSettings({ preferences = {}, put, signedIn = true } = {}) {
+    const puts = [];
+    mockFetch({
+      '/api/connectors': () => json({ github: { available: false, connected: false, login: null } }),
+      [arloPath('state')]: () => json({ ...ARLO_ABSENT }),
+      '/api/preferences': () => json(preferences),
+      // Other settings are kept through the same route: only this one is looked at here
+      'PUT /api/preferences': ({ body }) => {
+        if (body === null || typeof body !== 'object' || !('actOnVoice' in body)) return json({ ...preferences, ...body });
+        puts.push(body);
+        return put ? put(body) : json({ ...preferences, ...body });
+      },
+    }, { signedIn });
+    window.zoomSdk = createZoomSdk();
+    FakeWebSocket.instances = [];
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    localStorage.setItem('arlo-vertical', 'notes');
+    localStorage.setItem('arlo-auto-start', 'false');
+    window.location.hash = '#/settings';
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Settings' });
+    return puts;
+  }
+
+  test('on unless the server says it was turned off; turning it off and on asks the server', async () => {
+    const puts = await openSettings();
+    const toggle = await screen.findByRole('checkbox', { name: SWITCH });
+    expect(toggle).toBeChecked();
+    expect(screen.getByText('When Arlo knows it is you speaking, it answers you and runs simple requests (a timer, sharing the notes) without asking you first. Posting to the chat, muting, admitting, inviting and creating things always ask first.')).toBeInTheDocument();
+    await act(async () => { toggle.click(); });
+    await waitFor(() => expect(puts).toEqual([{ actOnVoice: false }]));
+    await waitFor(() => expect(screen.getByRole('checkbox', { name: SWITCH })).not.toBeChecked());
+    await act(async () => { screen.getByRole('checkbox', { name: SWITCH }).click(); });
+    await waitFor(() => expect(puts).toEqual([{ actOnVoice: false }, { actOnVoice: true }]));
+  });
+
+  test('it shows what was stored: off only for exactly false', async () => {
+    await openSettings({ preferences: { actOnVoice: false } });
+    expect(await screen.findByRole('checkbox', { name: SWITCH })).not.toBeChecked();
+  });
+
+  test('a change the server did not take leaves it where it was and says so', async () => {
+    await openSettings({ put: () => json({ error: 'Invalid request' }, 400) });
+    const toggle = await screen.findByRole('checkbox', { name: SWITCH });
+    await act(async () => { toggle.click(); });
+    expect(await screen.findByText('Could not change that. Try again.')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: SWITCH })).toBeChecked();
   });
 });
 

@@ -186,9 +186,9 @@ test('the three GitHub tools are in the table only when people can connect GitHu
   assert.match(getTool('github_get_issue', ON).description, /show an issue to everyone/);
   assert.match(getTool('open_issue', ON).description, /Not when asked to show an issue to everyone/);
   assert.match(getTool('github_list_issues', ON).description, /Not for opening one issue/);
-  // every other tool has every argument required, as before
+  // every other tool has every argument required, but for `post` of an answer and a summary ("in the chat")
   for (const tool of listTools(ON).filter((one) => one.connector !== 'github')) {
-    assert.deepEqual(tool.parameters.required, Object.keys(tool.parameters.properties), tool.name);
+    assert.deepEqual(tool.parameters.required, Object.keys(tool.parameters.properties).filter((key) => key !== 'post'), tool.name);
   }
 });
 

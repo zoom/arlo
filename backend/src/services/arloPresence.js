@@ -25,7 +25,8 @@
  * A measurement lives here too (setIdentity, lineStored, identityCheck): an
  * owner's panel says who Zoom's Apps SDK tells it they are in the meeting, and
  * each stored transcript line's speaker is compared with that. Only counts are
- * kept. It decides nothing: no behaviour depends on it.
+ * kept of the comparison. The participant id an owner's panel reported is
+ * also how the agent knows that owner is speaking (services/agent/speakerMatch.js).
  */
 const { cleanName } = require('../lib/displayName');
 

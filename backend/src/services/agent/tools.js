@@ -55,6 +55,13 @@
  * search by and one of three time windows, and nothing else: never a meeting
  * id, a date or a URL (readMeetingArgs, services/connectors/zoomMeetings.js).
  *
+ * `spoken: true` marks the tools that run without the approval sheet when a
+ * speaker the server knows to be an owner asks aloud (services/agent/
+ * speakerMatch.js; owner's grading of 2026-12-02): answers and lookups that
+ * only that owner then sees, and fixed actions with an undo (sharing the
+ * notes, opening them for everyone, a timer, opening an issue in their own
+ * browser). Everything else keeps the sheet whoever spoke.
+ *
  * This file has no code that runs a tool.
  */
 const { showableName } = require('../../lib/displayName');
@@ -88,18 +95,25 @@ function deepFreeze(value) {
   return value;
 }
 
+// Whether what Arlo writes (an answer, a summary) is to go to the meeting chat.
+// Then an owner is shown the text and posts it with one press; it is never
+// posted unseen. Left out: the text is the asker's own
+const POST_IT = yesNo('true only when the asker wants it put in the meeting chat for everyone, like "in the chat", "to the chat" or "post it". Otherwise leave it out.');
+
 const TABLE = deepFreeze([
   {
     name: 'answer_from_meeting',
-    description: 'Answer a question about what was said or decided in this meeting, from its transcript. Use for a specific question about the meeting. Not for a statement that asks nothing.',
-    parameters: parameters({ question: text('The question, in the asker\'s own words.', 500) }),
+    spoken: true,
+    description: 'Answer a question about what was said or decided in this meeting, from its transcript. Use for a specific question about the meeting, also when the asker wants the answer put in the meeting chat (then post is true). Not for a statement that asks nothing.',
+    parameters: parameters({ question: text('The question, in the asker\'s own words.', 500), post: POST_IT }, ['post']),
     runs: 'server',
     changesMeeting: false,
   },
   {
     name: 'summarize_so_far',
-    description: 'Summarize the meeting so far. Use when asked for a summary, a recap, or what someone missed.',
-    parameters: parameters(),
+    spoken: true,
+    description: 'Summarize the meeting so far. Use when asked for a summary, a recap, or what someone missed, also when asked to put, post or write a summary or a recap in the meeting chat (then post is true). A summary in the chat is this, not sharing the notes and not posting a message.',
+    parameters: parameters({ post: POST_IT }, ['post']),
     runs: 'server',
     changesMeeting: false,
   },
@@ -122,9 +136,20 @@ const TABLE = deepFreeze([
   },
   {
     name: 'share_notes',
+    spoken: true,
     // Turns "notes shared with everyone" on (the same switch as the owner's
     // setting): the server does it, no panel is needed
     description: 'Share Arlo\'s notes of this meeting with everyone in the meeting: they become visible in Arlo for people who have it open. Use when asked to share, send or show the notes, also when asked to post, put or drop the notes in the chat or to give everyone a copy. Not for opening the notes on everyone\'s screen.',
+    parameters: parameters(),
+    runs: 'server',
+    changesMeeting: true,
+  },
+  {
+    name: 'stop_sharing_notes',
+    spoken: true,
+    // Turns "notes shared with everyone" off: the server does it. The owners'
+    // panels then end Zoom's Collaborate mode when the notes were open in it
+    description: 'Stop sharing Arlo\'s notes with everyone, and close the notes that were opened for everyone. Use when asked to stop sharing the notes, to unshare them, to close or take down the notes, or to stop, end or close Collaborate mode. Not for pausing or removing Arlo, not for stopping the transcription, and not for stopping a timer.',
     parameters: parameters(),
     runs: 'server',
     changesMeeting: true,
@@ -140,6 +165,7 @@ const TABLE = deepFreeze([
   },
   {
     name: 'open_notes_for_everyone',
+    spoken: true,
     // Two things in this order, like invite_everyone: the server shares the
     // notes, then the panel of the owner who agreed starts Zoom's Collaborate
     // mode, which opens Arlo for everyone in the meeting (and shows that
@@ -166,6 +192,7 @@ const TABLE = deepFreeze([
   },
   {
     name: 'set_timer',
+    spoken: true,
     // The panel of the owner who typed or approved it starts a countdown in
     // Zoom's Dynamic Indicator, which everyone in the meeting sees
     description: 'Start a countdown timer that everyone in the meeting sees. Use only when asked to set or start a timer, or to put an amount of time on the clock, and the asker says how long. Not when time is only talked about, like we have five minutes left, and not for a reminder or an alarm at a time of day.',
@@ -175,6 +202,7 @@ const TABLE = deepFreeze([
   },
   {
     name: 'stop_timer',
+    spoken: true,
     description: 'End the countdown timer that everyone in the meeting sees. Use only when asked to stop, cancel or end the timer.',
     parameters: parameters(),
     runs: 'panel',
@@ -182,6 +210,7 @@ const TABLE = deepFreeze([
   },
   {
     name: 'open_issue',
+    spoken: true,
     // The panel of the owner who typed or approved it opens the issue in the
     // system browser and, when asked, Zoom's share dialog, where that owner
     // picks the window. Only with GITHUB_DEFAULT_REPO (listTools below)
@@ -195,6 +224,7 @@ const TABLE = deepFreeze([
   },
   {
     name: 'github_list_issues',
+    spoken: true,
     // The server asks GitHub, as the owner who typed it or agreed to it. What
     // comes back goes to that owner's panel and nowhere else
     description: 'List the open issues of the team\'s GitHub repository. Use when asked to show, list or look up the open issues, the bugs, or the issues about something or with a label. Not for opening one issue in the browser, not for what one numbered issue says, not for creating an issue, and not when issues are only talked about, like the open issues are piling up.',
@@ -208,6 +238,7 @@ const TABLE = deepFreeze([
   },
   {
     name: 'github_get_issue',
+    spoken: true,
     description: 'Look up what one issue of the team\'s GitHub repository says, by its number, and show it in Arlo, from where it can be shown to the whole meeting. Use when asked what an issue is about, what it says, or for its status, like what is issue 42 about, and when asked to show an issue to everyone or put it on screen, like show issue 42 to everyone. Not for opening the issue in the web browser (that is opening an issue).',
     parameters: parameters({
       number: whole('The issue number as digits, from 1 to 9999999. A number that was spoken as words ("forty two") is given as digits (42). Never a link.', 1, MAX_ISSUE_NUMBER),
@@ -232,9 +263,10 @@ const TABLE = deepFreeze([
   },
   {
     name: 'zoom_find_meetings',
-    // The server asks Zoom's MCP server, as the owner who typed it or agreed
-    // to it, with that owner's own Zoom sign-in. What comes back goes to that
-    // owner's panel and nowhere else, and to no model
+    spoken: true,
+    // The server asks Zoom's MCP server, as the owner who asked or agreed,
+    // with that owner's own Zoom sign-in. What comes back goes to the model
+    // that answers, and its answer to that owner's panel and nowhere else
     description: 'List the past Zoom meetings of the person who uses Arlo. Use when asked which meetings there were, or when an earlier meeting about something took place, like when did we last meet about pricing, or what meetings did I have last week. Not for anything said in this meeting (that is answering from the meeting), not for what an earlier meeting decided (that is the summary of a past meeting), and not when an earlier meeting is only mentioned, like we met about pricing last week.',
     parameters: parameters({
       query: text('Words to look for in the meetings, only when the asker gave some, like pricing. Otherwise leave it out. Never a date.', MAX_MEETING_QUERY_CHARS),
@@ -246,6 +278,7 @@ const TABLE = deepFreeze([
   },
   {
     name: 'zoom_meeting_summary',
+    spoken: true,
     description: 'Show the summary Zoom wrote of one earlier meeting. Use when asked what came out of, what was decided in, or for the summary or recap of an earlier meeting, like what came out of last week\'s pricing sync, or what did we decide in the last roadmap meeting. Not for a summary of this meeting (that is summarizing so far), and not for a question about what was said in this meeting.',
     parameters: parameters({
       query: text('The words the asker used for which meeting it is, like pricing sync. 2 to 100 characters. Never a date.', MAX_MEETING_QUERY_CHARS),
@@ -423,9 +456,10 @@ function validateToolCall(name, args, options) {
   }
   const known = Object.keys(tool.parameters.properties);
   const given = Object.keys(args);
-  if (given.length !== known.length || !given.every((key) => known.includes(key))) return { ok: false };
+  // Exactly the tool's arguments; one the table marks optional may be left out, and is then not there
+  if (!given.every((key) => known.includes(key)) || !tool.parameters.required.every((key) => given.includes(key))) return { ok: false };
   const clean = {};
-  for (const key of known) {
+  for (const key of known.filter((one) => given.includes(one))) {
     const value = readArgument(key, args[key], tool.parameters.properties[key]);
     if (value === null) return { ok: false };
     clean[key] = value;

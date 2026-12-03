@@ -1,47 +1,63 @@
-import { parseZoomMeetingsResult, meetingWhen } from './zoomMeetingsResult';
+import { parseZoomMeetingsResult, zoomAnswerChatMessage, meetingDay, sourcesLine } from './zoomMeetingsResult';
 
-// What Zoom answered about past meetings, as the server sends it to one
-// owner: read as untrusted input and rebuilt from known fields.
+// Arlo's answer from past meetings, as the server sends it to one owner: read
+// as untrusted input and rebuilt from known fields.
 
-const ONE = { topic: 'Pricing sync', startedAt: '2026-11-25T16:00:00.000Z', durationMinutes: 45, hasSummary: true };
-const LIST = { kind: 'zoom_meetings', meetings: [ONE, { topic: 'Weekly', startedAt: '2026-11-20T10:00:00.000Z', durationMinutes: null, hasSummary: false }], total: 2 };
-const SUMMARY = { kind: 'zoom_meeting_summary', meeting: { topic: 'Pricing sync', startedAt: '2026-11-25T16:00:00.000Z' }, summary: 'They agreed.\nBen sends the offer.' };
+const SOURCE = { topic: 'Pricing sync', startedAt: '2026-11-25T16:00:00.000Z' };
+const RESULT = { kind: 'zoom_meetings_answer', answer: 'You last met about pricing on November 25.\nBen sends the offer.', sources: [SOURCE] };
 
-test('a list is rebuilt from topic, time, length and whether there is a summary', () => {
-  expect(parseZoomMeetingsResult({ ...LIST, extra: 'x', meetings: [{ ...ONE, joinUrl: 'https://zoom.us/j/1', attendees: ['a@example.test'] }, LIST.meetings[1]] })).toEqual(LIST);
+test('the answer keeps its lines as plain text, and the sources their topic and time', () => {
+  expect(parseZoomMeetingsResult({ ...RESULT, url: 'https://evil.example', sources: [{ ...SOURCE, joinUrl: 'https://zoom.us/j/1', summary: 'x' }] })).toEqual(RESULT);
+  expect(parseZoomMeetingsResult({ ...RESULT, answer: ' a‮\u0007b ' }).answer).toBe('ab');
 });
 
-test('meetings that are not in the form are dropped; at most 10 are kept; none left is no result', () => {
-  const many = Array.from({ length: 30 }, (unused, i) => ({ ...ONE, topic: `Meeting ${i}` }));
-  expect(parseZoomMeetingsResult({ ...LIST, meetings: many, total: 30 }).meetings).toHaveLength(10);
-  const odd = [
-    null, 'Pricing', { ...ONE, topic: '' }, { ...ONE, topic: 'x'.repeat(201) }, { ...ONE, topic: 7 }, { ...ONE, startedAt: 'yesterday' },
-    { ...ONE, startedAt: 1764086400000 },
-  ];
-  expect(parseZoomMeetingsResult({ ...LIST, meetings: odd })).toBeNull();
-  const kept = parseZoomMeetingsResult({ ...LIST, meetings: [{ ...ONE, topic: 'A‮b\nc', durationMinutes: -5, hasSummary: 'yes' }], total: 'many' });
-  expect(kept).toEqual({ kind: 'zoom_meetings', meetings: [{ topic: 'Ab c', startedAt: ONE.startedAt, durationMinutes: null, hasSummary: false }], total: 1 });
+test('an answer that is empty, too long or not text is no result', () => {
+  for (const answer of ['', '   ', 'x'.repeat(1501), 7, null, { text: 'x' }, ['x']]) {
+    expect(parseZoomMeetingsResult({ ...RESULT, answer })).toBeNull();
+  }
 });
 
-test('a summary keeps its lines as plain text; none is null; too long is no result', () => {
-  expect(parseZoomMeetingsResult({ ...SUMMARY, url: 'https://docs.zoom.us/doc/x' })).toEqual(SUMMARY);
-  expect(parseZoomMeetingsResult({ ...SUMMARY, summary: null })).toEqual({ ...SUMMARY, summary: null });
-  expect(parseZoomMeetingsResult({ ...SUMMARY, summary: '  ' })).toEqual({ ...SUMMARY, summary: null });
-  expect(parseZoomMeetingsResult({ ...SUMMARY, summary: 'a‮\u0007b' }).summary).toBe('ab');
-  expect(parseZoomMeetingsResult({ ...SUMMARY, summary: 'x'.repeat(4001) })).toBeNull();
-  expect(parseZoomMeetingsResult({ ...SUMMARY, summary: { text: 'x' } })).toBeNull();
-  expect(parseZoomMeetingsResult({ ...SUMMARY, meeting: { topic: '', startedAt: ONE.startedAt } })).toBeNull();
-  expect(parseZoomMeetingsResult({ ...SUMMARY, meeting: null })).toBeNull();
+test('sources that are not in the form are left out, three are kept at most, and none is still an answer', () => {
+  const odd = [null, 'Pricing', { ...SOURCE, topic: '' }, { ...SOURCE, topic: 'x'.repeat(201) }, { ...SOURCE, startedAt: 'yesterday' }, { ...SOURCE, startedAt: 1764086400000 }];
+  expect(parseZoomMeetingsResult({ ...RESULT, sources: odd }).sources).toEqual([]);
+  expect(parseZoomMeetingsResult({ ...RESULT, sources: 'all' }).sources).toEqual([]);
+  const many = [1, 2, 3, 4, 5].map((n) => ({ ...SOURCE, topic: `Sync ${n}` }));
+  expect(parseZoomMeetingsResult({ ...RESULT, sources: many }).sources.map((one) => one.topic)).toEqual(['Sync 1', 'Sync 2', 'Sync 3']);
+  expect(parseZoomMeetingsResult({ ...RESULT, sources: [{ ...SOURCE, topic: 'A‮b\nc' }] }).sources).toEqual([{ topic: 'Ab c', startedAt: SOURCE.startedAt }]);
 });
 
-test('anything else is no result', () => {
-  for (const value of [null, undefined, 'zoom_meetings', [], { kind: 'zoom_doc_created' }, { kind: 'zoom_meetings' }, { kind: 'zoom_meetings', meetings: 'none' }]) {
+test('anything else is no result: also the lists the server used to send', () => {
+  for (const value of [null, undefined, 'zoom_meetings_answer', [], { kind: 'zoom_doc_created' }, { kind: 'zoom_meetings', meetings: [] }, { kind: 'zoom_meeting_summary', summary: 'x' }]) {
     expect(parseZoomMeetingsResult(value)).toBeNull();
   }
 });
 
-test('when a meeting was: the day, and its length when known', () => {
-  const day = new Date(ONE.startedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-  expect(meetingWhen(ONE)).toBe(`${day} · 45 min`);
-  expect(meetingWhen({ ...ONE, durationMinutes: null })).toBe(day);
+test('what is posted: the answer on one line, as Arlo, and nothing of a meeting\'s topic', () => {
+  expect(zoomAnswerChatMessage(RESULT)).toBe('Arlo: You last met about pricing on November 25. Ben sends the offer.');
+  expect(zoomAnswerChatMessage(RESULT)).not.toMatch(/Pricing sync/);
+  expect(zoomAnswerChatMessage(null)).toBe('');
+  expect(zoomAnswerChatMessage({ kind: 'zoom_doc_created', answer: 'x' })).toBe('');
+});
+
+test('a meeting\'s day is written in the reader\'s own time zone', () => {
+  expect(meetingDay(SOURCE.startedAt)).toBe(new Date(SOURCE.startedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }));
+});
+
+test('an answer from this meeting that Arlo was asked aloud: the text, up to 4000 characters, and no sources', () => {
+  expect(parseZoomMeetingsResult({ kind: 'meeting_answer', answer: 'On Friday.\nBen writes the notes.', sources: [SOURCE], extra: 1 }))
+    .toEqual({ kind: 'meeting_answer', answer: 'On Friday.\nBen writes the notes.', sources: [] });
+  expect(parseZoomMeetingsResult({ kind: 'meeting_answer', answer: 'x'.repeat(4000) }).answer).toHaveLength(4000);
+  expect(parseZoomMeetingsResult({ kind: 'meeting_answer', answer: 'x'.repeat(4001) })).toBeNull();
+  expect(parseZoomMeetingsResult({ kind: 'meeting_answer', answer: '  ' })).toBeNull();
+  expect(zoomAnswerChatMessage({ kind: 'meeting_answer', answer: 'On Friday.', sources: [] })).toBe('Arlo: On Friday.');
+});
+
+test('where an answer is from, in one line', () => {
+  const day = (iso, options) => new Date(iso).toLocaleDateString('en-US', options);
+  const short = { month: 'short', day: 'numeric' };
+  expect(sourcesLine([SOURCE])).toBe(`From: Pricing sync · ${meetingDay(SOURCE.startedAt)}`);
+  const three = [SOURCE, { topic: 'B', startedAt: '2026-11-25T18:00:00.000Z' }, { topic: 'C', startedAt: '2026-11-20T10:00:00.000Z' }];
+  expect(sourcesLine(three)).toBe(`From 3 meetings: ${[...new Set(three.map((one) => day(one.startedAt, short)))].join(', ')}`);
+  expect(sourcesLine([])).toBe('');
+  expect(sourcesLine(null)).toBe('');
 });

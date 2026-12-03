@@ -101,3 +101,39 @@ test('logout clears the restore cookie as well as the session', async () => {
   assert.equal(cleared.includes('sessionToken'), true);
   assert.equal(cleared.includes(RESTORE_COOKIE), true);
 });
+
+test('"Act on my voice" turned off stays off after a restart: the choice travels in the restore cookie', async () => {
+  const signedIn = signIn('zoom-voice-off');
+  const put = await fetch(`${srv.base}/api/preferences`, {
+    method: 'PUT', headers: { ...cookies(signedIn), 'content-type': 'application/json' }, body: JSON.stringify({ actOnVoice: false }),
+  });
+  assert.equal(put.status, 200);
+  await put.text();
+  const set = (put.headers.getSetCookie?.() || []).find((one) => one.startsWith(`${RESTORE_COOKIE}=`));
+  assert.ok(set, 'the restore cookie is set again');
+  const restore = decodeURIComponent(set.split(';')[0].slice(RESTORE_COOKIE.length + 1));
+  // The Zoom refresh token of the cookie it replaces is kept
+  restart();
+  const after = { session: signedIn.session, restore };
+  assert.equal((await me(cookies(after))).status, 200);
+  assert.equal(userStore.getPreferences(signedIn.user.id).actOnVoice, false);
+  assert.equal(decryptToken(tokenStore.get(signedIn.user.id).refreshToken), 'refresh-for-zoom-voice-off');
+
+  // Turned on again: back to the default, also after a restart
+  const on = await fetch(`${srv.base}/api/preferences`, {
+    method: 'PUT', headers: { ...cookies(after), 'content-type': 'application/json' }, body: JSON.stringify({ actOnVoice: true }),
+  });
+  await on.text();
+  const setOn = (on.headers.getSetCookie?.() || []).find((one) => one.startsWith(`${RESTORE_COOKIE}=`));
+  restart();
+  await me(cookies({ session: signedIn.session, restore: decodeURIComponent(setOn.split(';')[0].slice(RESTORE_COOKIE.length + 1)) }));
+  assert.notEqual(userStore.getPreferences(signedIn.user.id).actOnVoice, false);
+});
+
+test('a restore cookie cannot bring in a preference of any other kind', async () => {
+  const signedIn = signIn('zoom-voice-odd');
+  restart();
+  const odd = sealSession({ user: { ...signedIn.user, preferences: { actOnVoice: 'no', admin: true } }, refreshToken: 'r', scopes: [] });
+  await me(cookies({ session: signedIn.session, restore: odd }));
+  assert.deepEqual(userStore.getPreferences(signedIn.user.id), {});
+});

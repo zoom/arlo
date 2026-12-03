@@ -23,6 +23,8 @@ import { useVertical } from '../contexts/VerticalContext';
 import { useDemoData } from '../hooks/useDemoData';
 import { useServerSettings, useNotesProvider } from '../contexts/ServerSettingsContext';
 import { useArlo } from '../contexts/ArloContext';
+import { useVoicePreference } from '../hooks/useVoicePreference';
+import WhoCanAsk from '../components/arlo/WhoCanAsk';
 import { useComplianceSettings } from '../hooks/useComplianceSettings';
 import { useMeeting } from '../contexts/MeetingContext';
 import { useZoomSdk } from '../contexts/ZoomSdkContext';
@@ -33,12 +35,6 @@ import ZoomDocsConnector from '../components/ZoomDocsConnector';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Textarea from '../components/ui/Textarea';
-import {
-  DEFAULT_FREE_OPENROUTER_MODELS,
-  formatModelLabel,
-  getPreferredAiModel,
-  setPreferredAiModel,
-} from '../utils/aiModel';
 import './SettingsView.css';
 
 // Icon mapping for verticals
@@ -68,7 +64,14 @@ export default function SettingsView() {
   const notesProvider = useNotesProvider();
   // On such a deployment an owner chooses for their meeting: Zoom AI Services
   // (when nobody chose) or OpenRouter. The server decides who is an owner
-  const { role: arloRole, present: arloPresent, notesBy, setNotesBy } = useArlo();
+  const { role: arloRole, present: arloPresent, notesBy, setNotesBy, whoCanAsk, setWhoCanAsk } = useArlo();
+  // "Who can ask Arlo": the owner's setting for this meeting, shown while Arlo is in it
+  const [whoCanAskFailed, setWhoCanAskFailed] = useState(false);
+  const saveWhoCanAsk = async (value) => {
+    setWhoCanAskFailed(false);
+    const saved = await setWhoCanAsk(value);
+    if (!saved) setWhoCanAskFailed(true);
+  };
   const mayChooseNotesWriter = notesProvider === 'zoom' && arloRole === 'owner' && arloPresent === true;
   const [notesByBusy, setNotesByBusy] = useState(false);
   const [notesByFailed, setNotesByFailed] = useState(false);
@@ -90,14 +93,14 @@ export default function SettingsView() {
   const { runningContext } = useZoomSdk();
   // Connected accounts are a signed-in person's: a guest has none
   const { isAuthenticated } = useAuth();
+  // Whether this person's own voice runs things without the approval sheet
+  const voice = useVoicePreference(isAuthenticated === true);
   const { github, zoom } = useConnectors();
   const inMeeting = runningContext === 'inMeeting' && Boolean(meetingId);
   const [apiStartSuccess, setApiStartSuccess] = useState(false);
   const [autoOpen, setAutoOpen] = useState(true);
   const [autoStart, setAutoStart] = useState(true);
   const [settingsUpcoming, setSettingsUpcoming] = useState([]);
-  const [availableModels, setAvailableModels] = useState(DEFAULT_FREE_OPENROUTER_MODELS);
-  const [model, setModel] = useState(getPreferredAiModel);
   const [testStatus, setTestStatus] = useState('idle');
 
   // Voice commands state
@@ -184,29 +187,6 @@ export default function SettingsView() {
         }
       })
       .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    fetch('/api/ai/status', { credentials: 'include' })
-      .then((res) => res.ok ? res.json() : null)
-      .then((status) => {
-        if (!active || !status) return;
-        const models = (status.allowedOpenRouterModels || [])
-          .filter((candidate) => String(candidate).endsWith(':free'));
-        if (models.length === 0) return;
-        setAvailableModels(models);
-        setModel((current) => {
-          const selected = models.includes(current)
-            ? current
-            : (models.includes(status.defaultModel) ? status.defaultModel : models[0]);
-          return setPreferredAiModel(selected);
-        });
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
   }, []);
 
   function applyNoticesState(notices) {
@@ -328,10 +308,6 @@ export default function SettingsView() {
       ' · ' + date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
   };
 
-  const handleModelChange = (newModel) => {
-    setModel(setPreferredAiModel(newModel));
-  };
-
   const handleTestConnection = async () => {
     setTestStatus('testing');
     try {
@@ -341,7 +317,6 @@ export default function SettingsView() {
         credentials: 'include',
         body: JSON.stringify({
           text: 'The team agreed to complete the database migration by Friday.',
-          model,
         }),
       });
       setTestStatus(response.ok ? 'success' : 'error');
@@ -549,6 +524,56 @@ export default function SettingsView() {
         </Card>
       </section>
 
+      {/* This meeting: who may ask Arlo, the owner's to choose while Arlo is in it */}
+      {isAuthenticated && arloRole === 'owner' && arloPresent === true && (
+        <section className="settings-section">
+          <h2 className="text-serif text-xl">This meeting</h2>
+          <Card>
+            <div className="settings-card-inner">
+              <WhoCanAsk value={whoCanAsk} onChange={saveWhoCanAsk} />
+              {whoCanAskFailed && (
+                <p className="text-sans text-sm text-muted" role="alert">Could not change who can ask. Try again.</p>
+              )}
+            </div>
+          </Card>
+        </section>
+      )}
+
+      {/* Voice: what Arlo does when it knows this person is the one speaking */}
+      {isAuthenticated && voice.known && (
+        <section className="settings-section">
+          <h2 className="text-serif text-xl">Voice</h2>
+          <Card>
+            <div className="settings-card-inner">
+              <div className="settings-toggle-row">
+                <div className="settings-toggle-text">
+                  <label className="text-sans font-medium" htmlFor="act-on-voice">
+                    Act on my voice without asking first
+                  </label>
+                  <p className="text-sans text-sm text-muted">
+                    When Arlo knows it is you speaking, it answers you and runs simple requests (a timer, sharing the notes) without asking you first. Posting to the chat, muting, admitting, inviting and creating things always ask first.
+                  </p>
+                  {voice.failed && (
+                    <p className="text-sans text-sm text-muted" role="alert">Could not change that. Try again.</p>
+                  )}
+                </div>
+                <label className="settings-toggle">
+                  <input
+                    type="checkbox"
+                    id="act-on-voice"
+                    checked={voice.on}
+                    disabled={voice.busy}
+                    onChange={(e) => voice.set(e.target.checked)}
+                  />
+                  <span className="settings-toggle-track" />
+                  <span className="settings-toggle-thumb" />
+                </label>
+              </div>
+            </div>
+          </Card>
+        </section>
+      )}
+
       {/* AI Configuration */}
       <section className="settings-section">
         <h2 className="text-serif text-xl">AI Configuration</h2>
@@ -587,43 +612,11 @@ export default function SettingsView() {
                 </label>
               </div>
             )}
-            <div className="settings-field">
-              <label className="text-sans font-medium" htmlFor="provider">
-                AI Provider
-              </label>
-              <select
-                id="provider"
-                className="settings-select"
-                value="openrouter"
-                disabled
-              >
-                <option value="openrouter">OpenRouter</option>
-              </select>
-              <p className="settings-field-help">
-                This deployment uses the server-managed OpenRouter API key and free models only.
-              </p>
-            </div>
-
-            <div className="settings-field">
-              <label className="text-sans font-medium" htmlFor="model">
-                Model
-              </label>
-              <select
-                id="model"
-                className="settings-select"
-                value={model}
-                onChange={(e) => handleModelChange(e.target.value)}
-              >
-                {availableModels.map((modelId) => (
-                  <option key={modelId} value={modelId}>
-                    {formatModelLabel(modelId)}
-                  </option>
-                ))}
-              </select>
-              <p className="settings-field-help">
-                The selected model is tried first; Arlo automatically falls back to the other configured free models.
-              </p>
-            </div>
+            {/* Which models run is the deployment's own setting (OPENROUTER_MODELS on the
+                server): nobody chooses one here, and no request names one */}
+            <p className="settings-field-help">
+              Arlo&apos;s AI runs through OpenRouter. Which models it uses is set by whoever runs this deployment.
+            </p>
 
             <div className="settings-test-row">
               <Button

@@ -78,3 +78,18 @@ test('a rate limit is reported as such, so the panel can say "try again in a min
     assert.equal((await post('/api/ai/title-live', { transcript })).status, 429);
   } finally { restoreChat(); restoreTitle(); }
 });
+
+test('which model answers is the deployment\'s to say: a model named in a request is not passed on', async () => {
+  const seen = [];
+  const restoreChat = stub('chatWithTranscript', async (...args) => { seen.push(args); return 'Friday.'; });
+  const restoreTitle = stub('generateTitle', async (...args) => { seen.push(args); return 'Release planning'; });
+  try {
+    // A model the deployment allows, and one it does not: neither is the caller's to choose
+    for (const model of ['nvidia/nemotron-3.5-lightning:free', 'openai/some-expensive-model', { $ne: null }]) {
+      assert.equal((await post('/api/ai/ask-live', { question: 'When do we ship?', transcript, model })).status, 200);
+      assert.equal((await post('/api/ai/title-live', { transcript, model })).status, 200);
+    }
+    assert.equal(seen.length, 6);
+    for (const args of seen) assert.equal(JSON.stringify(args).includes('model'), false);
+  } finally { restoreChat(); restoreTitle(); }
+});

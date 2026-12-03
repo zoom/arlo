@@ -131,7 +131,8 @@ const isText = (value, max) => typeof value === 'string' && value.trim().length 
  * Answer a question about the live transcript (voice "Hey Arlo, ..." questions).
  */
 router.post('/ask-live', requireAuth, async (req, res) => {
-  const { question, transcript, model } = req.body || {};
+  // Which model answers is the deployment's own setting: nothing in a request chooses it
+  const { question, transcript } = req.body || {};
   if (!config.aiEnabled) {
     return res.status(503).json({ error: 'AI features are disabled' });
   }
@@ -140,7 +141,7 @@ router.post('/ask-live', requireAuth, async (req, res) => {
   }
   try {
     const answer = await openrouterService.chatWithTranscript(
-      question.trim(), transcript, 'Live meeting', { model: typeof model === 'string' ? model : undefined },
+      question.trim(), transcript, 'Live meeting',
     );
     if (!isText(answer, MAX_AI_BODY_CHARS)) throw new Error('empty answer');
     return res.json({ answer: answer.trim() });
@@ -156,7 +157,7 @@ router.post('/ask-live', requireAuth, async (req, res) => {
  * Suggest a meeting title from the live transcript.
  */
 router.post('/title-live', requireAuth, async (req, res) => {
-  const { transcript, currentTitle, model } = req.body || {};
+  const { transcript, currentTitle } = req.body || {};
   if (!config.aiEnabled) {
     return res.status(503).json({ error: 'AI features are disabled' });
   }
@@ -167,7 +168,6 @@ router.post('/title-live', requireAuth, async (req, res) => {
     const title = await openrouterService.generateTitle(
       transcript,
       isText(currentTitle, MAX_TITLE_CHARS) ? currentTitle : 'Meeting',
-      { model: typeof model === 'string' ? model : undefined },
     );
     if (!isText(title, MAX_TITLE_CHARS)) throw new Error('empty title');
     return res.json({ title: title.trim() });

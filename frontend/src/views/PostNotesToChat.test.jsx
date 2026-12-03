@@ -4,6 +4,7 @@ import { vi } from 'vitest';
 import {
   createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage,
   arloPath, ARLO_ABSENT,
+ openShare,
 } from '../test/harness';
 
 // "Post notes to chat": the owner posts the current notes into the Zoom
@@ -56,6 +57,7 @@ async function openAsOwner(options = {}) {
   const result = await open(options);
   await screen.findByText('Arlo is in the meeting');
   if (options.notes !== null) await screen.findByText((options.notes || NOTES).summary);
+  await openShare();
   return result;
 }
 

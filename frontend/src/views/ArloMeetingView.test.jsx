@@ -800,14 +800,16 @@ describe('who can ask Arlo', () => {
 
     await waitFor(() => expect(callsTo(fetchMock, arloPath('settings'))).toHaveLength(1));
     expect(await screen.findByText('Couldn\'t change who can ask. It is still: Only you.')).toBeInTheDocument();
-    expect(screen.getByText('Who can ask: Only me')).toBeInTheDocument();
   });
 
-  test('the owner can change it later, without leaving the notes', async () => {
+  test('the owner can change it later, in Settings; the notes screen does not carry it', async () => {
     const { fetchMock } = await openAsOwner({
       routes: { [`PUT ${arloPath('settings')}`]: ({ body }) => json({ ...ARLO_ABSENT, ...OWNER, whoCanAsk: body.whoCanAsk }) },
     });
     await send(serverMessage.notes(NOTES));
+    expect(screen.queryByText(/Who can ask:/)).not.toBeInTheDocument();
+    await act(async () => { window.location.hash = '#/settings'; });
+    await screen.findByRole('heading', { name: 'This meeting' });
     expect(screen.getByText('Who can ask: Only me')).toBeInTheDocument();
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
 
@@ -821,16 +823,17 @@ describe('who can ask Arlo', () => {
     const calls = callsTo(fetchMock, arloPath('settings'));
     expect(calls).toHaveLength(1);
     expect(JSON.parse(calls[0][1].body)).toEqual({ whoCanAsk: 'anyone' });
-    expect(screen.getByText(NOTES.summary)).toBeInTheDocument();
   });
 
   test('a later change that fails leaves the setting, and says which one', async () => {
     await openAsOwner({ state: { ...OWNER, whoCanAsk: 'anyone' }, routes: failingSave });
+    await act(async () => { window.location.hash = '#/settings'; });
+    await screen.findByRole('heading', { name: 'This meeting' });
     expect(screen.getByText('Who can ask: Anyone')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Change' }));
     await userEvent.click(screen.getByRole('radio', { name: 'Only I can ask' }));
 
-    expect(await screen.findByText('Couldn\'t change who can ask. It is still: Anyone.')).toBeInTheDocument();
+    expect(await screen.findByText('Could not change who can ask. Try again.')).toBeInTheDocument();
     expect(await screen.findByText('Who can ask: Anyone')).toBeInTheDocument();
   });
 

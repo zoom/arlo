@@ -96,7 +96,8 @@ const userStore = {
       email: user.email,
       displayName: user.displayName,
       avatarUrl: user.avatarUrl || null,
-      preferences: {},
+      // Only the one choice that travels with a restored session, and only as off
+      preferences: user.preferences && user.preferences.actOnVoice === false ? { actOnVoice: false } : {},
       createdAt: new Date(),
       updatedAt: new Date(),
     };

@@ -733,9 +733,14 @@ describe('Arlo is thinking', () => {
       return { ...result, fetchMock };
     }
 
-    test('the panel that owns the indicator shows "Arlo is thinking…" for a spoken request and goes back to transcribing', async () => {
+    test('the panel that owns the indicator says what Arlo is doing for a spoken request, step by step, and goes back to transcribing', async () => {
       const { sdk } = await broughtInHere();
       await send(serverMessage.thinking(true, undefined, { step: 'Heard a request', channel: 'voice' }));
+      await waitFor(() => expect(lastIndicator(sdk)).toBe('Heard a request'));
+      await send(serverMessage.thinking(true, undefined, { step: 'Writing an answer', channel: 'voice' }));
+      await waitFor(() => expect(lastIndicator(sdk)).toBe('Writing an answer'));
+      // Without a step, or with one that is not a fixed sentence of the indicator's own: "Arlo is thinking…"
+      await send(serverMessage.thinking(true, undefined, { channel: 'voice' }));
       await waitFor(() => expect(lastIndicator(sdk)).toBe(THINKING));
       await send(serverMessage.thinking(false));
       await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo is transcribing'));
@@ -753,9 +758,10 @@ describe('Arlo is thinking', () => {
       }
       expect(sdk.setDynamicIndicator).toHaveBeenCalledTimes(before);
       expect(sdk.setDynamicIndicator.mock.calls.some((call) => call[0]?.text === THINKING)).toBe(false);
+      expect(sdk.setDynamicIndicator.mock.calls.some((call) => call[0]?.text === 'Writing an answer')).toBe(false);
     });
 
-    test('the indicator, which everyone sees, never carries the step', async () => {
+    test('the indicator, which everyone sees, never carries a step that has a name in it', async () => {
       const { sdk } = await broughtInHere();
       await send(serverMessage.thinking(true, undefined, { step: 'Admitting James from the waiting room', channel: 'voice' }));
       await waitFor(() => expect(lastIndicator(sdk)).toBe(THINKING));
@@ -818,7 +824,6 @@ describe('Arlo is thinking', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Bring Arlo into this meeting' }));
       await send(serverMessage.status('rtms_started'));
       await send(serverMessage.arloState(OWNER));
-      await waitFor(() => expect(arloDid()).toBeInTheDocument());
       await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo is transcribing'));
       await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 400); }); });
       expect(sdk.setDynamicIndicator.mock.calls.map((call) => call[0].text)).toEqual(['Arlo is transcribing']);
@@ -833,6 +838,8 @@ describe('Arlo is thinking', () => {
   });
 });
 
+// The owner's own notes screen does not list what Arlo did (it is in the
+// meeting record); shared notes, and the notes after the meeting, do
 describe('"Arlo did" at the end of the notes', () => {
   const done = arloAction({ id: ID1, at: 1000, label: 'Admitted James from the waiting room', askedBy: 'Ben', tool: 'admit_from_waiting_room' });
   const own = arloAction({ id: ID2, at: 2000, label: 'Summarized the meeting so far', tool: 'summarize_so_far', channel: 'panel', isPublic: false });
@@ -844,16 +851,30 @@ describe('"Arlo did" at the end of the notes', () => {
     expect(arloDid()).not.toBeInTheDocument();
   });
 
-  test('what was done when the panel opened, oldest first, after the action items', async () => {
-    await openAsOwner({ routes: { [arloPath('actions')]: () => json({ actions: [own, done] }) } });
+  test('the owner\'s notes screen is the notes: what Arlo did is in the meeting record, one link away', async () => {
+    const { fetchMock } = await openAsOwner({ routes: { [arloPath('actions')]: () => json({ actions: [own, done] }) } });
+    await waitFor(() => expect(callsTo(fetchMock, 'actions')).not.toHaveLength(0));
+    await send(serverMessage.did(arloAction({ id: '33333333-3333-4333-8333-333333333333', at: 3000, label: 'Posted to the chat' })));
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30); }); });
+    const headings = within(screen.getByRole('article', { name: 'Notes' })).getAllByRole('heading').map((node) => node.textContent);
+    expect(headings).toEqual(['Summary', 'Decisions', 'Action items']);
+    expect(arloDid()).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Meeting record' })).toBeInTheDocument();
+  });
+
+  test('after the meeting, what was done when the panel opened is listed oldest first, after the action items', async () => {
+    const { sdk, fetchMock } = await openAsOwner({ routes: { [arloPath('actions')]: () => json({ actions: [own, done] }) } });
+    await waitFor(() => expect(callsTo(fetchMock, 'actions')).not.toHaveLength(0));
+    await leaveMeeting(sdk);
+    await screen.findByRole('button', { name: 'Copy notes' });
     await waitFor(() => expect(arloDid()).toBeInTheDocument());
     expect(didLines()).toEqual(['Admitted James from the waiting room · Ben asked', 'Summarized the meeting so far']);
-    const headings = within(screen.getByRole('article', { name: 'Notes' })).getAllByRole('heading').map((node) => node.textContent);
-    expect(headings).toEqual(['Summary', 'Decisions', 'Action items', 'Arlo did']);
   });
 
   test('an action that ends while the panel is open is added; the same one again is not added twice', async () => {
-    await openAsOwner();
+    await openAsParticipant({ state: SHARED });
+    await send(serverMessage.notes(NOTES));
+    await screen.findByText(NOTES.summary);
     await send(serverMessage.did({ ...done, status: 'waiting_approval' }));
     await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30); }); });
     expect(arloDid()).not.toBeInTheDocument();
@@ -875,15 +896,10 @@ describe('"Arlo did" at the end of the notes', () => {
     expect(arloDid()).not.toBeInTheDocument();
   });
 
-  test('before the first notes are written, what Arlo did shows all the same', async () => {
-    await openAsOwner({ notes: null });
-    await send(serverMessage.did(done));
-    await waitFor(() => expect(arloDid()).toBeInTheDocument());
-    expect(screen.getByText('Arlo is listening. Notes appear after the first minute or so.')).toBeInTheDocument();
-  });
-
   test('another meeting\'s action, and one that is not an action, are not shown; markup is text', async () => {
-    await openAsOwner();
+    await openAsParticipant({ state: SHARED });
+    await send(serverMessage.notes(NOTES));
+    await screen.findByText(NOTES.summary);
     await send(OTHER.did(done));
     await send(serverMessage.did({ id: ID2, label: 'No status or time' }));
     await send(serverMessage.did(arloAction({ id: ID1, label: '<img src=x> Posted', askedBy: '<b>Ben</b>' })));
@@ -916,22 +932,22 @@ describe('"Arlo did" at the end of the notes', () => {
   });
 
   test('an owner who is no longer one keeps no private action', async () => {
-    await openAsOwner({ routes: { [arloPath('actions')]: () => json({ actions: [own, done] }) } });
-    await waitFor(() => expect(arloDid()).toBeInTheDocument());
+    const { fetchMock } = await openAsOwner({ routes: { [arloPath('actions')]: () => json({ actions: [own, done] }) } });
+    await waitFor(() => expect(callsTo(fetchMock, 'actions')).not.toHaveLength(0));
     await send(serverMessage.arloState(SHARED));
     await screen.findByRole('heading', { name: 'Ana is sharing Arlo\'s notes' });
     await waitFor(() => expect(didLines()).toEqual(['Admitted James from the waiting room · Ben asked']));
   });
 
   test('after the meeting the owner\'s notes keep it; the next meeting shows none of it', async () => {
-    const { sdk } = await openAsOwner({
+    const { sdk, fetchMock } = await openAsOwner({
       routes: {
         [arloPath('actions')]: () => json({ actions: [done] }),
         [arloPath('state', MEETING_2)]: () => json({ ...ARLO_ABSENT, ...OWNER }),
         [arloPath('notes', MEETING_2)]: () => json({ notes: { ...NOTES, summary: 'Notes of the second meeting.' } }),
       },
     });
-    await waitFor(() => expect(arloDid()).toBeInTheDocument());
+    await waitFor(() => expect(callsTo(fetchMock, 'actions')).not.toHaveLength(0));
     await send(serverMessage.thinking(true));
     await leaveMeeting(sdk);
     await screen.findByRole('button', { name: 'Copy notes' });
@@ -959,7 +975,7 @@ describe('"Arlo did" at the end of the notes', () => {
 
   test('when the session ends, what Arlo did is gone with the notes', async () => {
     let sessionValid = true;
-    const { sdk } = await openAsOwner({
+    const { sdk, fetchMock } = await openAsOwner({
       routes: {
         [arloPath('actions')]: () => json({ actions: [done] }),
         '/api/auth/me': () => (sessionValid
@@ -968,9 +984,10 @@ describe('"Arlo did" at the end of the notes', () => {
         '/api/highlights': () => (sessionValid ? json({}) : json({ error: 'Unauthorized' }, 401)),
       },
     });
-    await waitFor(() => expect(arloDid()).toBeInTheDocument());
+    await waitFor(() => expect(callsTo(fetchMock, 'actions')).not.toHaveLength(0));
     await leaveMeeting(sdk);
     await screen.findByRole('button', { name: 'Copy notes' });
+    await waitFor(() => expect(arloDid()).toBeInTheDocument());
 
     sessionValid = false;
     await act(async () => { await fetch('/api/highlights', { credentials: 'include' }); });

@@ -13,8 +13,8 @@ ZOOM_WEBHOOK_TOKEN=...          # For webhook verification
 PUBLIC_URL=https://...          # ngrok HTTPS URL
 SESSION_SECRET=...              # 64 chars: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 TOKEN_ENCRYPTION_KEY=...        # Required: 64 hex chars = 32 bytes (AES-256-GCM). 32-char keys and REDIS_ENCRYPTION_KEY are no longer accepted. node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-OPENROUTER_API_KEY=...          # Optional — free models work without it
-OPENROUTER_MODELS=nvidia/nemotron-3-ultra-550b-a55b:free,nvidia/nemotron-3.5-lightning:free,google/gemma-4-31b-it:free
+OPENROUTER_API_KEY=...          # Optional — free models work without it. Needed for any model in OPENROUTER_MODELS that does not end in ":free" (a paid model, billed to this key); without it those are ignored with a warning
+OPENROUTER_MODELS=nvidia/nemotron-3-ultra-550b-a55b:free,nvidia/nemotron-3.5-lightning:free,google/gemma-4-31b-it:free   # Bring your own: the OpenRouter model ids this deployment allows, in fallback order (vendor/name or vendor/name:variant; anything else is ignored). Free and paid may be mixed, e.g. google/gemini-2.5-flash-lite with OPENROUTER_API_KEY. DEFAULT_MODEL, FALLBACK_MODEL, NOTES_MODEL and AGENT_MODEL must be in this list. Run scripts/agent-eval.js before making a model the AGENT_MODEL. This list is the developer's: people who use the app cannot pick a model, the panel has no model setting, and a `model` in a request is ignored
 DEFAULT_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
 FALLBACK_MODEL=nvidia/nemotron-3.5-lightning:free
 LOG_LEVEL=info                  # 'debug' adds request shapes (field names, sizes). No level logs transcript text, names, ids or tokens

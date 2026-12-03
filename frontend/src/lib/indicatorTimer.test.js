@@ -138,6 +138,22 @@ describe('the timer a panel started on Zoom\'s indicator', () => {
     expect(timer.running()).toBe(false);
   });
 
+  test('says how many whole seconds of the countdown are left, and none when no timer runs', () => {
+    const timer = createIndicatorTimer();
+    expect(timer.remainingSeconds()).toBe(0);
+    timer.start(2);
+    expect(timer.remainingSeconds()).toBe(120);
+    vi.advanceTimersByTime(30 * 1000 + 400);
+    expect(timer.remainingSeconds()).toBe(90);
+    vi.advanceTimersByTime(90 * 1000);
+    // The countdown is over; the record waits a moment longer
+    expect(timer.running()).toBe(true);
+    expect(timer.remainingSeconds()).toBe(0);
+    timer.start(1);
+    timer.end('stopped');
+    expect(timer.remainingSeconds()).toBe(0);
+  });
+
   test('the panel has one', () => {
     expect(typeof indicatorTimer.start).toBe('function');
     expect(indicatorTimer.running()).toBe(false);

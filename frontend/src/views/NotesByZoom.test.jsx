@@ -275,7 +275,10 @@ describe('Settings says which provider writes the notes and which answers questi
 
   test('otherwise the section is as it was', async () => {
     await openSettings(undefined);
-    expect(screen.getByText('This deployment uses the server-managed OpenRouter API key and free models only.')).toBeInTheDocument();
+    expect(screen.getByText('Arlo\'s AI runs through OpenRouter. Which models it uses is set by whoever runs this deployment.')).toBeInTheDocument();
+    // Nobody picks a model in the panel: that is the deployment's setting
+    expect(screen.queryByRole('combobox', { name: 'Model' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'AI Provider' })).not.toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/Zoom AI Services/);
   });
 });

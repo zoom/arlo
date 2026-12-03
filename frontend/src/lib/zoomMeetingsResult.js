@@ -1,24 +1,30 @@
 /**
- * What Zoom answered about this person's past meetings, as the server sends
- * it to the one owner whose Zoom sign-in was used (`arlo.result` on the
- * socket, or the answer to their own typed request), read as untrusted
- * input: the topics and the summary are other meetings' content, written by
- * whoever named and summarized them. The result is rebuilt here from known
- * fields; anything that is not exactly one of these is no result (null) and
- * nothing is shown.
+ * Arlo's answer to a question about this person's past Zoom meetings, as the
+ * server sends it to the one owner whose Zoom sign-in was used (`arlo.result`
+ * on the socket, or the answer to their own typed request), read as
+ * untrusted input: a model wrote the answer from what Zoom returned, and the
+ * topics are other meetings' content. The result is rebuilt here from known
+ * fields; anything that is not exactly this is no result (null) and nothing
+ * is shown.
  *
- *   { kind: 'zoom_meetings', meetings: [{ topic, startedAt, durationMinutes | null, hasSummary }], total }
- *   { kind: 'zoom_meeting_summary', meeting: { topic, startedAt }, summary: string | null }
+ *   { kind: 'zoom_meetings_answer', answer, sources: [{ topic, startedAt }] }
  *
- * `topic`: one line of plain text, 1 to 200 characters. `startedAt`: an ISO
- * time that parses. `summary`: plain text of at most 4000 characters, its
- * line breaks kept; null when Zoom has none. Everything is only ever rendered
- * as text: there is no link in a result, and nothing of it is posted, copied
- * to another screen or logged.
+ * `answer`: plain text of 1 to 1500 characters, its line breaks kept (longer
+ * is no result, never a cut one: the server sends at most that). `sources`:
+ * the meetings the answer is from, three at most; `topic` one line of 1 to
+ * 200 characters, `startedAt` an ISO time that parses; one that is not in
+ * that form is left out. Everything is only ever rendered as text: there is
+ * no link in a result. The answer is posted to the chat only by this
+ * person's own button, after they read the exact message; nothing of it is
+ * logged.
  */
-export const ZOOM_MEETINGS = 'zoom_meetings';
-export const ZOOM_MEETING_SUMMARY = 'zoom_meeting_summary';
-export const ZOOM_MEETINGS_LIMITS = Object.freeze({ topic: 200, summary: 4000, meetings: 10, durationMinutes: 24 * 60 });
+import { CHAT_MESSAGE_MAX_CHARS } from './notesText';
+
+export const ZOOM_MEETINGS_ANSWER = 'zoom_meetings_answer';
+// An answer from this meeting's transcript to something the owner asked Arlo aloud:
+// { kind: 'meeting_answer', answer } (4000 characters at most, no sources)
+export const MEETING_ANSWER = 'meeting_answer';
+export const ZOOM_MEETINGS_LIMITS = Object.freeze({ answer: 1500, meetingAnswer: 4000, topic: 200, sources: 3 });
 // Text longer than this is not looked at
 const MAX_RAW_CHARS = 20000;
 const MAX_TIME_CHARS = 40;
@@ -34,7 +40,7 @@ const CONTROLS = /\p{Cc}/gu;
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const oneLine = (value) => value.replace(BREAKS, ' ').replace(CONTROLS, '').replace(NOT_SHOWN, '').replace(/\s+/gu, ' ').trim();
 
-/** One line of 1 to `max` characters as it can be shown, or null (longer is not cut: the server sends at most that). */
+/** One line of 1 to `max` characters as it can be shown, or null. */
 function lineOf(value, max) {
   if (typeof value !== 'string' || value.length > MAX_RAW_CHARS) return null;
   const text = oneLine(value);
@@ -48,55 +54,63 @@ function timeOf(value) {
   return Number.isFinite(Date.parse(value)) ? value : null;
 }
 
-function meetingOf(value) {
+function sourceOf(value) {
   if (!isObject(value)) return null;
   const topic = lineOf(value.topic, ZOOM_MEETINGS_LIMITS.topic);
   const startedAt = timeOf(value.startedAt);
   return topic === null || startedAt === null ? null : { topic, startedAt };
 }
 
-/** The summary as lines of plain text: a string, null for none, undefined when it is not one. */
-function summaryOf(value) {
-  if (value === null) return null;
-  if (typeof value !== 'string' || value.length > MAX_RAW_CHARS) return undefined;
+/** The answer as lines of plain text, or null when it is not one. */
+function answerOf(value, max) {
+  if (typeof value !== 'string' || value.length > MAX_RAW_CHARS) return null;
   const text = value.split(LINE_BREAKS).map(oneLine).filter((line) => line.length > 0).join('\n');
-  if (Array.from(text).length > ZOOM_MEETINGS_LIMITS.summary) return undefined;
-  return text.length > 0 ? text : null;
+  const length = Array.from(text).length;
+  return length >= 1 && length <= max ? text : null;
 }
 
 /** The result as this panel may show it, or null. */
 export function parseZoomMeetingsResult(value) {
   if (!isObject(value)) return null;
-  if (value.kind === ZOOM_MEETINGS) {
-    if (!Array.isArray(value.meetings)) return null;
-    const meetings = [];
-    for (const raw of value.meetings.slice(0, 100)) {
-      const meeting = meetingOf(raw);
-      if (meeting === null) continue;
-      const minutes = raw.durationMinutes;
-      meetings.push({
-        ...meeting,
-        durationMinutes: Number.isInteger(minutes) && minutes > 0 && minutes <= ZOOM_MEETINGS_LIMITS.durationMinutes ? minutes : null,
-        hasSummary: raw.hasSummary === true,
-      });
-      if (meetings.length >= ZOOM_MEETINGS_LIMITS.meetings) break;
-    }
-    if (meetings.length === 0) return null;
-    const total = Number.isInteger(value.total) && value.total >= meetings.length && value.total <= 1000 ? value.total : meetings.length;
-    return { kind: ZOOM_MEETINGS, meetings, total };
+  if (value.kind === MEETING_ANSWER) {
+    const own = answerOf(value.answer, ZOOM_MEETINGS_LIMITS.meetingAnswer);
+    return own === null ? null : { kind: MEETING_ANSWER, answer: own, sources: [] };
   }
-  if (value.kind === ZOOM_MEETING_SUMMARY) {
-    const meeting = meetingOf(value.meeting);
-    const summary = summaryOf(value.summary);
-    return meeting === null || summary === undefined ? null : { kind: ZOOM_MEETING_SUMMARY, meeting, summary };
-  }
-  return null;
+  if (value.kind !== ZOOM_MEETINGS_ANSWER) return null;
+  const answer = answerOf(value.answer, ZOOM_MEETINGS_LIMITS.answer);
+  if (answer === null) return null;
+  const sources = (Array.isArray(value.sources) ? value.sources.slice(0, 20) : [])
+    .map(sourceOf).filter((one) => one !== null).slice(0, ZOOM_MEETINGS_LIMITS.sources);
+  return { kind: ZOOM_MEETINGS_ANSWER, answer, sources };
 }
 
 /** The day a meeting started, in this person's own time zone. */
 export const meetingDay = (startedAt) => new Date(startedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
 
-/** When a meeting was: the day, and its length when known. */
-export const meetingWhen = (meeting) => (meeting.durationMinutes === null || meeting.durationMinutes === undefined
-  ? meetingDay(meeting.startedAt)
-  : `${meetingDay(meeting.startedAt)} · ${meeting.durationMinutes} min`);
+const shortDay = (startedAt) => new Date(startedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+/**
+ * Where an answer is from, as one line: "From: <topic> · Nov 25, 2026" for
+ * one meeting; for several "From 3 meetings: Nov 29, Nov 30" (each day once,
+ * in the order given). '' for none.
+ */
+export function sourcesLine(sources) {
+  const list = Array.isArray(sources) ? sources : [];
+  if (list.length === 0) return '';
+  if (list.length === 1) return `From: ${list[0].topic} · ${meetingDay(list[0].startedAt)}`;
+  const days = [...new Set(list.map((one) => shortDay(one.startedAt)))];
+  return `From ${list.length} meetings: ${days.join(', ')}`;
+}
+
+/**
+ * What "Post to chat" posts for a result (already parsed): the answer on one
+ * line, as Arlo. Never a meeting's topic. '' when there is nothing this panel
+ * would post.
+ */
+export function zoomAnswerChatMessage(result) {
+  if ((result?.kind !== ZOOM_MEETINGS_ANSWER && result?.kind !== MEETING_ANSWER) || typeof result.answer !== 'string') return '';
+  const line = oneLine(result.answer);
+  if (line.length === 0) return '';
+  const message = `Arlo: ${line}`;
+  return message.length <= CHAT_MESSAGE_MAX_CHARS ? message : '';
+}

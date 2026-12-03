@@ -20,7 +20,9 @@ const WAITING_MS = 70 * 1000;
  * was no answer, until the answer is cleared or something else is asked.
  */
 export default function AskArlo() {
-  const { ask, asking, actions } = useArlo();
+  const {
+    ask, asking, actions, githubResult, zoomDocResult, zoomMeetingsResult,
+  } = useArlo();
   const inputId = useId();
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState(null);
@@ -40,10 +42,18 @@ export default function AskArlo() {
       setError(result.error);
       return;
     }
-    setAnswer(result.answer);
+    // An answer that is on the screen as a result (from past meetings) is not shown here as well
+    setAnswer(result.inResult === true ? null : result.answer);
     setQuestion('');
     setWaiting(result.action?.status === 'waiting_approval' ? { id: result.action.id } : null);
   };
+
+  // One place for what Arlo last answered: a result that arrives (over the
+  // socket, after an approval or for something said aloud) takes this answer's place
+  const shownResult = githubResult ?? zoomDocResult ?? zoomMeetingsResult ?? null;
+  useEffect(() => {
+    if (shownResult !== null) setAnswer(null);
+  }, [shownResult]);
 
   useEffect(() => {
     if (!waiting) return undefined;

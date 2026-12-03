@@ -43,6 +43,9 @@ function sealSession({ user, refreshToken, scopes }) {
     email: user.email || '',
     avatar: user.avatarUrl || null,
     scopes: Array.isArray(scopes) ? scopes.slice(0, 50) : [],
+    // "Act on my voice without asking first" turned off must not come back on
+    // by a restart (it is on unless turned off): only that one choice travels
+    ...(user.preferences && user.preferences.actOnVoice === false ? { av: false } : {}),
   };
   const sealed = encryptToken(JSON.stringify({ ...base, rt: refreshToken || null }));
   // An oversized cookie would be dropped by the browser. Identity alone still
@@ -72,6 +75,26 @@ function setRestoreCookie(res, { user, refreshToken, scopes }) {
   });
 }
 
+/**
+ * Seal the restore cookie again for a user whose record changed (a
+ * preference that must survive a restart). The Zoom refresh token is the one
+ * in memory, or else the one of the cookie this replaces: never dropped.
+ */
+function renewRestoreCookie(req, res, user) {
+  const held = tokenStore.get(user.id);
+  const before = openSession(req.cookies?.[RESTORE_COOKIE]);
+  const mine = before && before.uid === user.id && before.zid === user.zoomUserId ? before : null;
+  let refreshToken = null;
+  try {
+    refreshToken = held?.refreshToken ? decryptToken(held.refreshToken) : null;
+  } catch {
+    refreshToken = null;
+  }
+  if (refreshToken === null && mine && isString(mine.rt, 4000)) refreshToken = mine.rt;
+  const scopes = Array.isArray(held?.scopes) ? held.scopes : (mine && Array.isArray(mine.scopes) ? mine.scopes.filter((s) => typeof s === 'string') : []);
+  setRestoreCookie(res, { user, refreshToken, scopes });
+}
+
 function clearRestoreCookie(res) {
   res.clearCookie(RESTORE_COOKIE, cookieOptions());
 }
@@ -94,6 +117,7 @@ function restoreIfMissing(req, session) {
     // Trimmed: a cookie from before names were trimmed can hold a blank
     displayName: cleanName(payload.name),
     avatarUrl: typeof payload.avatar === 'string' ? payload.avatar.slice(0, 2000) : null,
+    preferences: payload.av === false ? { actOnVoice: false } : {},
   });
   if (isString(payload.rt, 4000)) {
     tokenStore.store(payload.uid, {
@@ -112,6 +136,7 @@ module.exports = {
   sealSession,
   openSession,
   setRestoreCookie,
+  renewRestoreCookie,
   clearRestoreCookie,
   restoreIfMissing,
 };

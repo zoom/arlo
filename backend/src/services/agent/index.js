@@ -35,6 +35,7 @@ function getAgentRuntime() {
     const { getGithubConnections } = require('../connectors/githubConnections');
     const { shareNotes } = require('../notesSharing');
     const openrouter = require('../openrouter');
+    const { userStore } = require('../../lib/memoryStore');
     const { getAiProvider } = require('../aiProvider');
     /* eslint-enable global-require */
     // Who writes a summary of a meeting from its transcript is decided in one
@@ -56,8 +57,16 @@ function getAgentRuntime() {
         question, lines, model: config.notesModel, signal,
       }),
       summaryWriterFor: (meetingId) => aiProvider.summaryFor(meetingId),
+      // A question about an owner's past Zoom meetings: the model that answers, given what Zoom returned
+      answerPast: ({ question, meetings, signal }) => openrouter.answerFromPastMeetings({
+        question, meetings, model: config.notesModel, signal,
+      }),
       shareNotes: (meetingId, userId) => typeof userId === 'string' && shareNotes(meetingId, userId, true) !== 'refused',
-      isVerifiedOwnerSpeaker: createSpeakerMatch({ mode: config.agentSpeakerMatch, store }),
+      stopSharingNotes: (meetingId, userId) => typeof userId === 'string' && shareNotes(meetingId, userId, false) !== 'refused',
+      // Which owner said a line: its speaker id is the participant id their panel reported
+      speakerOwnerId: createSpeakerMatch({ store }),
+      // "Act on my voice without asking first" (Settings): on unless that person turned it off
+      actsOnVoice: (userId) => userStore.getPreferences(userId).actOnVoice !== false,
       // A spoken request is looked at only while an owner's panel is open
       hasOwnerPanel,
       // GitHub as one person: their own connection, asked for at the time of

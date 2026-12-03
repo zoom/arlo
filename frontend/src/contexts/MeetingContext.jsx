@@ -132,6 +132,8 @@ export function MeetingProvider({ children }) {
   const [recordRetained, setRecordRetained] = useState(false);
   // Arlo is handling a request, as the server told this owner's panel (ArloContext reports it)
   const [arloThinking, setArloThinking] = useState(false);
+  // What Arlo is doing for a request said aloud: the server's step, or null (lib/dynamicIndicator.js STEP_TEXT)
+  const [arloThinkingStep, setArloThinkingStep] = useState(null);
   // This owner has a sheet of Arlo's open: something waits for their OK (ArloContext reports it)
   const [arloWaiting, setArloWaiting] = useState(false);
   // The newest action Arlo finished while this panel was open: { id, tool } and
@@ -851,6 +853,7 @@ export function MeetingProvider({ children }) {
       voiceEnabled: voiceState.enabled,
       voiceProcessing: voiceState.processing,
       thinking: arloThinking,
+      thinkingStep: arloThinkingStep,
       waiting: arloWaiting,
     },
     did: arloDid,
@@ -1263,6 +1266,7 @@ export function MeetingProvider({ children }) {
     participantEvents: shownParticipantEvents,
     setRecordRetained,
     setArloThinking,
+    setArloThinkingStep,
     setArloWaiting,
     reportArloDid,
     meetingAccess,

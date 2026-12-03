@@ -3,7 +3,7 @@
  * a fake Zoom Apps SDK, a fake WebSocket the test can speak through as the
  * server, and a fetch router. The app code under test is not mocked.
  */
-import { render, act } from '@testing-library/react';
+import { render, act, screen, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
 import App from '../App';
 
@@ -338,6 +338,20 @@ export const pastSheetGuard = () => act(async () => {
 
 /** The earlier dashboard (InMeetingView), kept at the classic route. */
 export const renderClassic = (options = {}) => renderInMeeting({ ...options, page: 'classic' });
+
+/**
+ * Open the owner's "Share" controls on the notes screen (share with everyone,
+ * open for everyone, post to chat), when they are there and closed. Waits a
+ * moment for the screen; does nothing on a screen without them.
+ */
+export async function openShare() {
+  try {
+    await waitFor(() => { if (!screen.queryByRole('button', { name: 'Share', expanded: false })) throw new Error('no share button'); }, { timeout: 300 });
+  } catch {
+    return;
+  }
+  await act(async () => { screen.queryByRole('button', { name: 'Share', expanded: false })?.click(); });
+}
 
 /** Undo what renderInMeeting and mockFetch installed. */
 export function resetHarness() {

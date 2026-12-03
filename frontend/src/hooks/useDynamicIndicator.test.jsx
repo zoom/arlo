@@ -191,23 +191,51 @@ describe('useDynamicIndicator', () => {
       return { zoomSdk, timer, props, ...view };
     };
 
-    test('no status is sent, whatever changes; at its end the state of that moment is set', async () => {
+    const countdown = (seconds) => ({ action: 'start', direction: 'down', start: seconds, showNotification: true, withSound: false });
+
+    test('a status goes out with the countdown at the time that is left, and "Timer" comes back when Arlo is only transcribing', async () => {
+      const { zoomSdk, timer, props, rerender } = await withTimer();
+      timer.start(5);
+      await settle(10 * 1000 - COALESCE_MS);
+      expect(zoomSdk.setDynamicIndicator).not.toHaveBeenCalled();
+
+      rerender({ ...props, inputs: { ...ACTIVE, thinking: true, thinkingStep: 'Writing an answer' } });
+      await settle();
+      expect(sets(zoomSdk)).toEqual([
+        { text: 'Writing an answer', ...INDICATOR_STYLES.thinking, timer: countdown(290) },
+      ]);
+
+      await settle(10 * 1000 - COALESCE_MS);
+      rerender({ ...props, inputs: ACTIVE });
+      await settle();
+      expect(sets(zoomSdk).slice(1)).toEqual([{ text: 'Timer', timer: countdown(280) }]);
+      expect(zoomSdk.removeDynamicIndicator).not.toHaveBeenCalled();
+      for (const sent of sets(zoomSdk)) expect(INDICATOR_STRINGS.has(sent.text)).toBe(true);
+    });
+
+    test('in its last seconds nothing is sent; at its end the state of that moment is set, without a countdown', async () => {
       const { zoomSdk, timer, props, rerender } = await withTimer();
       timer.start(1);
-      rerender({ ...props, inputs: { ...ACTIVE, thinking: true } });
-      await settle();
-      rerender({ ...props, inputs: { ...ACTIVE, phase: 'paused' } });
-      await settle();
-      rerender({ ...props, inputs: ACTIVE, did: { id: 'a-1', tool: 'post_to_chat' } });
-      await settle(DID_MS + COALESCE_MS);
+      await settle(58 * 1000);
       rerender({ ...props, inputs: { ...ACTIVE, waiting: true } });
-      await settle(30 * 1000);
+      await settle();
       expect(zoomSdk.setDynamicIndicator).not.toHaveBeenCalled();
-      expect(zoomSdk.removeDynamicIndicator).not.toHaveBeenCalled();
 
       await settle(60 * 1000);
       expect(timer.running()).toBe(false);
       expect(sets(zoomSdk)).toEqual([{ text: 'Arlo is waiting for an OK', ...INDICATOR_STYLES.waiting }]);
+    });
+
+    test('Zoom refuses the style: the same text goes again without one, still with the countdown', async () => {
+      const { zoomSdk, timer, props, rerender } = await withTimer();
+      timer.start(5);
+      zoomSdk.setDynamicIndicator.mockRejectedValueOnce(Object.assign(new Error('bad style'), { code: '10001' }));
+      rerender({ ...props, inputs: { ...ACTIVE, thinking: true } });
+      await settle();
+      expect(sets(zoomSdk)).toEqual([
+        { text: 'Arlo is thinking…', ...INDICATOR_STYLES.thinking, timer: countdown(300) },
+        { text: 'Arlo is thinking…', timer: countdown(300) },
+      ]);
     });
 
     test('at its end the same state as before it is set again: Zoom shows the timer, not that state', async () => {
@@ -266,7 +294,7 @@ describe('useDynamicIndicator', () => {
       expect(second.zoomSdk.setDynamicIndicator).not.toHaveBeenCalled();
     });
 
-    test('a style Zoom refuses while a timer starts is not sent again as text over the timer', async () => {
+    test('a style Zoom refuses while a timer starts: the text goes again without one, with the countdown', async () => {
       const zoomSdk = fakeSdk();
       const timer = createIndicatorTimer();
       let refuse;
@@ -275,11 +303,11 @@ describe('useDynamicIndicator', () => {
       await settle();
       expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(1);
       timer.start(1);
+      zoomSdk.setDynamicIndicator.mockImplementation(async () => ({}));
       await act(async () => { refuse(new Error('no')); });
       await settle();
-      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(1);
-      // when the timer is over: the text, without a style
-      zoomSdk.setDynamicIndicator.mockImplementation(async () => ({}));
+      expect(sets(zoomSdk).slice(1)).toEqual([{ text: 'Arlo is thinking…', timer: countdown(60) }]);
+      // when the timer is over: the text, without a style or a countdown
       await settle(2 * 60 * 1000);
       expect(sets(zoomSdk).at(-1)).toEqual({ text: 'Arlo is thinking…' });
     });

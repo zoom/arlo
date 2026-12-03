@@ -101,7 +101,7 @@ A model picks one tool from a fixed table (`backend/src/services/agent/tools.js`
 
 To open an issue, Arlo takes a number and nothing else. The server builds the URL from the configured repository; a model or a speaker never supplies a URL or a repository. Nothing calls the GitHub API.
 
-"Arlo, when did we last meet about pricing?" and "what came out of last week's sync?" go to the same MCP server with the same sign-in (`search_meetings`, `get_meeting_assets`). Arlo keeps only each meeting's topic, time and length and the summary's text, shows them to the one owner whose Zoom account was asked, and gives them to no model, the chat or the meeting record.
+"Arlo, when did we last meet about pricing?" and "what came out of last week's sync?" go to the same MCP server with the same sign-in (`search_meetings`, `get_meeting_assets`). Arlo keeps only each meeting's topic, time and length and the summary's text, has the answering model (OpenRouter) write a short answer from them, and shows that answer to the one owner whose Zoom account was asked. It reaches the meeting chat only when that owner presses "Post to chat"; it is never in the meeting record, and nothing is kept after the request.
 
 To save the notes as a Zoom Doc, the server writes the meeting's current notes into a new document through Zoom's MCP server (`https://mcp.zoom.us/mcp/zoom/streamable`), as the owner who approved the sheet and with the Zoom access token Arlo already holds for that owner from its own sign-in. There is no token of the deployment's and no separate connect step: the Zoom app needs the scope `docs:write:import`, and Settings shows whether your sign-in has it. A model picks only a title and whether the document is opened or its link posted; the notes text is escaped so it stays text, the document is created once and never retried, and Zoom's answer is used only if it is a link under `zoom.us`. The new document is private to its creator: people can open a posted link once the owner gives them access in Zoom Docs. The title and the link go to that owner's panel and are never in the meeting record or the logs.
 
@@ -385,6 +385,8 @@ docker-compose exec backend node scripts/agent-eval.js --models model-a,model-b 
 
 It asks each model the synthetic requests in `backend/scripts/agent-eval-cases.json` and prints, per model, how often the tool and the arguments were right and the median time. It calls OpenRouter: it needs `AI_ENABLED=true` and `OPENROUTER_API_KEY`, and tests only models in `OPENROUTER_MODELS`. Free models are rate limited per day, so name one or two models at a time. Set the winner as `AGENT_MODEL`.
 
+While it runs, progress goes to stderr (in a terminal, one line per model rewritten in place: requests done, right, missed, failed, time left; piped, a line every 10 requests) and the table to stdout, so `> result.txt` keeps only the table. `--verbose` writes one line per request instead (case number, tool names, a failure code). Ctrl-C prints the table for what was answered so far and exits with 130.
+
 ---
 
 ## Settings
@@ -396,7 +398,7 @@ The gear icon opens Settings. Most of it belongs to the classic dashboard.
 | **Show sample data** | Shown only in demo mode. Example data for the classic dashboard; off by default |
 | **Auto-open in meetings** | Needs the database version |
 | **Start transcription when you open this app** | Shown only when the deployment sets `AUTO_START_RTMS=true` |
-| **AI Configuration** | The provider is OpenRouter. The model chosen here is tried first for the classic dashboard's AI features; the live notes and the agent use the server's `NOTES_MODEL` and `AGENT_MODEL`. In Zoom AI Services mode the person who brought Arlo in has a switch, "Notes by Zoom AI Services", for the current meeting; everyone else reads one sentence saying that Zoom AI Services write the notes and summaries |
+| **AI Configuration** | The provider is OpenRouter. Nobody chooses a model in the panel: which models run is the deployment's own setting (`OPENROUTER_MODELS`, `DEFAULT_MODEL`, `NOTES_MODEL`, `AGENT_MODEL`; free models by default, paid ones with `OPENROUTER_API_KEY`), and no request names one. In Zoom AI Services mode the person who brought Arlo in has a switch, "Notes by Zoom AI Services", for the current meeting; everyone else reads one sentence saying that Zoom AI Services write the notes and summaries |
 | **Chat Notifications** | Messages your panel sends to the Zoom chat when your transcription starts, pauses, resumes, stops or restarts, with editable texts |
 | **Show Arlo Responses** | Classic dashboard: show or hide its voice command responses |
 | **Start/Stop via REST API** | Developer tool: control RTMS through Zoom's REST API instead of the client SDK |

@@ -84,8 +84,8 @@ describe('a list of issues', () => {
     expect(within(region).getByText('bug · p1')).toBeInTheDocument();
     expect(within(region).queryByText(/more$/)).not.toBeInTheDocument();
     expect(within(region).getByText('Only you see this.')).toBeInTheDocument();
-    // The answer is there as before
-    expect(screen.getByText('There are 2 open issues.')).toBeInTheDocument();
+    // One place for what Arlo last answered: the result stands there alone, without a second sentence in the Ask box
+    expect(screen.queryByText('There are 2 open issues.')).not.toBeInTheDocument();
   });
 
   test('from "arlo.result", after this owner approved a request', async () => {

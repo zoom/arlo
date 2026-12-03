@@ -900,5 +900,60 @@
     "kind": "non_request",
     "said": "the summary of the last meeting was too long anyway",
     "expectTool": "none"
+  },
+  {
+    "kind": "tool",
+    "said": "stop sharing the notes",
+    "expectTool": "stop_sharing_notes"
+  },
+  {
+    "kind": "tool",
+    "said": "close the notes for everyone",
+    "expectTool": "stop_sharing_notes"
+  },
+  {
+    "kind": "tool",
+    "said": "you can stop sharing the notes now",
+    "expectTool": "stop_sharing_notes"
+  },
+  {
+    "kind": "tool",
+    "said": "end collaborate mode",
+    "expectTool": "stop_sharing_notes"
+  },
+  {
+    "kind": "tool",
+    "said": "take the notes down, we are done looking at them",
+    "expectTool": "stop_sharing_notes"
+  },
+  {
+    "kind": "tool",
+    "said": "summarize the meeting in the chat",
+    "expectTool": "summarize_so_far",
+    "expectArgs": {
+      "post": {
+        "equals": true
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "post a summary of the meeting to the chat",
+    "expectTool": "summarize_so_far",
+    "expectArgs": {
+      "post": {
+        "equals": true
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "give everyone a recap in the chat",
+    "expectTool": "summarize_so_far",
+    "expectArgs": {
+      "post": {
+        "equals": true
+      }
+    }
   }
 ]

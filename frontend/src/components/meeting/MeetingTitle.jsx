@@ -3,7 +3,6 @@ import { Check, X, Pencil, Sparkles, Loader2 } from 'lucide-react';
 import { useMeeting } from '../../contexts/MeetingContext';
 import { useZoomSdk } from '../../contexts/ZoomSdkContext';
 import { useToast } from '../../contexts/ToastContext';
-import { getPreferredAiModel } from '../../utils/aiModel';
 import { transcriptToText } from '../../lib/transcript';
 import Button from '../ui/Button';
 
@@ -75,7 +74,7 @@ export default function MeetingTitle({ canEdit = false }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ transcript: transcriptText, currentTitle: title, model: getPreferredAiModel() }),
+        body: JSON.stringify({ transcript: transcriptText, currentTitle: title }),
       });
       const data = await res.json().catch(() => null);
       // Only open the editor with a real title: an empty one used to crash on save

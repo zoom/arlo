@@ -49,7 +49,6 @@ const { getAgentRuntime } = require('../services/agent');
 const { REPLIES, couldNot, noHands } = require('../services/agent/texts');
 const { RESULT_CODES } = require('../services/agent/hands');
 const { userStore } = require('../lib/memoryStore');
-const { newestLines } = require('../lib/transcriptLines');
 const { showableName, cleanName } = require('../lib/displayName');
 
 const router = express.Router({ mergeParams: true });
@@ -64,7 +63,6 @@ const MAX_IDENTITY_CHARS = 200;
 // C0 and C1 control characters and DEL
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
-const MAX_TRANSCRIPT_CHARS = 12000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const RATE_LIMITED_MESSAGE = 'The free AI models are rate limited right now. Try again in a minute.';
 
@@ -278,6 +276,9 @@ const BUSY_MESSAGE = 'Arlo is busy right now. Try again in a moment.';
  * asked, the text is answered from the transcript as typed: the Ask input
  * always answers a question about the meeting. A typed request waits ahead of
  * spoken ones in the meeting's queue.
+ * 409 `no_transcript` only when what was asked is written from the transcript
+ * (an answer, a summary) and nothing has been said yet; anything else typed
+ * before the first line is handled as at any other time.
  */
 router.post('/ask', requireAuth, requireMeetingAccess, aiLimiter, requireJson, async (req, res) => {
   const meetingId = req.params.zoomMeetingId;
@@ -296,11 +297,9 @@ router.post('/ask', requireAuth, requireMeetingAccess, aiLimiter, requireJson, a
   if (!config.aiEnabled) {
     return res.status(503).json({ error: 'AI features are disabled' });
   }
-  const { lines } = newestLines(store.listSegments(meetingId), MAX_TRANSCRIPT_CHARS);
-  if (lines.length === 0) {
-    return res.status(409).json({ error: 'no_transcript', message: 'Nothing has been said since Arlo joined.' });
-  }
-
+  // Not refused here when nothing has been said yet: a request that needs no
+  // transcript (the notes shared, GitHub, past Zoom meetings) is done all the
+  // same. A tool that reads the transcript fails with `no_transcript` below
   const result = await getAgentRuntime().agent.handle(meetingId, {
     text: question, channel: 'panel', askedBy: { userId: req.user.id, name: accountName(req.user.id) },
   });
@@ -543,7 +542,10 @@ router.get('/approvals', requireAuth, requireMeetingAccess, (req, res) => {
  * control characters. What Zoom's Apps SDK tells an owner's panel about its
  * own user in this meeting. Kept with the meeting's data (one per owner) and
  * deleted with it; compared with the speaker of each transcript line stored
- * from then on, and only the counts are kept. Never logged, never returned.
+ * from then on, and only the counts are kept. The participant id is also how
+ * the agent knows this owner is speaking (services/agent/speakerMatch.js): a
+ * panel can only claim an id for its own signed-in owner, and an id two
+ * owners claim names nobody. Never logged, never returned.
  */
 router.post('/identity', requireAuth, requireMeetingAccess, requireJson, (req, res) => {
   const meetingId = req.params.zoomMeetingId;

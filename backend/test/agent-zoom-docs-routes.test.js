@@ -533,3 +533,9 @@ test('nothing of the notes, the document, a token, a name or a user id was print
   assert.equal(text.includes('Arlo agent: zoom_save_notes failed (no_zoom_access) (panel)'), true);
   assert.equal(text.includes('Arlo agent: zoom_save_notes failed (bad_response) (panel)'), true);
 });
+
+test('with Zoom\'s MCP server on, the privacy notice says what is sent to OpenRouter for a question about earlier meetings', async () => {
+  const body = await (await fetch(`${srv.base}/api/auth/settings`)).json();
+  assert.match(body.privacyNotice, /in memory while the meeting is running/);
+  assert.match(body.privacyNotice, /earlier Zoom meetings, what Zoom returns about them \(topics, times and Zoom's summaries\) is sent to OpenRouter to write the answer, and is not kept\.$/);
+});

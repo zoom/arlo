@@ -151,7 +151,17 @@ const aTimer = (args) => (args !== null && typeof args === 'object' && isTimerMi
 
 // Both reads of past Zoom meetings are recorded the same way while they wait or when they fail
 const ZOOM_ASKED_TO_LOOK = 'Asked to look at past meetings';
-const ZOOM_NO_SUMMARY = 'Zoom has no summary for that meeting.';
+const PAST_MEETINGS_TEXTS = Object.freeze({
+  asked: () => ZOOM_ASKED_TO_LOOK,
+  done: () => 'Answered from past meetings',
+  // "your Zoom account": the owner who agrees is the one Zoom is asked as, and the one who gets the answer
+  question: () => 'Look up your past Zoom meetings with your Zoom account? Only you see the answer.',
+  primary: () => 'Look up',
+  // The answer a model wrote from what Zoom returned (already cleaned and cut by the agent)
+  reply: (args, result) => (result !== null && typeof result === 'object' && typeof result.answer === 'string' && result.answer.length > 0
+    ? result.answer
+    : 'Answered from your past meetings.'),
+});
 // Both reads of GitHub are recorded the same way while they wait or when they fail
 const GITHUB_ASKED_TO_LOOK = 'Asked to look at GitHub issues';
 // The repository in a connector's result: the deployment's own setting, as "owner/name"
@@ -215,6 +225,13 @@ const TOOL_TEXTS = Object.freeze({
     question: () => 'Share the notes with everyone in the meeting?',
     primary: () => 'Share notes',
     reply: () => 'Done: shared the notes with everyone.',
+  }),
+  stop_sharing_notes: Object.freeze({
+    asked: () => 'Asked to stop sharing the notes',
+    done: () => 'Stopped sharing the notes',
+    question: () => 'Stop sharing the notes with everyone? Notes that are open for everyone close too.',
+    primary: () => 'Stop sharing',
+    reply: () => 'Done: stopped sharing the notes.',
   }),
   invite_everyone: Object.freeze({
     asked: () => 'Asked to share the notes and invite everyone to open Arlo',
@@ -307,22 +324,9 @@ const TOOL_TEXTS = Object.freeze({
   // The record is read by everyone in the meeting: never the document's title or its link
   // The asker's past Zoom meetings: nothing of them in the record, the
   // question or a step. reply(args, result): for the one owner whose Zoom was asked
-  zoom_find_meetings: Object.freeze({
-    asked: () => ZOOM_ASKED_TO_LOOK,
-    done: () => 'Looked up past meetings',
-    question: () => 'Look up your past Zoom meetings with your Zoom account?',
-    primary: () => 'Look up',
-    reply: () => 'Past meetings:',
-  }),
-  zoom_meeting_summary: Object.freeze({
-    asked: () => ZOOM_ASKED_TO_LOOK,
-    done: () => 'Looked up a past meeting',
-    question: () => 'Look up the summary of one of your past Zoom meetings with your Zoom account?',
-    primary: () => 'Look up',
-    reply: (args, result) => (result !== null && typeof result === 'object' && typeof result.summary === 'string' && result.summary.length > 0
-      ? 'From Zoom\'s summary of that meeting:'
-      : ZOOM_NO_SUMMARY),
-  }),
+  // Both are answered in words, from what Zoom returned, for that one owner
+  zoom_find_meetings: PAST_MEETINGS_TEXTS,
+  zoom_meeting_summary: PAST_MEETINGS_TEXTS,
   zoom_save_notes: Object.freeze({
     asked: () => ZOOM_ASKED,
     done: (args) => (docToChat(args) ? 'Saved the notes to Zoom Docs and posted the link' : 'Saved the notes to Zoom Docs and opened the share dialog'),
@@ -581,6 +585,7 @@ const STEPS = Object.freeze({
   savingToZoomDocs: 'Saving the notes to Zoom Docs',
   // Nothing of what is looked up, and not whose: every owner is told the step of a spoken request
   lookingAtPastMeetings: 'Looking at past meetings',
+  endingSharing: 'Ending note sharing',
 });
 // The name came with the request: shown only when it is a name (lib/displayName.js), and short
 const stepName = (args) => cleanName(args !== null && typeof args === 'object' ? args.name : null, MAX_STEP_NAME_CHARS);
@@ -589,6 +594,7 @@ const TOOL_STEPS = Object.freeze({
   summarize_so_far: () => STEPS.summarizing,
   post_to_chat: () => STEPS.posting,
   share_notes: () => STEPS.sharing,
+  stop_sharing_notes: () => STEPS.endingSharing,
   admit_from_waiting_room: (args) => {
     const name = stepName(args);
     return name.length > 0 ? `Admitting ${name} from the waiting room` : STEPS.admittingSomeone;

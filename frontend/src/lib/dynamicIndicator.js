@@ -52,9 +52,14 @@
  *                        before it puts Arlo's status back, so the last second
  *                        and Zoom's notification are seen
  *   A text update is taken to cancel a running timer, so the panel that
- *   started one sends no status until it is over (lib/indicatorTimer.js).
+ *   started one sends each status together with the countdown, started
+ *   again at the time that is left (lib/indicatorTimer.js). If Zoom keeps a
+ *   countdown through a text update that costs nothing; whether a countdown
+ *   started again shows Zoom's notification again is not known.
+ *   timerResendMinSeconds  with less than this left of a countdown no status
+ *                        is sent over it: its end is seconds away
  *   No limit on the text's length is documented; the longest sentence here
- *   has 37 characters.
+ *   has 39 characters.
  */
 export const INDICATOR_GUESSES = Object.freeze({
   colors: Object.freeze({
@@ -71,6 +76,12 @@ export const INDICATOR_GUESSES = Object.freeze({
   timerStartPerMinute: 60,
   timerText: 'Timer',
   timerEndGraceMs: 1500,
+  timerResendMinSeconds: 3,
+});
+
+/** Zoom's countdown from this many seconds: what `timer` of setDynamicIndicator is given, to start one and to keep one through a status. */
+export const countdownFrom = (seconds) => ({
+  action: 'start', direction: 'down', start: seconds, showNotification: true, withSound: false,
 });
 
 const COLORS = INDICATOR_GUESSES.colors;
@@ -99,6 +110,42 @@ export const DID_TEXT = Object.freeze({
   open_issue: 'Arlo opened an issue',
 });
 
+/**
+ * What Arlo is doing right now for a request that was said aloud: the step
+ * the server names (`step` of `arlo.thinking`, a sentence of the server's
+ * STEPS table), in the same words the owner's panel shows on its status line
+ * (owner's decision 2026-12-03: the two say the same thing). Only the steps
+ * that are one fixed sentence are here, and what is shown is this table's
+ * own text, never the server's. A step that carries a name, a number or a
+ * length ("Muting Ben", "Opening issue #42", "Starting a 5 minute timer") is
+ * not here, and neither is anything else the server might send: then the
+ * indicator says "Arlo is thinking…". Everyone reads the indicator, so
+ * nothing of a request ever reaches it; what was said aloud everyone heard,
+ * and these sentences say no more than which kind of thing it was.
+ */
+export const STEP_TEXT = Object.freeze(Object.fromEntries([
+  'Heard a request',
+  'Working out what was asked',
+  'Writing an answer',
+  'Writing a summary',
+  'Posting to the meeting chat',
+  'Sharing the notes with everyone',
+  'Ending note sharing',
+  'Admitting someone from the waiting room',
+  'Inviting everyone to open Arlo',
+  'Opening the notes for everyone',
+  'Sending a reaction',
+  'Muting someone',
+  'Opening an issue',
+  'Looking at GitHub issues',
+  'Creating a GitHub issue',
+  'Stopping the timer',
+  'Saving the notes to Zoom Docs',
+  'Looking at past meetings',
+].map((step) => [step, step])));
+
+const stepText = (step) => (typeof step === 'string' && Object.prototype.hasOwnProperty.call(STEP_TEXT, step) ? STEP_TEXT[step] : null);
+
 const muted = { textColor: COLORS.mutedText, borderColor: COLORS.mutedBorder, backgroundColor: COLORS.mutedBackground };
 const accent = { textColor: COLORS.accentText, borderColor: COLORS.accentBorder, backgroundColor: COLORS.accentBackground };
 const success = { textColor: COLORS.successText, borderColor: COLORS.successBorder, backgroundColor: COLORS.successBackground };
@@ -113,7 +160,7 @@ export const INDICATOR_STYLES = Object.freeze({
 
 /** Every text the indicator can show, the timer's included. */
 export const INDICATOR_STRINGS = Object.freeze(new Set([
-  ...Object.values(INDICATOR_TEXT), ...Object.values(DID_TEXT), INDICATOR_GUESSES.timerText,
+  ...Object.values(INDICATOR_TEXT), ...Object.values(DID_TEXT), ...Object.values(STEP_TEXT), INDICATOR_GUESSES.timerText,
 ]));
 
 const didText = (tool) => (typeof tool === 'string' && Object.prototype.hasOwnProperty.call(DID_TEXT, tool) ? DID_TEXT[tool] : null);
@@ -122,7 +169,7 @@ export const hasDidText = (tool) => didText(tool) !== null;
 
 /** The state to show: { key, text, style } (style null: Zoom's own look), or null for no indicator. */
 export function indicatorState({
-  phase, pausedOnServer = false, startedHere, guest, voiceEnabled, voiceProcessing, thinking = false, waiting = false, didTool = null,
+  phase, pausedOnServer = false, startedHere, guest, voiceEnabled, voiceProcessing, thinking = false, thinkingStep = null, waiting = false, didTool = null,
 } = {}) {
   if (startedHere !== true || guest === true) return null;
   if (phase === 'paused' || (phase === 'active' && pausedOnServer === true)) {
@@ -131,7 +178,9 @@ export function indicatorState({
   if (phase !== 'active') return null;
   if (waiting === true) return { key: 'waiting', text: INDICATOR_TEXT.waiting, style: INDICATOR_STYLES.waiting };
   if (thinking === true || (voiceEnabled && voiceProcessing)) {
-    return { key: 'thinking', text: INDICATOR_TEXT.thinking, style: INDICATOR_STYLES.thinking };
+    // What it is doing, when the server named a step that is one fixed sentence
+    const doing = thinking === true ? stepText(thinkingStep) : null;
+    return { key: 'thinking', text: doing ?? INDICATOR_TEXT.thinking, style: INDICATOR_STYLES.thinking };
   }
   const did = didText(didTool);
   if (did !== null) return { key: 'did', text: did, style: INDICATOR_STYLES.did };

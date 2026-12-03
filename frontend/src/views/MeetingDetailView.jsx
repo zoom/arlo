@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { getPreferredAiModel } from '../utils/aiModel';
 import { Tabs, ScrollArea } from '@base-ui/react';
 import { Download, Trash2, Pencil, Check, X, Loader2, Sparkles } from 'lucide-react';
 import Card from '../components/ui/Card';
@@ -101,7 +100,7 @@ export default function MeetingDetailView() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
-          body: JSON.stringify({ meetingId: id, model: getPreferredAiModel() }),
+          body: JSON.stringify({ meetingId: id }),
         });
         if (res.ok) {
           const data = await res.json();
@@ -114,7 +113,7 @@ export default function MeetingDetailView() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
-          body: JSON.stringify({ meetingId: id, model: getPreferredAiModel() }),
+          body: JSON.stringify({ meetingId: id }),
         });
         if (aiRes.ok) {
           const data = await aiRes.json();
@@ -139,7 +138,7 @@ export default function MeetingDetailView() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ meetingId: id, question, model: getPreferredAiModel() }),
+        body: JSON.stringify({ meetingId: id, question }),
       });
       if (res.ok) {
         const data = await res.json();
@@ -229,7 +228,7 @@ export default function MeetingDetailView() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ meetingId: id, model: getPreferredAiModel() }),
+        body: JSON.stringify({ meetingId: id }),
       });
       if (res.ok) {
         const data = await res.json();

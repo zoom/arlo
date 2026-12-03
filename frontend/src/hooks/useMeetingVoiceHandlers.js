@@ -1,5 +1,4 @@
 import { useCallback } from 'react';
-import { getPreferredAiModel } from '../utils/aiModel';
 import { transcriptToText } from '../lib/transcript';
 
 /**
@@ -188,7 +187,6 @@ export default function useMeetingVoiceHandlers({
         body: JSON.stringify({
           question,
           transcript: transcriptText,
-          model: getPreferredAiModel(),
         }),
       });
 

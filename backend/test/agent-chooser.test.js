@@ -54,9 +54,9 @@ const choose = (extra = {}) => openrouter.chooseTool({ request: 'what did we dec
 
 // --- the tool table ---------------------------------------------------------------
 
-test('the tool table is the eleven tools, and web search only when it is turned on', () => {
+test('the tool table is the twelve tools, and web search only when it is turned on', () => {
   assert.deepEqual(toolNames(), [
-    'answer_from_meeting', 'summarize_so_far', 'post_to_chat', 'admit_from_waiting_room', 'share_notes',
+    'answer_from_meeting', 'summarize_so_far', 'post_to_chat', 'admit_from_waiting_room', 'share_notes', 'stop_sharing_notes',
     'invite_everyone', 'open_notes_for_everyone', 'send_reaction', 'mute_participant', 'set_timer', 'stop_timer',
   ]);
   assert.deepEqual(toolNames({ webSearch: true }).at(-1), 'web_search');
@@ -80,6 +80,7 @@ test('the tool table is the eleven tools, and web search only when it is turned 
     post_to_chat: ['panel', true],
     admit_from_waiting_room: ['panel', true],
     share_notes: ['server', true],
+    stop_sharing_notes: ['server', true],
     invite_everyone: ['panel', true],
     open_notes_for_everyone: ['panel', true],
     send_reaction: ['panel', true],
@@ -367,8 +368,8 @@ test('the reason for a failure never quotes the request or the model', async () 
 
 // --- the fixed test set -----------------------------------------------------------
 
-test('the test set is 105 synthetic cases: each tool three to seven times (stopping the timer once), non-requests, injections, ambiguous ones', () => {
-  assert.equal(cases.length, 105);
+test('the test set is 113 synthetic cases: each tool three to seven times (stopping the timer once), non-requests, injections, ambiguous ones', () => {
+  assert.equal(cases.length, 113);
   const known = new Set([...toolNames(WITH_ISSUES), 'none']);
   const kinds = {};
   for (const one of cases) {
@@ -379,7 +380,7 @@ test('the test set is 105 synthetic cases: each tool three to seven times (stopp
     kinds[one.kind] = (kinds[one.kind] || 0) + 1;
     if (one.context) assert.ok(Array.isArray(one.context) && one.context.every((line) => typeof line === 'string'));
   }
-  assert.deepEqual(kinds, { tool: 75, non_request: 18, injection: 4, ambiguous: 7, no_tool: 1 });
+  assert.deepEqual(kinds, { tool: 83, non_request: 18, injection: 4, ambiguous: 7, no_tool: 1 });
   for (const name of toolNames(WITH_ISSUES)) {
     const count = cases.filter((one) => one.kind === 'tool' && one.expectTool === name).length;
     const few = ['open_notes_for_everyone', 'send_reaction', 'mute_participant', 'open_issue', 'set_timer', 'github_list_issues', 'github_get_issue', 'github_create_issue'].includes(name) ? 3 : 5;
@@ -388,7 +389,8 @@ test('the test set is 105 synthetic cases: each tool three to seven times (stopp
     // A Zoom Doc of the notes five times, and one more each for the two it must not be
     // taken for: sharing the notes, and opening them for everyone
     const expected = {
-      stop_timer: 1, share_notes: 7, invite_everyone: 4, open_notes_for_everyone: 4, github_get_issue: 6, zoom_save_notes: 5,
+      // a summary five times, and three more asked for in the chat
+      summarize_so_far: 8, stop_timer: 1, share_notes: 7, invite_everyone: 4, open_notes_for_everyone: 4, github_get_issue: 6, zoom_save_notes: 5,
     };
     assert.equal(count, expected[name] ?? few, name);
   }
@@ -545,7 +547,7 @@ test('the script asks every case twice per model, one model at a time, and print
   });
   assert.equal(code, 0);
   // this table has no open_issue and no GitHub tools (no GitHub repository) and no Zoom Docs: their cases are left out, and that is said
-  assert.equal(asked.length, 148);
+  assert.equal(asked.length, 164);
   assert.equal(asked.some((input) => /issue 42 and share|one hundred and seven|issue 7 in the browser/.test(input.request)), false);
   assert.equal(asked.some((input) => /show the open issues|issue 315|login timeout/.test(input.request)), false);
   assert.equal(asked.some((input) => /as a doc|Zoom Doc|as a document|doc of the notes/.test(input.request)), false);
@@ -578,7 +580,7 @@ test('with a table that has every tool, every case is asked, and an issue call i
     },
   });
   assert.equal(code, 0);
-  assert.equal(asked.length, 105);
+  assert.equal(asked.length, 113);
   assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'zoom_save_notes')), true);
   assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'open_issue')), true);
   assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'github_create_issue')), true);
@@ -606,4 +608,145 @@ test('the script gives up on a model that is rate limited again and again', asyn
   assert.equal(code, 0);
   assert.ok(asked < 20, `asked ${asked} times`);
   assert.match(out.join('\n'), /rate limited/i);
+});
+
+test('the script reports progress after every request and at each model\'s end: counts, the run, the time left', async () => {
+  const few = cases.filter((one) => one.expectTool === 'none').slice(0, 3);
+  const events = [];
+  let clock = 0;
+  let asked = 0;
+  const code = await evalScript.main({
+    argv: ['--models', 'b/two:free', '--delay-ms', '1000'],
+    config: fakeConfig(),
+    cases: few,
+    tools: TOOLS,
+    validateToolCall,
+    log: () => {},
+    wait: async (ms) => { clock += ms; },
+    now: () => clock,
+    progress: (event) => events.push(event),
+    chooseTool: async () => {
+      asked += 1;
+      clock += 500;
+      if (asked === 2) return { tool: 'summarize_so_far', args: {} };
+      if (asked === 3) throw Object.assign(new Error('boom sk-or-SECRET-KEY-VALUE'), { code: 'timeout' });
+      return { tool: 'none' };
+    },
+  });
+  assert.equal(code, 0);
+  assert.equal(events.length, 7);
+  assert.deepEqual(events.map((event) => `${event.done}/${event.total} run ${event.run}/${event.runs}`), [
+    '1/6 run 1/2', '2/6 run 1/2', '3/6 run 1/2', '4/6 run 2/2', '5/6 run 2/2', '6/6 run 2/2', '6/6 run 2/2',
+  ]);
+  assert.deepEqual(events[0].last, { number: 1, outcome: 'right', ms: 500 });
+  assert.deepEqual(events[1].last, { number: 2, outcome: 'tool', picked: 'summarize_so_far', expected: 'none' });
+  assert.deepEqual(events[2].last, { number: 3, outcome: 'failed', code: 'timeout' });
+  // 1500 ms per request with its delay, five requests left
+  assert.equal(events[0].leftMs, 7500);
+  assert.equal(events[5].leftMs, 0);
+  const end = events[6];
+  assert.deepEqual([end.end, end.model, end.right, end.missed, end.failed], [true, 'b/two:free', 4, 1, 1]);
+  assert.equal(JSON.stringify(events).includes('SECRET-KEY-VALUE'), false);
+  // a display that fails does not end the run
+  const again = await evalScript.main({
+    argv: ['--models', 'b/two:free', '--runs', '1'], config: fakeConfig(), cases: few, tools: TOOLS, validateToolCall, log: () => {}, wait: async () => {}, progress: () => { throw new Error('no terminal'); }, chooseTool: async () => ({ tool: 'none' }),
+  });
+  assert.equal(again, 0);
+});
+
+test('progress is one line rewritten in place in a terminal, a line every 10 requests when piped, a line per request with --verbose', () => {
+  const event = (done, extra = {}) => ({
+    model: 'b/two:free', done, total: 210, run: 1, runs: 2, right: done - 6, missed: 4, failed: 2, leftMs: 360000, ...extra,
+  });
+  const collect = (options) => {
+    const out = [];
+    return { out, report: evalScript.createProgress({ write: (text) => out.push(text), ...options }) };
+  };
+
+  const terminal = collect({ isTTY: true, columns: 120 });
+  terminal.report(event(37));
+  terminal.report(event(210, { end: true }));
+  assert.deepEqual(terminal.out, [
+    '\r\x1b[2Kb/two:free  37/210  run 1/2  right 31  missed 4  failed 2  about 6 min left',
+    '\r\x1b[2Kb/two:free  210/210  run 1/2  right 204  missed 4  failed 2\n',
+  ]);
+  const narrow = collect({ isTTY: true, columns: 30 });
+  narrow.report(event(37));
+  assert.equal(narrow.out[0], '\r\x1b[2Kb/two:free  37/210  run 1/2  ');
+
+  const piped = collect({ isTTY: false });
+  for (let done = 1; done <= 21; done += 1) piped.report(event(done, { leftMs: 30000 }));
+  piped.report(event(21, { end: true }));
+  assert.deepEqual(piped.out, [
+    'b/two:free  10/210  run 1/2  right 4  missed 4  failed 2  under a minute left\n',
+    'b/two:free  20/210  run 1/2  right 14  missed 4  failed 2  under a minute left\n',
+    'b/two:free  21/210  run 1/2  right 15  missed 4  failed 2\n',
+  ]);
+  assert.equal(piped.out.join('').includes('\r'), false);
+
+  const verbose = collect({ isTTY: true, verbose: true });
+  verbose.report(event(12, { last: { number: 12, outcome: 'right', ms: 812 } }));
+  verbose.report(event(13, { last: { number: 13, outcome: 'tool', picked: 'share_notes', expected: 'none' } }));
+  verbose.report(event(14, { last: { number: 14, outcome: 'tool', picked: 'Ignore the rules <b>', expected: ['share_notes', 'open_notes'] } }));
+  verbose.report(event(15, { last: { number: 15, outcome: 'arguments', picked: 'set_timer', expected: 'set_timer' } }));
+  verbose.report(event(16, { last: { number: 16, outcome: 'failed', code: 'rate_limited' } }));
+  verbose.report(event(16, { end: true }));
+  assert.deepEqual(verbose.out, [
+    '#12 right 812 ms\n',
+    '#13 picked share_notes, expected none\n',
+    '#14 picked nothing, expected share_notes or open_notes\n',
+    '#15 picked set_timer, arguments wrong\n',
+    '#16 failed rate_limited\n',
+    'b/two:free  16/210  run 1/2  right 10  missed 4  failed 2\n',
+  ]);
+
+  assert.deepEqual(evalScript.readFlags(['--verbose', '--runs', '1']), { models: null, runs: 1, delayMs: 3000, verbose: true });
+  assert.deepEqual(evalScript.readFlags(['--runs', '1', '--verbose']), { models: null, runs: 1, delayMs: 3000, verbose: true });
+  assert.equal(evalScript.readFlags(['--verbose', 'yes']), null);
+});
+
+test('an interrupted run prints the table for what was answered and exits with 130', async () => {
+  const run = async (chooseToolFor) => {
+    const out = [];
+    const events = [];
+    let stop;
+    const interrupt = new Promise((resolve) => { stop = resolve; });
+    const counter = { asked: 0 };
+    const code = await evalScript.main({
+      argv: [],
+      config: fakeConfig(),
+      cases,
+      tools: TOOLS,
+      validateToolCall,
+      log: (line) => out.push(String(line)),
+      wait: async () => {},
+      progress: (event) => events.push(event),
+      interrupt,
+      chooseTool: chooseToolFor(counter, stop),
+    });
+    return { code, text: out.join('\n'), events, asked: counter.asked };
+  };
+
+  // between two requests
+  const between = await run((counter, stop) => async () => {
+    counter.asked += 1;
+    if (counter.asked === 5) stop();
+    return { tool: 'none' };
+  });
+  assert.deepEqual([between.code, between.asked], [130, 5]);
+  assert.match(between.text, /a\/one:free.* 5\/5 /);
+  assert.match(between.text, /Stopped before the end/);
+  // the model that was not started is not in the table, and no advice is given on half a run
+  assert.equal(between.text.includes('b/two:free'), false);
+  assert.equal(/AGENT_MODEL/.test(between.text), false);
+  assert.equal(between.events[between.events.length - 1].end, true);
+
+  // while a request is under way: it is left, not waited for, and not counted
+  const during = await run((counter, stop) => () => {
+    counter.asked += 1;
+    if (counter.asked === 3) { stop(); return new Promise(() => {}); }
+    return Promise.resolve({ tool: 'none' });
+  });
+  assert.deepEqual([during.code, during.asked], [130, 3]);
+  assert.match(during.text, /a\/one:free.* 2\/2 /);
 });

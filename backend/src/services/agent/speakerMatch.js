@@ -1,54 +1,37 @@
 /**
- * Is the person who said a transcript line one of the meeting's owners?
+ * Which of the meeting's owners said a transcript line, if any.
  *
- * A spoken request runs without the owners' approval only when this says yes,
- * so it says yes only on an exact id match, in the way the deployment chose
- * with AGENT_SPEAKER_MATCH:
+ * The line's speaker id (RTMS) is compared with the participant id each
+ * owner's panel reported for this meeting (POST …/arlo/identity, the Apps
+ * SDK's `participantId`; kept with the meeting and deleted with it). Exact
+ * equality after trimming, and only when exactly one person reported that id.
+ * Measured 2026-12-02 (GET …/arlo/identity-check): 26 of 26 lines of an
+ * owner carried their `participantId`, none their `participantUUID`.
  *
- *   none              (default) nobody is ever verified by voice: every spoken
- *                     request is treated as coming from someone else
- *   participant_id    the line's speaker id equals the `participantId` an
- *                     owner's panel reported for this meeting
- *   participant_uuid  the line's speaker id equals a reported `participantUUID`
+ * A name is never used: anyone can rename themselves in a meeting. The id is
+ * the panel's own word (only an owner's panel may report one), and it says
+ * whose microphone it was, not who stood at it.
  *
- * The reported identities are the ones owners' panels posted
- * (POST …/arlo/identity, kept with the meeting and deleted with it). Which
- * value, if any, equals the transcript's speaker id is measured per deployment
- * (GET …/arlo/identity-check); until that is known the setting stays `none`.
- *
- * A name is never used: anyone can rename themselves in a meeting.
+ * The answer is an Arlo user id or null. Whether that person is still an
+ * owner, and what their voice may then do without the approval sheet, is the
+ * agent's to decide (services/agent/agent.js).
  */
-const SPEAKER_MATCH_MODES = Object.freeze(['none', 'participant_id', 'participant_uuid']);
-const FIELD = Object.freeze({ participant_id: 'participantId', participant_uuid: 'participantUUID' });
 const MAX_ID_CHARS = 200;
 
-/**
- * The setting as it is used: one of the modes above. Anything else (unset,
- * mistyped, another case) is 'none', with `known: false` when it was set to
- * something that is not a mode, so the caller can warn.
- */
-function readSpeakerMatchMode(raw) {
-  if (raw === undefined || raw === null || raw === '') return { mode: 'none', known: true };
-  if (typeof raw === 'string' && SPEAKER_MATCH_MODES.includes(raw)) return { mode: raw, known: true };
-  return { mode: 'none', known: false };
-}
-
-function createSpeakerMatch({ mode, store } = {}) {
-  const field = typeof mode === 'string' && Object.prototype.hasOwnProperty.call(FIELD, mode) ? FIELD[mode] : null;
-
-  /** (meetingId, { speakerId, speakerLabel }) -> boolean. Never throws. */
-  return function isVerifiedOwnerSpeaker(meetingId, speaker) {
-    if (field === null || speaker === null || typeof speaker !== 'object') return false;
-    if (typeof speaker.speakerId !== 'string') return false;
+function createSpeakerMatch({ store } = {}) {
+  /** (meetingId, { speakerId, speakerLabel }) -> Arlo user id | null. Never throws. */
+  return function speakerOwnerId(meetingId, speaker) {
+    if (speaker === null || typeof speaker !== 'object' || typeof speaker.speakerId !== 'string') return null;
     const speakerId = speaker.speakerId.trim();
     // 'unknown' is what the store writes for a line without a speaker id
-    if (speakerId.length === 0 || speakerId.length > MAX_ID_CHARS || speakerId === 'unknown') return false;
+    if (speakerId.length === 0 || speakerId.length > MAX_ID_CHARS || speakerId === 'unknown') return null;
     try {
-      return store.listIdentities(meetingId).some((one) => typeof one[field] === 'string' && one[field] === speakerId);
+      const userId = store.ownerOfParticipantId(meetingId, speakerId);
+      return typeof userId === 'string' && userId.length > 0 ? userId : null;
     } catch {
-      return false;
+      return null;
     }
   };
 }
 
-module.exports = { createSpeakerMatch, readSpeakerMatchMode, SPEAKER_MATCH_MODES };
+module.exports = { createSpeakerMatch };

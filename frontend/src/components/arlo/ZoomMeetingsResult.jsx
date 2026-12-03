@@ -1,60 +1,45 @@
 import React from 'react';
 import { useArlo } from '../../contexts/ArloContext';
-import { ZOOM_MEETINGS, meetingDay, meetingWhen } from '../../lib/zoomMeetingsResult';
+import { useZoomSdk } from '../../contexts/ZoomSdkContext';
+import { sourcesLine, zoomAnswerChatMessage, MEETING_ANSWER } from '../../lib/zoomMeetingsResult';
+import { PostResultToChat } from './GithubResult';
 import Button from '../ui/Button';
 
 /**
- * What Zoom last answered about this owner's past meetings (ArloContext
- * `zoomMeetingsResult`, already checked and cleaned by
- * lib/zoomMeetingsResult.js): a list of meetings, or Zoom's summary of one.
- * It is other meetings' content, fetched with this owner's own Zoom sign-in:
- * rendered on their notes screen only, never in the Collaborate view, the
- * participant view or the meeting record, and there is no button that posts
- * it. Everything is rendered as text. A new result replaces this one;
- * "Close" takes it away. Nothing of it is logged.
+ * Arlo's answer to a question about this owner's past Zoom meetings
+ * (ArloContext `zoomMeetingsResult`, already checked and cleaned by
+ * lib/zoomMeetingsResult.js): the answer in words, and under it the meetings
+ * it is from. It was written from other meetings' content, fetched with this
+ * owner's own Zoom sign-in: rendered on their notes screen only, never in the
+ * Collaborate view, the participant view or the meeting record.
+ *
+ * The same card shows an answer from this meeting's transcript to something
+ * the owner asked Arlo aloud (`meeting_answer`: no sources, region "Arlo's
+ * answer"): a spoken request has no Ask box to answer into.
+ *
+ * Everything is rendered as text. "Post to chat" first shows the one message
+ * that is then posted (the answer, as Arlo; never a meeting's topic): the
+ * owner posts what they read. A new result replaces this one; "Close" takes
+ * it away. Nothing of it is logged.
  */
 export default function ZoomMeetingsResult() {
   const { zoomMeetingsResult: result, dismissZoomMeetingsResult } = useArlo();
+  const { chatSupported } = useZoomSdk();
   if (!result) return null;
+  const message = chatSupported ? zoomAnswerChatMessage(result) : '';
 
   return (
-    <section className="arlo-github" aria-label="From your Zoom meetings">
+    <section className="arlo-github" aria-label={result.kind === MEETING_ANSWER ? 'Arlo\'s answer' : 'From your Zoom meetings'}>
       <div aria-live="polite">
-        {result.kind === ZOOM_MEETINGS ? (
-          <>
-            <h2 className="arlo-github-heading">Past meetings</h2>
-            <ul className="arlo-github-list">
-              {result.meetings.map((meeting, index) => (
-                <li key={`${index}-${meeting.startedAt}`}>
-                  <span className="arlo-github-issue">{meeting.topic}</span>
-                  <span className="arlo-github-labels">{`${meetingWhen(meeting)}${meeting.hasSummary ? ' · has a summary' : ''}`}</span>
-                </li>
-              ))}
-            </ul>
-            {result.total > result.meetings.length && (
-              <p className="arlo-github-more">{`Showing ${result.meetings.length} of ${result.total}.`}</p>
-            )}
-          </>
-        ) : (
-          <>
-            <h2 className="arlo-github-heading">{result.meeting.topic}</h2>
-            {result.summary === null ? (
-              <>
-                <p className="arlo-github-labels">{meetingDay(result.meeting.startedAt)}</p>
-                <p className="arlo-github-body">Zoom has no summary for that meeting.</p>
-              </>
-            ) : (
-              <>
-                <p className="arlo-github-labels">{`${meetingDay(result.meeting.startedAt)} · From Zoom's summary of that meeting`}</p>
-                <p className="arlo-github-body" style={{ whiteSpace: 'pre-wrap' }}>{result.summary}</p>
-              </>
-            )}
-          </>
-        )}
+        <p className="arlo-github-body" style={{ whiteSpace: 'pre-wrap' }}>{result.answer}</p>
+        {/* Where it is from, in one line: a list of rows with the same generic topic said nothing more */}
+        {result.sources.length > 0 && <p className="arlo-github-labels">{sourcesLine(result.sources)}</p>}
       </div>
       <div className="arlo-ask-answer-foot">
         <span className="arlo-muted">Only you see this.</span>
         <span className="arlo-github-actions">
+          {/* Another answer is another message to post: its own question, its own "posted" */}
+          {message !== '' && <PostResultToChat key={message} message={message} />}
           <Button variant="link" size="sm" onClick={dismissZoomMeetingsResult}>Close</Button>
         </span>
       </div>

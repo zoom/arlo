@@ -312,6 +312,24 @@ function createMemoryMeetingStore(options = {}) {
     return true;
   }
 
+  /**
+   * The Arlo user id of the one person whose panel reported this participant
+   * id for the meeting, or null: for nobody, for anything that is not an id,
+   * and when two panels reported the same one (then it names nobody).
+   */
+  function ownerOfParticipantId(meetingId, participantId) {
+    const entry = meetings.get(meetingId);
+    if (!entry || !isText(participantId)) return null;
+    let found = null;
+    for (const [userId, identity] of entry.identities) {
+      if (identity.participantId === participantId) {
+        if (found !== null) return null;
+        found = userId;
+      }
+    }
+    return found;
+  }
+
   /** The identities held for a meeting, as copies, without whose they are. */
   const listIdentities = (meetingId) => [...(meetings.get(meetingId)?.identities.values() || [])].map((one) => ({ ...one }));
 
@@ -455,7 +473,7 @@ function createMemoryMeetingStore(options = {}) {
   return {
     onEvicted,
     appendSegment, appendEvent, listSegments, listEvents,
-    setNotes, getNotes, setMeta, getMeta,
+    setNotes, getNotes, setMeta, getMeta, ownerOfParticipantId,
     setIdentity, listIdentities, addIdentityCheck, getIdentityCheck,
     appendAction, updateAction, listActions,
     has, deleteMeeting, sweep, size,

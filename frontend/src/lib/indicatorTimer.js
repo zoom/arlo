@@ -8,9 +8,11 @@ import { INDICATOR_GUESSES } from './dynamicIndicator';
  *
  * Why it is kept: a status text sent while a timer runs may cancel the timer
  * (not documented, not tried). So while running() is true the hook that keeps
- * Arlo's status on the indicator (hooks/useDynamicIndicator.js) sends
- * nothing, and when the timer is over it is told (onEnd) and puts the status
- * back, or takes the indicator down when this panel has no status to show.
+ * Arlo's status on the indicator (hooks/useDynamicIndicator.js) sends every
+ * status together with the countdown, started again at the time that is left
+ * (remainingSeconds()), and when the timer is over it is told (onEnd) and
+ * puts the status back, or takes the indicator down when this panel has no
+ * status to show.
  *
  *   start(minutes)  a timer of this panel runs from now for that long (plus a
  *                   moment, INDICATOR_GUESSES.timerEndGraceMs). Replaces one
@@ -26,6 +28,7 @@ import { INDICATOR_GUESSES } from './dynamicIndicator';
  *                   Told also when none runs here: after a "stop the timer"
  *                   the indicator is gone whoever's timer it was
  *   running()       whether a timer of this panel runs now
+ *   remainingSeconds()  the whole seconds left of its countdown, 0 when none
  *   onEnd(fn)       → a function that stops listening
  *
  * A timer is the meeting's, and any owner's panel can stop it: the panel that
@@ -45,6 +48,8 @@ export const isTimerMinutes = (value) => Number.isInteger(value) && value >= MIN
 
 export function createIndicatorTimer() {
   let handle = null;
+  // When Zoom's countdown reaches zero, by this panel's clock
+  let endsAt = null;
   const listeners = new Set();
 
   // When end('stopped') was last told, by this record's own clock
@@ -52,6 +57,7 @@ export function createIndicatorTimer() {
   const end = (reason) => {
     if (handle !== null) clearTimeout(handle);
     handle = null;
+    endsAt = null;
     stoppedAt = reason === 'stopped' ? Date.now() : null;
     [...listeners].forEach((listener) => {
       try {
@@ -67,6 +73,7 @@ export function createIndicatorTimer() {
       if (!isTimerMinutes(minutes)) return false;
       if (handle !== null) clearTimeout(handle);
       stoppedAt = null;
+      endsAt = Date.now() + minutes * 60 * 1000;
       handle = setTimeout(() => {
         handle = null;
         end('expired');
@@ -75,6 +82,8 @@ export function createIndicatorTimer() {
     },
     end,
     running: () => handle !== null,
+    /** The whole seconds left of the countdown; 0 when none runs or it is at its end. */
+    remainingSeconds: () => (handle === null || endsAt === null ? 0 : Math.max(0, Math.ceil((endsAt - Date.now()) / 1000))),
     /**
      * Whether a stop was told here within the last `withinMs` and no timer was
      * started since. Answered true once per stop: the next question is about

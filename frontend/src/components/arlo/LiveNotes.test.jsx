@@ -12,7 +12,6 @@ vi.mock('./AskArlo', () => ({ default: () => <div data-testid="ask-arlo" /> }));
 vi.mock('./GithubResult', () => ({ default: () => <div data-testid="github-result" /> }));
 vi.mock('./ZoomDocResult', () => ({ default: () => <div data-testid="zoom-doc-result" /> }));
 vi.mock('./ZoomMeetingsResult', () => ({ default: () => <div data-testid="zoom-meetings-result" /> }));
-vi.mock('./WhoCanAsk', () => ({ default: () => <div data-testid="who-can-ask" /> }));
 vi.mock('./PostNotesToChat', () => ({ default: () => <button type="button">Post notes to chat</button> }));
 vi.mock('./OpenNotesForEveryone', () => ({ default: () => <button type="button">Open notes for everyone</button> }));
 
@@ -29,18 +28,24 @@ const show = (canControl, extra = {}) => render(
       myStreamLive={canControl}
       canControl={canControl}
       recordPath="/meeting/M/record"
-      whoCanAsk="owner"
-      onWhoCanAskChange={() => {}}
     />
   </MemoryRouter>,
 );
 
 describe('LiveNotes', () => {
-  test('someone who can control Arlo gets "Post notes to chat" and the who-can-ask setting', () => {
+  test('someone who can control Arlo gets one "Share" button that opens the ways of sharing the notes', async () => {
     show(true);
+    // Closed at first: the notes, the record link, one button
+    expect(screen.queryByRole('button', { name: 'Post notes to chat' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open notes for everyone' })).not.toBeInTheDocument();
+    const share = screen.getByRole('button', { name: 'Share' });
+    expect(share).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(share);
+    expect(share).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: 'Post notes to chat' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open notes for everyone' })).toBeInTheDocument();
-    expect(screen.getByTestId('who-can-ask')).toBeInTheDocument();
+    // "Who can ask" is in Settings, not here
+    expect(screen.queryByText(/Who can ask/)).not.toBeInTheDocument();
     expect(screen.getByTestId('status-line')).toHaveAttribute('data-can-control', 'true');
   });
 
@@ -48,7 +53,7 @@ describe('LiveNotes', () => {
     show(false);
     expect(screen.queryByRole('button', { name: 'Post notes to chat' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open notes for everyone' })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('who-can-ask')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument();
     // the notes, the record link and the question input are still there
     expect(screen.getByTestId('notes-document')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Meeting record' })).toBeInTheDocument();
@@ -59,6 +64,7 @@ describe('LiveNotes', () => {
   test('someone who can control Arlo shares the notes with everyone: one button, next to the record link', async () => {
     const onShareNotesChange = vi.fn(async () => true);
     show(true, { notesShared: false, onShareNotesChange });
+    await userEvent.click(screen.getByRole('button', { name: 'Share' }));
     const share = screen.getByRole('button', { name: 'Share notes with everyone' });
     expect(share.closest('.arlo-notes-actions')).toContainElement(screen.getByRole('link', { name: 'Meeting record' }));
     expect(screen.queryByText('Shared with everyone in the meeting')).not.toBeInTheDocument();

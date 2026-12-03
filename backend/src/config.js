@@ -145,33 +145,59 @@ function parseCsv(value) {
     .filter(Boolean);
 }
 
+// A deployment brings its own models (owner's decision 2026-12-02):
+// OPENROUTER_MODELS lists the OpenRouter model ids it allows, in fallback
+// order. One that ends in ":free" works without a key. Any other is a paid
+// model: requests for it are billed to OPENROUTER_API_KEY, so it is taken
+// only when that key is set. An entry that is not a model id ("vendor/name",
+// with one optional ":variant") is left out and never printed.
+const OPENROUTER_MODEL_ID = /^[a-z0-9][a-z0-9._-]{0,48}\/[a-z0-9][a-z0-9._-]{0,63}(?::[a-z0-9][a-z0-9._-]{0,24})?$/i;
+const isFreeModel = (model) => model.endsWith(':free');
+const hasOpenRouterKey = typeof process.env.OPENROUTER_API_KEY === 'string' && process.env.OPENROUTER_API_KEY.trim().length > 0;
 const configuredOpenRouterModels = parseCsv(process.env.OPENROUTER_MODELS);
+const listedOpenRouterModels = [...new Set(configuredOpenRouterModels.length > 0 ? configuredOpenRouterModels : defaultOpenRouterModels)];
+const wellFormedOpenRouterModels = listedOpenRouterModels.filter((model) => OPENROUTER_MODEL_ID.test(model));
 const allowedOpenRouterModels = Object.freeze(
-  [...new Set(configuredOpenRouterModels.length > 0
-    ? configuredOpenRouterModels
-    : defaultOpenRouterModels)]
-    .filter((model) => model.endsWith(':free'))
+  wellFormedOpenRouterModels.filter((model) => isFreeModel(model) || hasOpenRouterKey),
 );
+const notModelIds = listedOpenRouterModels.length - wellFormedOpenRouterModels.length;
+if (notModelIds > 0) {
+  console.warn(`${notModelIds} entr${notModelIds === 1 ? 'y' : 'ies'} in OPENROUTER_MODELS ${notModelIds === 1 ? 'is' : 'are'} not a model id (vendor/name or vendor/name:variant); ignoring.`);
+}
+const paidWithoutKey = wellFormedOpenRouterModels.length - allowedOpenRouterModels.length;
+if (paidWithoutKey > 0) {
+  console.warn(`${paidWithoutKey} model(s) in OPENROUTER_MODELS are not free and need OPENROUTER_API_KEY; ignoring them until the key is set.`);
+}
 
 if (allowedOpenRouterModels.length === 0) {
-  console.error('OPENROUTER_MODELS must contain at least one :free model');
+  console.error('OPENROUTER_MODELS must contain at least one model Arlo can use: a :free model, or a paid model together with OPENROUTER_API_KEY');
   process.exit(1);
 }
 
-function allowedModelOrDefault(model, defaultModel) {
+/**
+ * The model one setting names, when the deployment allows it; otherwise the
+ * default, with a warning that says which setting it was and what to do. A
+ * model is never used only because a setting names it: it has to be in
+ * OPENROUTER_MODELS, so the list stays the one place that says what may run.
+ */
+function allowedModelOrDefault(model, defaultModel, setting = null) {
   if (!model) return defaultModel;
   if (allowedOpenRouterModels.includes(model)) return model;
-  console.warn(`Ignoring unsupported OpenRouter model "${model}"`);
+  // The id is printed only when it has a model id's form
+  const named = OPENROUTER_MODEL_ID.test(model) ? ` "${model}"` : '';
+  console.warn(`Ignoring unsupported OpenRouter model${named}${setting ? ` in ${setting}` : ''}: add it to OPENROUTER_MODELS${OPENROUTER_MODEL_ID.test(model) && !isFreeModel(model) && !hasOpenRouterKey ? ' and set OPENROUTER_API_KEY' : ''} to use it.`);
   return defaultModel;
 }
 
 const defaultOpenRouterModel = allowedModelOrDefault(
   process.env.DEFAULT_MODEL,
-  allowedOpenRouterModels[0]
+  allowedOpenRouterModels[0],
+  'DEFAULT_MODEL',
 );
 const fallbackOpenRouterModel = allowedModelOrDefault(
   process.env.FALLBACK_MODEL,
-  allowedOpenRouterModels[1] || allowedOpenRouterModels[0]
+  allowedOpenRouterModels[1] || allowedOpenRouterModels[0],
+  'FALLBACK_MODEL',
 );
 
 // Validate placeholder against the raw env value, not the decoded/normalized key.
@@ -288,23 +314,10 @@ module.exports = {
   fallbackModels: allowedOpenRouterModels.filter((model) => model !== defaultOpenRouterModel),
   allowedOpenRouterModels,
   // The model that writes the live notes: one of the allowed models, else the default
-  notesModel: allowedModelOrDefault(process.env.NOTES_MODEL, defaultOpenRouterModel),
+  notesModel: allowedModelOrDefault(process.env.NOTES_MODEL, defaultOpenRouterModel, 'NOTES_MODEL'),
   // The model that picks a tool when someone asks Arlo for something: one of
   // the allowed models, else the default. Chosen with scripts/agent-eval.js
-  agentModel: allowedModelOrDefault(process.env.AGENT_MODEL, defaultOpenRouterModel),
-  // How a spoken "Arlo, …" is taken to come from an owner, so it runs without
-  // the owners' approval (services/agent/speakerMatch.js):
-  //   none              (default) never: every spoken request is someone else's
-  //   participant_id    the line's speaker id equals the participantId an owner's panel reported
-  //   participant_uuid  the line's speaker id equals a reported participantUUID
-  // Set it only after GET …/arlo/identity-check showed which one matches in
-  // real meetings. A name is never used. Anything else is 'none', with a warning.
-  agentSpeakerMatch: (() => {
-    // eslint-disable-next-line global-require
-    const { mode, known } = require('./services/agent/speakerMatch').readSpeakerMatchMode(process.env.AGENT_SPEAKER_MATCH);
-    if (!known) console.warn('AGENT_SPEAKER_MATCH must be none, participant_id or participant_uuid; using none.');
-    return mode;
-  })(),
+  agentModel: allowedModelOrDefault(process.env.AGENT_MODEL, defaultOpenRouterModel, 'AGENT_MODEL'),
   // Zoom AI Services (services/zoomAi.js): with this key the live notes and
   // "summarize so far" are written by Zoom's summarizer and the notes'
   // decisions graded by Zoom's Decisions API; answers and the tool choice

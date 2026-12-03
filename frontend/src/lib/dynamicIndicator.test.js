@@ -1,5 +1,5 @@
 import {
-  indicatorText, indicatorState, INDICATOR_TEXT, INDICATOR_STYLES, DID_TEXT, INDICATOR_STRINGS, INDICATOR_GUESSES,
+  indicatorText, indicatorState, INDICATOR_TEXT, INDICATOR_STYLES, DID_TEXT, STEP_TEXT, INDICATOR_STRINGS, INDICATOR_GUESSES,
 } from './dynamicIndicator';
 
 const base = { phase: 'active', startedHere: true, guest: false, voiceEnabled: false, voiceProcessing: false };
@@ -129,6 +129,8 @@ describe('indicatorState: the state table', () => {
       'Arlo invited everyone to the notes', 'Arlo is paused', 'Arlo is thinking…', 'Arlo is transcribing',
       'Arlo is transcribing · Say "Hey Arlo"', 'Arlo is waiting for an OK', 'Arlo let someone in', 'Arlo muted a participant',
       'Arlo opened an issue', 'Arlo opened the notes for everyone', 'Arlo posted to the chat', 'Arlo shared the notes', 'Timer',
+      // What Arlo is doing for a request said aloud (STEP_TEXT)
+      ...Object.values(STEP_TEXT),
     ].sort());
     const hostile = ['Danny Reyes', 'Muting Danny Reyes', 'Asked to admit Priya from the waiting room', 'PROJ-123', 'Buy now', { name: 'Danny' }];
     const styles = new Set([null, ...Object.values(INDICATOR_STYLES)]);
@@ -139,6 +141,7 @@ describe('indicatorState: the state table', () => {
             phase, startedHere: true, guest: false, pausedOnServer: !flag && value, voiceEnabled: flag, voiceProcessing: value,
             thinking: flag ? true : value, waiting: flag ? value : false, didTool: value,
             // things the table does not take
+            thinkingStep: value,
             label: value, askedBy: value, step: value, text: value, name: value, style: { textColor: value },
           });
           if (got !== null) {
@@ -176,5 +179,47 @@ describe('indicatorState: the state table', () => {
     expect(Object.isFrozen(INDICATOR_GUESSES)).toBe(true);
     expect(INDICATOR_GUESSES.timerStartPerMinute).toBe(60);
     expect(INDICATOR_GUESSES.timerText).toBe('Timer');
+  });
+});
+
+describe('what Arlo is doing right now, for a request said aloud', () => {
+  const base = { phase: 'active', startedHere: true, guest: false, voiceEnabled: false, voiceProcessing: false, thinking: true };
+  const text = (thinkingStep, overrides = {}) => indicatorState({ ...base, thinkingStep, ...overrides })?.text ?? null;
+
+  test('a step the server names with a fixed sentence is shown in the panel\'s own words, in the thinking look', () => {
+    expect(text('Writing a summary')).toBe('Writing a summary');
+    expect(text('Writing an answer')).toBe('Writing an answer');
+    expect(text('Working out what was asked')).toBe('Working out what was asked');
+    expect(text('Heard a request')).toBe('Heard a request');
+    expect(indicatorState({ ...base, thinkingStep: 'Writing a summary' })).toEqual({
+      key: 'thinking', text: 'Writing a summary', style: INDICATOR_STYLES.thinking,
+    });
+  });
+
+  test('every sentence it can show is fixed, short, the same as the step, and in the set the tests hold the indicator to', () => {
+    for (const [step, said] of Object.entries(STEP_TEXT)) {
+      expect(said).toBe(step);
+      expect(text(step)).toBe(step);
+      expect(INDICATOR_STRINGS.has(said)).toBe(true);
+      expect(said.length).toBeLessThanOrEqual(40);
+    }
+    expect(Object.keys(STEP_TEXT)).toHaveLength(18);
+  });
+
+  test('a step with a name, a number or anything else in it is never shown: everyone reads the indicator', () => {
+    for (const step of [
+      'Muting Ben', 'Admitting Priya from the waiting room', 'Opening issue #42', 'Starting a 5 minute timer', 'Writing an answer about pricing',
+      'writing an answer', ' Writing an answer', '', null, undefined, 7, {}, ['Writing an answer'], 'toString', '__proto__', 'constructor',
+    ]) {
+      expect(text(step)).toBe('Arlo is thinking…');
+    }
+  });
+
+  test('only while Arlo is thinking aloud, and never above paused or waiting', () => {
+    expect(text('Writing an answer', { thinking: false })).toBe('Arlo is transcribing');
+    expect(text('Writing an answer', { phase: 'paused' })).toBe('Arlo is paused');
+    expect(text('Writing an answer', { waiting: true })).toBe('Arlo is waiting for an OK');
+    expect(text('Writing an answer', { startedHere: false })).toBeNull();
+    expect(text('Writing an answer', { guest: true })).toBeNull();
   });
 });

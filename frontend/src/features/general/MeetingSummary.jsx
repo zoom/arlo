@@ -4,7 +4,6 @@ import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import PromptInfo from '../../components/PromptInfo';
 import { useFeatureLayout } from '../../hooks/useFeatureLayout';
-import { getPreferredAiModel } from '../../utils/aiModel';
 import './MeetingSummary.css';
 
 /**
@@ -29,7 +28,7 @@ async function generateSummaryAI(transcript, title) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ transcript, title, model: getPreferredAiModel() }),
+      body: JSON.stringify({ transcript, title }),
     });
 
     if (!response.ok) {

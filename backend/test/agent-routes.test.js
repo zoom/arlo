@@ -3,7 +3,7 @@
 // each panel is told. The model calls are replaced: nothing reaches the network.
 const h = require('./helpers');
 
-h.setTestEnv({ RTMS_SERVICE_URL: 'http://127.0.0.1:9', AGENT_SPEAKER_MATCH: 'participant_id' });
+h.setTestEnv({ RTMS_SERVICE_URL: 'http://127.0.0.1:9' });
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -123,7 +123,7 @@ test('a typed question is answered as before; the picking model gets the request
   assert.equal(JSON.stringify(chosen[0]).includes('Friday'), false);
   // and it can be stopped: when the request's time is up, or the meeting's data goes
   assert.ok(chosen[0].signal instanceof AbortSignal);
-  assert.deepEqual(chosen[0].tools.map((tool) => tool.name), ['answer_from_meeting', 'summarize_so_far', 'post_to_chat', 'admit_from_waiting_room', 'share_notes', 'invite_everyone', 'open_notes_for_everyone', 'send_reaction', 'mute_participant', 'set_timer', 'stop_timer']);
+  assert.deepEqual(chosen[0].tools.map((tool) => tool.name), ['answer_from_meeting', 'summarize_so_far', 'post_to_chat', 'admit_from_waiting_room', 'share_notes', 'stop_sharing_notes', 'invite_everyone', 'open_notes_for_everyone', 'send_reaction', 'mute_participant', 'set_timer', 'stop_timer']);
   assert.equal(typeof chosen[0].model, 'string');
 
   // recorded as the owner's own, private action
@@ -214,6 +214,36 @@ test('typed requests that are not a plain question: the answer is a sentence of 
     ['summarize_so_far', 'done', false], ['answer_from_meeting', 'done', false], ['answer_from_meeting', 'done', false],
     ['post_to_chat', 'failed', true], ['share_notes', 'done', true],
   ]);
+});
+
+test('before anything has been said: a request that needs no transcript is done; only one that reads it is refused', async () => {
+  const ana = person('Ana Ruiz');
+  const meetingId = 'AG-ASK-SILENT==';
+  const pass = await access(meetingId);
+  await status(meetingId, { status: 'rtms_started', streamId: 's1', operatorId: ana.zoomUserId });
+  const m = { meetingId, owner: cookies(pass, ana.session) };
+  const ownerPanel = await panel(meetingId, m.owner);
+
+  // the picking model is asked, with the request alone
+  const requests = [];
+  pick = async (input) => { requests.push(input.request); return { tool: 'share_notes', args: {} }; };
+  const share = await ask(m, 'Share the notes with everyone');
+  assert.equal(share.status, 200);
+  assert.equal(share.body.answer, 'Done: shared the notes with everyone.');
+  assert.equal(share.body.action.status, 'done');
+  assert.deepEqual(requests, ['Share the notes with everyone']);
+
+  // what is written from the transcript has nothing to be written from: no model is asked to write
+  let wrote = 0;
+  answer = async () => { wrote += 1; return 'On Friday.'; };
+  for (const picked of [{ tool: 'answer_from_meeting', args: { question: 'When do we ship?' } }, { tool: 'summarize_so_far', args: {} }, { tool: 'none' }]) {
+    pick = async () => picked;
+    const res = await ask(m, 'When do we ship?');
+    assert.equal(res.status, 409, picked.tool);
+    assert.deepEqual(res.body, { error: 'no_transcript', message: 'Nothing has been said since Arlo joined.' });
+  }
+  assert.equal(wrote, 0);
+  closeAll(ownerPanel);
 });
 
 test('the answering model fails: the same errors as before, and no words of the model', async () => {
@@ -397,7 +427,7 @@ test('"not now" ends a spoken request, and a request for the notes keeps working
   closeAll(ownerPanel);
 });
 
-test('AGENT_SPEAKER_MATCH=participant_id: a speaker whose id an owner\'s panel reported is verified on the sheet, and still gets the sheet', async () => {
+test('a speaker whose participant id an owner\'s panel reported is that owner: verified on the sheet when the model made more of the words than was said, and done at once when it is in their own words', async () => {
   const m = await meetingWith('AG-VOICE-VERIFIED==');
   const ownerPanel = await panel(m.meetingId, m.owner);
   assert.equal((await call('POST', m.meetingId, 'identity', { headers: m.owner, body: { participantId: '7', screenName: 'Ana Ruiz' } })).status, 200);
@@ -420,6 +450,32 @@ test('AGENT_SPEAKER_MATCH=participant_id: a speaker whose id an owner\'s panel r
   assert.equal((await call('POST', m.meetingId, `approvals/${sheets[1].data.id}`, { headers: m.owner, body: { approve: true } })).status, 200);
   await h.wait(100);
   assert.equal((await call('GET', m.meetingId, 'state', { headers: m.guest })).body.notesShared, true);
+
+  // Her own words for it, in her own voice: done at once, with no sheet. Turned off in her preferences: the sheet again
+  assert.equal((await call('PUT', m.meetingId, 'settings', { headers: m.owner, body: { shareNotes: false } })).status, 200);
+  await say(m.meetingId, 'Arlo, share the notes with everyone.', { speakerId: '7', speakerLabel: 'Renamed' });
+  await h.wait(150);
+  assert.equal(of(ownerPanel, 'arlo.approval').length, 2);
+  assert.equal((await call('GET', m.meetingId, 'state', { headers: m.guest })).body.notesShared, true);
+
+  assert.equal((await call('PUT', m.meetingId, 'settings', { headers: m.owner, body: { shareNotes: false } })).status, 200);
+  const off = await fetch(`${srv.base}/api/preferences`, {
+    method: 'PUT', headers: { ...m.owner, 'content-type': 'application/json' }, body: JSON.stringify({ actOnVoice: false }),
+  });
+  assert.equal(off.status, 200);
+  assert.equal((await off.json()).actOnVoice, false);
+  // (other words: the same request from the same speaker within ten seconds is heard once)
+  await say(m.meetingId, 'Arlo, please share the notes.', { speakerId: '7', speakerLabel: 'Renamed' });
+  await h.wait(150);
+  assert.equal(of(ownerPanel, 'arlo.approval').length, 3);
+  assert.equal((await call('GET', m.meetingId, 'state', { headers: m.guest })).body.notesShared, false);
+  // Only true or false is a setting
+  for (const actOnVoice of ['false', 0, null, {}]) {
+    const bad = await fetch(`${srv.base}/api/preferences`, {
+      method: 'PUT', headers: { ...m.owner, 'content-type': 'application/json' }, body: JSON.stringify({ actOnVoice }),
+    });
+    assert.equal(bad.status, 400, JSON.stringify(actOnVoice));
+  }
   closeAll(ownerPanel);
 });
 
