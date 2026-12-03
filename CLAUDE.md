@@ -13,7 +13,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ### Available in Demo Mode:
 - **Live transcription** — Real-time via WebSocket; held in memory for the meeting so late or reconnecting panels can catch up
 - **Live notes** — Summary, decisions and action items, written from the stored transcript on a timer and shown to the people who brought Arlo in, and to everyone in the meeting who has Arlo open while one of them shares the notes
-- **Ask Arlo** — A typed question, answered from the stored transcript, private to the asker; a general question (a fact, a date, a conversion) is answered from what the model knows and marked "Not from this meeting. May be wrong."
+- **Ask Arlo** — A typed question, answered from the stored transcript, private to the asker; a general question (a fact, a date, a conversion) is answered from what the model knows and marked "Not from this meeting. May be wrong.", or, with `WEB_SEARCH_ENABLED`, after a web search and marked "From a web search. May be wrong."
 - **Meeting record** — What was said and what happened since Arlo joined, for everyone in the meeting
 - **Real-time AI suggestions** — During active meetings (classic dashboard)
 - **Live AI summary generation** — From current transcript
@@ -84,7 +84,7 @@ ngrok http 3000 --domain=yourname-arlo.ngrok-free.app  # Static domain (recommen
    - Zoom OAuth 2.0 (PKCE flow), session management with httpOnly cookies
    - In-memory token storage (cleared on restart)
    - WebSocket server for live transcript broadcast
-   - AI orchestration via OpenRouter (free models by default, no API key required; a deployment can bring its own paid models with `OPENROUTER_MODELS` and `OPENROUTER_API_KEY`); with `ZOOM_AI_SERVICES_KEY` set, the live notes and summaries are written by Zoom AI Services instead (see "Zoom AI Services mode")
+   - AI orchestration via OpenRouter (free models by default, no API key required; a deployment can bring its own paid models with `OPENROUTER_MODELS` and `OPENROUTER_API_KEY`, and let a general question be answered after one web search with `WEB_SEARCH_ENABLED`, billed per search); with `ZOOM_AI_SERVICES_KEY` set, the live notes and summaries are written by Zoom AI Services instead (see "Zoom AI Services mode")
    - Knows who brought Arlo in, writes the live notes from the stored transcript, and sends them only to those people, or to everyone in the meeting while an owner shares them
 
 3. **RTMS Service** (`rtms/`) — @zoom/rtms v1.0.2
@@ -158,6 +158,7 @@ Rules that hold everywhere (details in the files above):
 - `config.js` — Environment variable validation
 - `lib/memoryStore.js` — In-memory user and token storage (NO DATABASE)
 - `lib/timeZone.js` — Whether a string a panel sent is a time zone name (for a general question; never logged or stored)
+- `lib/webSource.js` — The host name of a page a web search found, the only part of its address Arlo keeps or shows (never a link)
 - `storage/` — The meeting store (transcript segments and timeline per meeting). One in-memory implementation; a database implementation plugs in behind the same interface
 - `services/meetingLifecycle.js` — When a meeting's in-memory data is flushed
 - `services/meetingStreams.js` — The streams of each meeting, which one the transcript is taken from, and who ran one
@@ -242,7 +243,7 @@ This demo mode version prioritizes security by never storing customer data:
 - **Rate limiting** — Global, auth, and AI endpoint limits via `express-rate-limit`
 - **WebSocket auth** — verified meeting-access cookie required for all connections; it grants the meeting only. A socket is a signed-in user only through a valid session, re-checked whenever its user is read
 
-**Privacy Notice:** Arlo keeps a meeting's transcript and notes in memory while the meeting is running, and they are deleted when the meeting ends. Nothing is written to disk or kept between meetings. Transcript text is sent to the configured AI provider to produce notes and answers; that provider's retention terms apply to what it receives. In Zoom AI Services mode the notes and summaries are written by Zoom AI Services from the transcript, and questions to Arlo (and the classic dashboard's AI features) still send transcript text to OpenRouter. A general question sends the question, today's date and the asker's time zone to OpenRouter, and nothing of the meeting. With `ZOOM_MCP_ENABLED`, a question about earlier meetings sends what Zoom returns about them (topics, times, Zoom's summaries) to OpenRouter to write the answer.
+**Privacy Notice:** Arlo keeps a meeting's transcript and notes in memory while the meeting is running, and they are deleted when the meeting ends. Nothing is written to disk or kept between meetings. Transcript text is sent to the configured AI provider to produce notes and answers; that provider's retention terms apply to what it receives. In Zoom AI Services mode the notes and summaries are written by Zoom AI Services from the transcript, and questions to Arlo (and the classic dashboard's AI features) still send transcript text to OpenRouter. A general question sends the question, today's date and the asker's time zone to OpenRouter, and nothing of the meeting. With `WEB_SEARCH_ENABLED`, a general question may also be sent, as a search the model writes from it, to the search engine OpenRouter uses; nothing of the meeting goes with it. With `ZOOM_MCP_ENABLED`, a question about earlier meetings sends what Zoom returns about them (topics, times, Zoom's summaries) to OpenRouter to write the answer.
 
 ## Branch Information
 

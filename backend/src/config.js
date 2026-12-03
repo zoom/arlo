@@ -336,9 +336,28 @@ module.exports = {
   get aiProvider() {
     return this.zoomAiServicesKey ? 'zoom' : 'openrouter';
   },
-  // Whether Arlo's tool table has web search (services/agent/tools.js). Off
-  // unless WEB_SEARCH_ENABLED is exactly "true": it needs a paid model plugin
-  webSearchEnabled: process.env.WEB_SEARCH_ENABLED === 'true',
+  // Whether a general question may be answered after a web search
+  // (services/openrouter.js answerGeneral: OpenRouter's search tool on the one
+  // model call). Off unless WEB_SEARCH_ENABLED is exactly "true" and
+  // OPENROUTER_API_KEY is set: every search is billed to that key, with free
+  // models too. The flag without a key is off, with one warning in fixed words
+  webSearchEnabled: (() => {
+    if (process.env.WEB_SEARCH_ENABLED !== 'true') return false;
+    if (!hasOpenRouterKey) {
+      console.warn('WEB_SEARCH_ENABLED is true but OPENROUTER_API_KEY is not set: a web search is billed to that key. Web search is off.');
+      return false;
+    }
+    return true;
+  })(),
+  // The search engine OpenRouter asks (WEB_SEARCH_ENGINE): 'exa' (the default)
+  // or 'parallel'. Anything else is exa, with one warning that does not print it
+  webSearchEngine: (() => {
+    const engine = process.env.WEB_SEARCH_ENGINE;
+    if (engine === undefined || engine === '' || engine === 'exa') return 'exa';
+    if (engine === 'parallel') return 'parallel';
+    console.warn('WEB_SEARCH_ENGINE must be exa or parallel; using exa.');
+    return 'exa';
+  })(),
 
   // Where "Arlo, open issue 42" opens an issue: the deployment's GitHub
   // repository as "owner/name" (lib/github.js). Opening an issue calls

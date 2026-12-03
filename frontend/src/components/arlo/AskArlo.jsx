@@ -2,7 +2,7 @@ import React, { useEffect, useId, useState } from 'react';
 import { ArrowUp } from 'lucide-react';
 import { useArlo } from '../../contexts/ArloContext';
 import { ENDED } from '../../lib/arloDid';
-import { GENERAL_ANSWER_MARKER } from '../../lib/zoomMeetingsResult';
+import GeneralAnswerMarker from './GeneralAnswerMarker';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 
@@ -22,7 +22,8 @@ const WAITING_MS = 70 * 1000;
  *
  * An answer the server marks as general (`general: true`: written from what
  * the model knows, not from this meeting) has the fixed line under it that
- * says so, for as long as that answer is shown.
+ * says so, for as long as that answer is shown; one written after a web
+ * search (`searched: true`) says that instead, with the sites it names.
  */
 export default function AskArlo() {
   const {
@@ -30,7 +31,8 @@ export default function AskArlo() {
   } = useArlo();
   const inputId = useId();
   const [question, setQuestion] = useState('');
-  // null, or { text, general }: what Arlo answered, and whether it is not from this meeting
+  // null, or { text, general, searched, sources }: what Arlo answered, whether it is
+  // not from this meeting, and then whether a web search was made for it and its sites
   const [answer, setAnswer] = useState(null);
   const [error, setError] = useState(null);
   // null, or { id }: the action whose outcome is waited for
@@ -49,7 +51,12 @@ export default function AskArlo() {
       return;
     }
     // An answer that is on the screen as a result (from past meetings) is not shown here as well
-    setAnswer(result.inResult === true ? null : { text: result.answer, general: result.general === true });
+    setAnswer(result.inResult === true ? null : {
+      text: result.answer,
+      general: result.general === true,
+      searched: result.general === true && result.searched === true,
+      sources: result.sources,
+    });
     setQuestion('');
     setWaiting(result.action?.status === 'waiting_approval' ? { id: result.action.id } : null);
   };
@@ -87,7 +94,7 @@ export default function AskArlo() {
       {answer !== null && (
         <div className="arlo-ask-answer" aria-live="polite">
           <p className="arlo-ask-answer-text">{answer.text}</p>
-          {answer.general && <p className="arlo-general-marker">{GENERAL_ANSWER_MARKER}</p>}
+          {answer.general && <GeneralAnswerMarker searched={answer.searched} sources={answer.sources} />}
           <div className="arlo-ask-answer-foot">
             <span className="arlo-muted">Only you see this.</span>
             <Button variant="link" size="sm" onClick={clear}>Clear</Button>

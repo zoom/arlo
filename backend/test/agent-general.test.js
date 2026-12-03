@@ -153,8 +153,10 @@ test('answerGeneral sends one system prompt and that user message, with room for
     const text = await openrouter.answerGeneral({
       question: QUESTION, timeZone: 'America/Denver', now: NOW, model: 'a/one:free', lines: [`Ana: ${SAID}`],
     });
-    assert.equal(text, ANSWER);
+    // without a search it is the text, said not to be searched, with no source
+    assert.deepEqual(text, { text: ANSWER, searched: false, sources: [] });
     assert.equal(bodies.length, 1);
+    assert.equal(Object.prototype.hasOwnProperty.call(bodies[0], 'tools'), false);
     const [{ messages, max_tokens: maxTokens }] = bodies;
     assert.equal(maxTokens, 300);
     assert.deepEqual(messages.map((one) => one.role), ['system', 'user']);
@@ -270,7 +272,9 @@ test('typed: the answer is the asker\'s own, marked general by its tool, and the
   assert.deepEqual([result.action.tool, result.action.label, result.action.status, result.action.public], ['answer_general', 'Answered a general question', 'done', false]);
   // one call: the question, the zone and a way to stop it. No transcript, no notes, no name
   assert.equal(s.t.asked.length, 1);
-  assert.deepEqual(Object.keys(s.t.asked[0]).sort(), ['question', 'signal', 'timeZone']);
+  // (and that it may not search: this agent was built without web search)
+  assert.deepEqual(Object.keys(s.t.asked[0]).sort(), ['question', 'search', 'signal', 'timeZone']);
+  assert.equal(s.t.asked[0].search, false);
   assert.equal(s.t.asked[0].question, QUESTION);
   assert.equal(s.t.asked[0].timeZone, 'America/Denver');
   assert.ok(s.t.asked[0].signal instanceof AbortSignal);
@@ -316,7 +320,7 @@ test('a model that fails, is too slow or writes nothing ends it with the codes o
   assert.deepEqual(await fails(async () => { throw Object.assign(new Error(`rate limit for ${QUESTION}`), { code: 'rate_limited' }); }), ['failed', 'answer_general', 'model_rate_limited']);
   assert.deepEqual(await fails(async () => { throw Object.assign(new Error('late'), { code: 'timeout' }); }), ['failed', 'answer_general', 'timeout']);
   assert.deepEqual(await fails(async () => { throw new Error(`could not answer ${QUESTION}`); }), ['failed', 'answer_general', 'model_error']);
-  for (const nothing of ['', '   ', '`*_*`', 'https://evil.example', null, 7, { text: ANSWER }]) {
+  for (const nothing of ['', '   ', '`*_*`', 'https://evil.example', null, 7, { answer: ANSWER }, { text: '' }]) {
     assert.deepEqual(await fails(async () => nothing), ['failed', 'answer_general', 'model_error'], String(nothing));
   }
   // never the code of a missing transcript, and never the model that answers from it in its place

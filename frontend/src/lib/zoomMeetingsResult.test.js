@@ -1,5 +1,6 @@
 import {
   parseZoomMeetingsResult, zoomAnswerChatMessage, meetingDay, sourcesLine, GENERAL_ANSWER_MARKER,
+  WEB_ANSWER_MARKER, webSources, webSourcesLine, generalAnswerOrigin,
 } from './zoomMeetingsResult';
 
 // Arlo's answer from past meetings, as the server sends it to one owner: read
@@ -70,6 +71,84 @@ test('what is posted for a general answer says that it is one, or nothing is pos
   expect(zoomAnswerChatMessage({ kind: 'general_answer', answer: 'x'.repeat(4000), sources: [] })).toBe('');
 });
 
+// Stage 2: the model may have searched the web for a general answer. The
+// server says so with `searched: true` and names the sites as host names.
+
+test('the sites a searched answer is from: lowercase host names, three at most, each once', () => {
+  expect(webSources(['weather.gov', 'en.wikipedia.org', 'a-b.example.co.uk'])).toEqual(['weather.gov', 'en.wikipedia.org', 'a-b.example.co.uk']);
+  // A fourth is left out, also when an earlier one was dropped
+  expect(webSources(['a.com', 'b.org', 'c.net', 'd.io'])).toEqual(['a.com', 'b.org', 'c.net']);
+  expect(webSources(['Bad.com', 'a.com', 'b.org', 'c.net', 'd.io'])).toEqual(['a.com', 'b.org', 'c.net']);
+  expect(webSources(['a.com', 'a.com', 'b.org', 'a.com'])).toEqual(['a.com', 'b.org']);
+});
+
+test('a source that is not exactly a host name is dropped, never repaired', () => {
+  const long = `${'a'.repeat(97)}.com`;
+  expect(long).toHaveLength(101);
+  for (const bad of [
+    'Weather.gov', 'WEATHER.GOV', 'https://weather.gov', 'weather.gov/denver', 'weather.gov?x=1', 'weather.gov:443',
+    'weather gov', ' weather.gov', 'weather.gov ', 'weather.gov\n', 'localhost', 'weather.', '.gov', 'a..b', 'a_b.com',
+    'user@weather.gov', 'wéather.gov', 'javascript:alert(1)', '<b>a.com</b>', '', long,
+    7, null, undefined, true, ['a.com'], { host: 'a.com' },
+  ]) {
+    expect(webSources([bad])).toEqual([]);
+    expect(webSources([bad, 'ok.example'])).toEqual(['ok.example']);
+  }
+  expect(webSources([`${'a'.repeat(96)}.com`])).toHaveLength(1);
+});
+
+test('sources that are not a list are none', () => {
+  for (const value of [undefined, null, 'a.com', 7, true, { 0: 'a.com', length: 1 }, { sources: ['a.com'] }]) {
+    expect(webSources(value)).toEqual([]);
+  }
+  expect(webSourcesLine([])).toBe('');
+  expect(webSourcesLine(undefined)).toBe('');
+  expect(webSourcesLine(['a.com', 'b.org'])).toBe('Sources: a.com, b.org');
+  // Checked again where the line is made
+  expect(webSourcesLine(['a.com', 'https://evil.example/x', 'b.org'])).toBe('Sources: a.com, b.org');
+});
+
+test('where a general answer is from: searched only for the server\'s own true, and sources only then', () => {
+  expect(generalAnswerOrigin({ searched: true, sources: ['a.com', 'B.org'] })).toEqual({ searched: true, webSources: ['a.com'] });
+  expect(generalAnswerOrigin({ searched: true })).toEqual({ searched: true, webSources: [] });
+  for (const searched of ['true', 1, 'yes', {}, [], null, undefined, false]) {
+    expect(generalAnswerOrigin({ searched, sources: ['a.com'] })).toEqual({ searched: false, webSources: [] });
+  }
+  for (const value of [null, undefined, 'x', 7, ['a.com']]) {
+    expect(generalAnswerOrigin(value)).toEqual({ searched: false, webSources: [] });
+  }
+});
+
+test('a general answer that searched the web says so, with its sites; any other is as it was', () => {
+  expect(WEB_ANSWER_MARKER).toBe('From a web search. May be wrong.');
+  expect(parseZoomMeetingsResult({ kind: 'general_answer', answer: 'Sunny, 12 degrees.', searched: true, sources: ['weather.gov', 'https://evil.example', 'weather.gov'] }))
+    .toEqual({ kind: 'general_answer', answer: 'Sunny, 12 degrees.', sources: [], searched: true, webSources: ['weather.gov'] });
+  expect(parseZoomMeetingsResult({ kind: 'general_answer', answer: 'Sunny.', searched: true }))
+    .toEqual({ kind: 'general_answer', answer: 'Sunny.', sources: [], searched: true, webSources: [] });
+  for (const searched of ['true', 1, false, null, undefined]) {
+    expect(parseZoomMeetingsResult({ kind: 'general_answer', answer: 'January 1.', searched, sources: ['a.com'] }))
+      .toEqual({ kind: 'general_answer', answer: 'January 1.', sources: [] });
+  }
+  // Only a general answer is ever from a web search
+  expect(parseZoomMeetingsResult({ kind: 'meeting_answer', answer: 'Friday.', searched: true, sources: ['a.com'] }))
+    .toEqual({ kind: 'meeting_answer', answer: 'Friday.', sources: [] });
+  expect(parseZoomMeetingsResult({ ...RESULT, searched: true })).toEqual(RESULT);
+});
+
+test('what is posted for a searched answer says that it is from a web search, without its sites', () => {
+  expect(zoomAnswerChatMessage({ kind: 'general_answer', answer: 'Sunny,\n12 degrees.', sources: [], searched: true, webSources: ['weather.gov'] }))
+    .toBe('Arlo: From a web search: Sunny, 12 degrees.');
+  for (const searched of ['true', 1, false, undefined]) {
+    expect(zoomAnswerChatMessage({ kind: 'general_answer', answer: 'January 1.', sources: [], searched, webSources: ['weather.gov'] }))
+      .toBe('Arlo: From general knowledge: January 1.');
+  }
+  // Only a general answer has a prefix
+  expect(zoomAnswerChatMessage({ kind: 'meeting_answer', answer: 'Friday.', sources: [], searched: true })).toBe('Arlo: Friday.');
+  // Over the chat's limit there is nothing to post
+  expect(zoomAnswerChatMessage({ kind: 'general_answer', answer: 'x'.repeat(3975), sources: [], searched: true, webSources: [] })).toHaveLength(4000);
+  expect(zoomAnswerChatMessage({ kind: 'general_answer', answer: 'x'.repeat(3976), sources: [], searched: true, webSources: [] })).toBe('');
+});
+
 test('where an answer is from, in one line', () => {
   const day = (iso, options) => new Date(iso).toLocaleDateString('en-US', options);
   const short = { month: 'short', day: 'numeric' };
@@ -78,4 +157,8 @@ test('where an answer is from, in one line', () => {
   expect(sourcesLine(three)).toBe(`From 3 meetings: ${[...new Set(three.map((one) => day(one.startedAt, short)))].join(', ')}`);
   expect(sourcesLine([])).toBe('');
   expect(sourcesLine(null)).toBe('');
+});
+
+it('takes a source only in the form the server gives one: no IP address, no label that starts or ends with "-"', () => {
+  expect(webSources(['127.0.0.1', '1.2', '-a.com', 'a-.com', '-.-', 'a.-b', 'a..b', 'weather.gov', 'sub.news-site.co.uk', 'a.b2c'])).toEqual(['weather.gov', 'sub.news-site.co.uk', 'a.b2c']);
 });

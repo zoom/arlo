@@ -43,7 +43,7 @@ test('each tool has its step; a tool without one, or something that is not a too
   assert.equal(toolStep('send_reaction', { reaction: 'thumbs_up' }), 'Sending a reaction');
   assert.equal(toolStep('send_reaction', { reaction: 'Deleting everything' }), 'Sending a reaction');
   assert.equal(toolStep('mute_participant', { name: 'Danny' }), 'Muting Danny');
-  for (const name of ['web_search', 'none', 'constructor', '__proto__', '', null, undefined, 7, {}]) {
+  for (const name of ['look_it_up', 'none', 'constructor', '__proto__', '', null, undefined, 7, {}]) {
     assert.equal(toolStep(name, { name: 'James' }), null);
   }
 });

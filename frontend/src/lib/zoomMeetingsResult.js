@@ -26,12 +26,29 @@ export const ZOOM_MEETINGS_ANSWER = 'zoom_meetings_answer';
 export const MEETING_ANSWER = 'meeting_answer';
 // An answer to a general question the owner asked Arlo aloud, written by a
 // model from what it knows and nothing of this meeting: { kind: 'general_answer', answer }
-// (read as a meeting answer is: plain text, 4000 characters at most, no sources)
+// (read as a meeting answer is: plain text, 4000 characters at most, no sources).
+// With `searched: true` the model searched the web for it, and `sources` may
+// name the sites as host names: then the result has `searched: true` and
+// `webSources` (see webSources below)
 export const GENERAL_ANSWER = 'general_answer';
 // Under a general answer wherever one is shown: fixed words
 export const GENERAL_ANSWER_MARKER = 'Not from this meeting. May be wrong.';
+// Under a general answer the model wrote after a web search (the server's
+// `searched: true`), in place of the line above: fixed words
+export const WEB_ANSWER_MARKER = 'From a web search. May be wrong.';
 // What this owner posts of a general answer says where it is from, as the server's sheet does
 const GENERAL_CHAT_PREFIX = 'From general knowledge: ';
+// The same for one written after a web search: the server's WEB_PREFIX
+const WEB_CHAT_PREFIX = 'From a web search: ';
+// A site a searched answer is from: a lowercase host name and nothing else.
+// The server's rule (backend lib/webSource.js), checked again here: two or
+// more labels of a-z, 0-9 and "-", none starting or ending with "-", and a
+// letter in the last one (never an IP address)
+const WEB_SOURCE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.(?=[a-z0-9-]*[a-z])[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+const MAX_WEB_SOURCE_CHARS = 100;
+const MAX_WEB_SOURCES = 3;
+// More entries than this are not looked at
+const MAX_RAW_SOURCES = 20;
 export const ZOOM_MEETINGS_LIMITS = Object.freeze({ answer: 1500, meetingAnswer: 4000, topic: 200, sources: 3 });
 // Text longer than this is not looked at
 const MAX_RAW_CHARS = 20000;
@@ -79,12 +96,45 @@ function answerOf(value, max) {
   return length >= 1 && length <= max ? text : null;
 }
 
+/**
+ * The sites a searched answer is from, as the server names them, read as
+ * untrusted input: host names in lowercase ("weather.gov"), each once, three
+ * at most. Anything else (a URL, a path, a capital, a space, more than 100
+ * characters, not text) is dropped, never repaired; what is not a list is no
+ * sources. They are only ever shown as text: a name here is never a link.
+ */
+export function webSources(value) {
+  if (!Array.isArray(value)) return [];
+  const names = value.slice(0, MAX_RAW_SOURCES)
+    .filter((one) => typeof one === 'string' && one.length <= MAX_WEB_SOURCE_CHARS && WEB_SOURCE.test(one));
+  return [...new Set(names)].slice(0, MAX_WEB_SOURCES);
+}
+
+/** The quiet line under a searched answer: "Sources: a.com, b.org"; '' for none. */
+export function webSourcesLine(value) {
+  const names = webSources(value);
+  return names.length === 0 ? '' : `Sources: ${names.join(', ')}`;
+}
+
+/**
+ * Where a general answer is from, read from what the server sent with it
+ * (the answer to a typed question, or an `arlo.result`): `searched` only for
+ * the server's own `true`, and the sites only then.
+ */
+export function generalAnswerOrigin(value) {
+  const searched = isObject(value) && value.searched === true;
+  return { searched, webSources: searched ? webSources(value.sources) : [] };
+}
+
 /** The result as this panel may show it, or null. */
 export function parseZoomMeetingsResult(value) {
   if (!isObject(value)) return null;
   if (value.kind === MEETING_ANSWER || value.kind === GENERAL_ANSWER) {
     const own = answerOf(value.answer, ZOOM_MEETINGS_LIMITS.meetingAnswer);
-    return own === null ? null : { kind: value.kind, answer: own, sources: [] };
+    if (own === null) return null;
+    // Only a general answer is ever from a web search; `sources` stays the past meetings' (none here)
+    const origin = value.kind === GENERAL_ANSWER ? generalAnswerOrigin(value) : null;
+    return { kind: value.kind, answer: own, sources: [], ...(origin?.searched && origin) };
   }
   if (value.kind !== ZOOM_MEETINGS_ANSWER) return null;
   const answer = answerOf(value.answer, ZOOM_MEETINGS_LIMITS.answer);
@@ -114,13 +164,16 @@ export function sourcesLine(sources) {
 
 /**
  * What "Post to chat" posts for a result (already parsed): the answer on one
- * line, as Arlo (a general answer after "From general knowledge: "). Never a
- * meeting's topic. '' when there is nothing this panel would post.
+ * line, as Arlo (a general answer after "From general knowledge: ", or after
+ * "From a web search: " when it was written after one). Never a meeting's
+ * topic and never a site the answer is from. '' when there is nothing this
+ * panel would post.
  */
 export function zoomAnswerChatMessage(result) {
   if (!POSTED_KINDS.has(result?.kind) || typeof result.answer !== 'string') return '';
   const line = oneLine(result.answer);
   if (line.length === 0) return '';
-  const message = `Arlo: ${result.kind === GENERAL_ANSWER ? GENERAL_CHAT_PREFIX : ''}${line}`;
+  const general = result.searched === true ? WEB_CHAT_PREFIX : GENERAL_CHAT_PREFIX;
+  const message = `Arlo: ${result.kind === GENERAL_ANSWER ? general : ''}${line}`;
   return message.length <= CHAT_MESSAGE_MAX_CHARS ? message : '';
 }

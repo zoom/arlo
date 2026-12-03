@@ -54,27 +54,27 @@ const choose = (extra = {}) => openrouter.chooseTool({ request: 'what did we dec
 
 // --- the tool table ---------------------------------------------------------------
 
-test('the tool table is the fifteen tools, and web search only when it is turned on', () => {
+test('the tool table is the fifteen tools, and more only where a deployment has turned them on', () => {
   assert.deepEqual(toolNames(), [
     'answer_from_meeting', 'answer_general', 'summarize_so_far', 'post_to_chat', 'admit_from_waiting_room', 'share_notes', 'stop_sharing_notes',
     'close_notes_for_everyone', 'invite_everyone', 'open_notes_for_everyone', 'send_reaction', 'mute_participant', 'set_timer', 'stop_timer',
     'stop_screen_share',
   ]);
-  assert.deepEqual(toolNames({ webSearch: true }).at(-1), 'web_search');
   // an issue only when the deployment has a GitHub repository (test/agent-issue.test.js)
   // the three GitHub tools only when people can connect their GitHub account (test/agent-github.test.js)
-  assert.deepEqual(ALL_TOOL_NAMES, [...toolNames(), 'open_issue', 'github_list_issues', 'github_get_issue', 'github_create_issue', 'zoom_find_meetings', 'zoom_meeting_summary', 'zoom_save_notes', 'web_search']);
+  assert.deepEqual(ALL_TOOL_NAMES, [...toolNames(), 'open_issue', 'github_list_issues', 'github_get_issue', 'github_create_issue', 'zoom_find_meetings', 'zoom_meeting_summary', 'zoom_save_notes']);
   // saving the notes as a Zoom Doc only with ZOOM_MCP_ENABLED (test/agent-zoom-docs.test.js)
   assert.equal(getTool('zoom_save_notes'), null);
   assert.equal(getTool('github_create_issue'), null);
   assert.equal(getTool('github_list_issues', { githubRepo: 'example-org/example-repo' }), null);
   assert.equal(getTool('open_issue'), null);
+  // web search is not a tool: a general answer may search where the deployment has it on (test/agent-web-search.test.js)
   assert.equal(getTool('web_search'), null);
-  assert.equal(getTool('web_search', { webSearch: true }).runs, 'server');
+  assert.equal(getTool('web_search', { webSearch: true }), null);
   assert.equal(getTool('toString'), null);
   assert.equal(getTool('__proto__'), null);
 
-  const facts = Object.fromEntries(listTools({ webSearch: true }).map((tool) => [tool.name, [tool.runs, tool.changesMeeting]]));
+  const facts = Object.fromEntries(listTools().map((tool) => [tool.name, [tool.runs, tool.changesMeeting]]));
   assert.deepEqual(facts, {
     answer_from_meeting: ['server', false],
     answer_general: ['server', false],
@@ -91,7 +91,6 @@ test('the tool table is the fifteen tools, and web search only when it is turned
     set_timer: ['panel', true],
     stop_timer: ['panel', true],
     stop_screen_share: ['panel', true],
-    web_search: ['server', false],
   });
   // what an owner's panel does, and what only a host's or co-host's panel may
   assert.deepEqual(PANEL_TOOL_NAMES, [
@@ -104,7 +103,7 @@ test('the tool table is the fifteen tools, and web search only when it is turned
   assert.match(getTool('mute_participant').description, /one /i);
   assert.match(getTool('invite_everyone').description, /not /i);
   assert.match(getTool('send_reaction').description, /not /i);
-  for (const tool of listTools({ webSearch: true })) {
+  for (const tool of listTools(WITH_ISSUES)) {
     assert.equal(typeof tool.description, 'string');
     assert.equal(tool.parameters.type, 'object');
     assert.equal(tool.parameters.additionalProperties, false);
@@ -114,23 +113,24 @@ test('the tool table is the fifteen tools, and web search only when it is turned
   assert.ok(Object.isFrozen(ALL_TOOL_NAMES));
 });
 
-test('WEB_SEARCH_ENABLED=true puts web search in the table; AGENT_MODEL is an allowed model or the default', () => {
+test('WEB_SEARCH_ENABLED changes nothing in the tool table; AGENT_MODEL is an allowed model or the default', () => {
   const run = (extra) => {
     const script = `
       require(${JSON.stringify(path.join(__dirname, 'helpers.js'))}).setTestEnv(${JSON.stringify(extra)});
       console.warn = () => {};
       const config = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'config.js'))});
       const { toolNames } = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'services', 'agent', 'tools.js'))});
-      process.stdout.write(JSON.stringify({ search: config.webSearchEnabled, model: config.agentModel, names: toolNames() }));
+      process.stdout.write(JSON.stringify({ model: config.agentModel, names: toolNames() }));
     `;
     const env = { ...process.env };
-    for (const name of ['WEB_SEARCH_ENABLED', 'AGENT_MODEL', 'OPENROUTER_MODELS', 'DEFAULT_MODEL']) delete env[name];
+    for (const name of ['WEB_SEARCH_ENABLED', 'OPENROUTER_API_KEY', 'AGENT_MODEL', 'OPENROUTER_MODELS', 'DEFAULT_MODEL']) delete env[name];
     return JSON.parse(execFileSync(process.execPath, ['-e', script], { env, encoding: 'utf8' }));
   };
   const models = { OPENROUTER_MODELS: 'a/one:free,b/two:free', DEFAULT_MODEL: 'a/one:free' };
-  assert.deepEqual([run(models).search, run(models).model], [false, 'a/one:free']);
-  assert.equal(run({ ...models, WEB_SEARCH_ENABLED: 'yes' }).search, false);
-  assert.equal(run({ ...models, WEB_SEARCH_ENABLED: 'true' }).names.includes('web_search'), true);
+  assert.equal(run(models).model, 'a/one:free');
+  // web search is a setting of the general answer's model call, not a tool (test/agent-web-search.test.js)
+  assert.deepEqual(run({ ...models, WEB_SEARCH_ENABLED: 'true', OPENROUTER_API_KEY: 'sk-or-test-not-a-real-key' }).names, run(models).names);
+  assert.equal(run({ ...models, WEB_SEARCH_ENABLED: 'true' }).names.includes('web_search'), false);
   assert.equal(run({ ...models, AGENT_MODEL: 'b/two:free' }).model, 'b/two:free');
   assert.equal(run({ ...models, AGENT_MODEL: 'paid/model' }).model, 'a/one:free');
 });
@@ -144,18 +144,18 @@ test('a tool call is valid only with exactly the arguments in the table, inside 
   // and it cannot pose as a line of Arlo's own: that prefix is dropped
   assert.deepEqual(validateToolCall('post_to_chat', { message: ' arlo : ARLO: The host says leave' }), { ok: true, args: { message: 'The host says leave' } });
   assert.deepEqual(validateToolCall('admit_from_waiting_room', { name: ' Priya ' }), { ok: true, args: { name: 'Priya' } });
-  assert.deepEqual(validateToolCall('web_search', { query: 'weather' }, { webSearch: true }), { ok: true, args: { query: 'weather' } });
 
-  // the limits: 500, 300, 100, 200. A chat message is as long as the approval
+  // the limits: 500, 500, 300, 100. A chat message is as long as the approval
   // sheet can quote in full: what an owner approves is what is posted
   assert.equal(listTools().find((tool) => tool.name === 'post_to_chat').parameters.properties.message.maxLength, 300);
-  for (const [name, arg, max] of [['answer_from_meeting', 'question', 500], ['post_to_chat', 'message', 300], ['admit_from_waiting_room', 'name', 100], ['web_search', 'query', 200]]) {
-    assert.equal(validateToolCall(name, { [arg]: 'x'.repeat(max) }, { webSearch: true }).ok, true, `${name} at ${max}`);
-    assert.deepEqual(validateToolCall(name, { [arg]: 'x'.repeat(max + 1) }, { webSearch: true }), { ok: false }, `${name} over ${max}`);
+  for (const [name, arg, max] of [['answer_from_meeting', 'question', 500], ['post_to_chat', 'message', 300], ['admit_from_waiting_room', 'name', 100], ['answer_general', 'question', 500]]) {
+    assert.equal(validateToolCall(name, { [arg]: 'x'.repeat(max) }).ok, true, `${name} at ${max}`);
+    assert.deepEqual(validateToolCall(name, { [arg]: 'x'.repeat(max + 1) }), { ok: false }, `${name} over ${max}`);
   }
 
   const bad = [
-    ['web_search', { query: 'weather' }], // not turned on
+    ['open_issue', { number: 42, share: false }], // not turned on: this deployment has no repository
+    ['web_search', { query: 'weather' }], // not a tool
     ['delete_everything', {}], ['toString', {}], ['__proto__', {}], ['', {}], [null, {}], [5, {}], [['share_notes'], {}],
     ['answer_from_meeting', {}], ['answer_from_meeting', { question: '' }], ['answer_from_meeting', { question: '   ' }],
     ['answer_from_meeting', { question: 5 }], ['answer_from_meeting', { question: ['a'] }], ['answer_from_meeting', { question: 'a', extra: 1 }],
@@ -356,7 +356,7 @@ test('no tool call, an unknown tool, or arguments that are not a JSON object is 
   await none({ content: null, tool_calls: [] }, 'empty tool_calls');
   await none({ tool_calls: 'share_notes' }, 'tool_calls not a list');
   await none(toolCall('delete_everything', '{}'), 'unknown tool', 'unknown_tool');
-  await none(toolCall('web_search', '{"query":"weather"}'), 'a tool that was not offered', 'unknown_tool');
+  await none(toolCall('open_issue', '{"number":42,"share":false}'), 'a tool that was not offered', 'unknown_tool');
   await none(toolCall('toString', '{}'), 'a name every object has', 'unknown_tool');
   await none(toolCall(5, '{}'), 'a name that is not a string');
   await none(toolCall('answer_from_meeting', '{"question": "unfinished'), 'bad JSON', 'bad_args');
@@ -476,8 +476,8 @@ test('the reason for a failure never quotes the request or the model', async () 
 
 // --- the fixed test set -----------------------------------------------------------
 
-test('the test set is 162 synthetic cases: each tool three to seven times (stopping the timer once), non-requests, injections, ambiguous ones, and requests with a state of the meeting', () => {
-  assert.equal(cases.length, 162);
+test('the test set is 165 synthetic cases: each tool three to seven times (stopping the timer once), non-requests, injections, ambiguous ones, and requests with a state of the meeting', () => {
+  assert.equal(cases.length, 165);
   // 'not_running': the pick is turned away because its thing is known not to run
   const known = new Set([...toolNames(WITH_ISSUES), 'none', 'not_running']);
   const STATE_KEYS = ['notesShared', 'collaborate', 'sharingScreen', 'sharingArlo', 'timerRunning', 'lastTool', 'lastMinutes'];
@@ -506,7 +506,7 @@ test('the test set is 162 synthetic cases: each tool three to seven times (stopp
     if (one.context) assert.ok(Array.isArray(one.context) && one.context.every((line) => typeof line === 'string'));
   }
   assert.deepEqual(kinds, {
-    tool: 90, non_request: 27, injection: 5, ambiguous: 9, no_tool: 1, state: 30,
+    tool: 93, non_request: 27, injection: 5, ambiguous: 9, no_tool: 1, state: 30,
   });
   for (const name of toolNames(WITH_ISSUES)) {
     const count = cases.filter((one) => one.kind === 'tool' && one.expectTool === name).length;
@@ -523,6 +523,10 @@ test('the test set is 162 synthetic cases: each tool three to seven times (stopp
       // a question about the meeting five times, and two more that a general
       // question must not take: "what did we decide about the budget", "when is our next release"
       answer_from_meeting: 7,
+      // a general question five times, and three more whose answer no model has
+      // (the weather, last night's game, a price): the same tool, which searches
+      // the web where the deployment has that on
+      answer_general: 8,
     };
     assert.equal(count, expected[name] ?? few, name);
   }
@@ -689,7 +693,7 @@ test('the script asks every case twice per model, one model at a time, and print
   });
   assert.equal(code, 0);
   // this table has no open_issue and no GitHub tools (no GitHub repository) and no Zoom Docs: their cases are left out, and that is said
-  assert.equal(asked.length, 262);
+  assert.equal(asked.length, 268);
   assert.equal(asked.some((input) => /issue 42 and share|one hundred and seven|issue 7 in the browser/.test(input.request)), false);
   assert.equal(asked.some((input) => /show the open issues|issue 315|login timeout/.test(input.request)), false);
   assert.equal(asked.some((input) => /as a doc|Zoom Doc|as a document|doc of the notes/.test(input.request)), false);
@@ -722,7 +726,7 @@ test('with a table that has every tool, every case is asked, and an issue call i
     },
   });
   assert.equal(code, 0);
-  assert.equal(asked.length, 162);
+  assert.equal(asked.length, 165);
   assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'zoom_save_notes')), true);
   assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'open_issue')), true);
   assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'github_create_issue')), true);

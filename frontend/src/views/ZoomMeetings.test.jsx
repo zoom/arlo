@@ -172,6 +172,81 @@ describe('an answer to a general question the owner asked Arlo aloud', () => {
     await waitFor(() => expect(sdk.sendMessageToChat).toHaveBeenCalledWith({ message: 'Arlo: From general knowledge: January 1, <b>New Year\'s Day</b>.' }));
   });
 
+  describe('written after a web search', () => {
+    const WEB = 'From a web search. May be wrong.';
+
+    test('says that instead, names the sites as text, and posts the answer without them', async () => {
+      const sdk = createZoomSdk();
+      await open({ sdk });
+      await send(result({ kind: 'general_answer', answer: 'Sunny, <b>12 degrees</b>.', searched: true, sources: ['weather.gov', 'en.wikipedia.org'] }));
+      const region = await screen.findByRole('region', { name: 'Arlo\'s answer' });
+      expect(region.querySelector('.arlo-github-body').textContent).toBe('Sunny, <b>12 degrees</b>.');
+      expect(within(region).getByText(WEB)).toBeInTheDocument();
+      expect(within(region).queryByText(MARKER)).not.toBeInTheDocument();
+      expect(within(region).getByText('Sources: weather.gov, en.wikipedia.org')).toBeInTheDocument();
+      expect(region.querySelector('b, a, ul, [href], [role="link"]')).toBeNull();
+      await act(async () => { within(region).getByRole('button', { name: 'Post to chat' }).click(); });
+      // The message is read before it is posted: no site in it
+      expect(region.querySelector('a')).toBeNull();
+      await act(async () => { within(region).getByRole('button', { name: 'Post' }).click(); });
+      await waitFor(() => expect(sdk.sendMessageToChat).toHaveBeenCalledWith({ message: 'Arlo: From a web search: Sunny, <b>12 degrees</b>.' }));
+      expect(sdk.sendMessageToChat).toHaveBeenCalledTimes(1);
+    });
+
+    test('only host names are named: three at most, each once, anything else dropped', async () => {
+      await open();
+      const sources = ['Weather.gov', 'https://evil.example/x', 'weather.gov/denver', 'two words.com', `${'a'.repeat(97)}.com`, { host: 'x.com' }, 'a.com', 'a.com', 'b.org', 'c.net', 'd.io'];
+      await send(result({ kind: 'general_answer', answer: 'Sunny.', searched: true, sources }));
+      const region = await screen.findByRole('region', { name: 'Arlo\'s answer' });
+      expect(within(region).getByText('Sources: a.com, b.org, c.net')).toBeInTheDocument();
+      expect(region.textContent).not.toMatch(/evil|Weather|denver|two words|d\.io|x\.com/);
+      expect(region.querySelector('a')).toBeNull();
+    });
+
+    test.each([
+      ['no sources', { kind: 'general_answer', answer: 'Sunny.', searched: true }],
+      ['sources that are not a list', { kind: 'general_answer', answer: 'Sunny.', searched: true, sources: { 0: 'weather.gov' } }],
+      ['no source that is a host name', { kind: 'general_answer', answer: 'Sunny.', searched: true, sources: ['https://weather.gov/'] }],
+    ])('%s: the line about the search alone', async (_name, value) => {
+      await open();
+      await send(result(value));
+      const region = await screen.findByRole('region', { name: 'Arlo\'s answer' });
+      expect(within(region).getByText(WEB)).toBeInTheDocument();
+      expect(within(region).queryByText(/Sources/)).not.toBeInTheDocument();
+    });
+
+    test.each([
+      ['"true" as text', 'true'],
+      ['1', 1],
+      ['false', false],
+    ])('searched as %s is not a search: as an answer from what the model knows, without sources', async (_name, searched) => {
+      const sdk = createZoomSdk();
+      await open({ sdk });
+      await send(result({ kind: 'general_answer', answer: 'January 1.', searched, sources: ['weather.gov'] }));
+      const region = await screen.findByRole('region', { name: 'Arlo\'s answer' });
+      expect(within(region).getByText(MARKER)).toBeInTheDocument();
+      expect(region.textContent).not.toMatch(/web search|Sources|weather\.gov/);
+      await act(async () => { within(region).getByRole('button', { name: 'Post to chat' }).click(); });
+      await act(async () => { within(region).getByRole('button', { name: 'Post' }).click(); });
+      await waitFor(() => expect(sdk.sendMessageToChat).toHaveBeenCalledWith({ message: 'Arlo: From general knowledge: January 1.' }));
+    });
+
+    test('an answer over the chat\'s limit with its prefix has no "Post to chat"', async () => {
+      await open();
+      await send(result({ kind: 'general_answer', answer: 'x'.repeat(3976), searched: true }));
+      const region = await screen.findByRole('region', { name: 'Arlo\'s answer' });
+      expect(within(region).getByText(WEB)).toBeInTheDocument();
+      expect(within(region).queryByRole('button', { name: 'Post to chat' })).not.toBeInTheDocument();
+    });
+
+    test('an answer from the meeting is never marked as searched', async () => {
+      await open();
+      await send(result({ kind: 'meeting_answer', answer: 'You ship on Friday.', searched: true, sources: ['weather.gov'] }));
+      const region = await screen.findByRole('region', { name: 'Arlo\'s answer' });
+      expect(region.textContent).not.toMatch(/web search|Sources|weather\.gov|Not from this meeting/);
+    });
+  });
+
   test('an answer from the meeting or from past meetings has no such line', async () => {
     await open();
     await send(result({ kind: 'meeting_answer', answer: 'You ship on Friday.' }));

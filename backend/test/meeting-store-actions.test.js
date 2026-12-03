@@ -179,8 +179,8 @@ test('an action recorded without a tool takes one once; one that has a tool keep
   assert.equal(store.updateAction(M, ended.id, { tool: 'share_notes' }), null);
   // a tool a deployment has turned off can still be recorded, as appendAction takes it
   const off = store.appendAction(M, { ...ACTION, tool: 'none' });
-  assert.equal(store.updateAction(M, off.id, { tool: 'web_search' }).tool, 'web_search');
-  assert.equal(ALL_TOOL_NAMES.includes('web_search'), true);
+  assert.equal(store.updateAction(M, off.id, { tool: 'open_issue' }).tool, 'open_issue');
+  assert.equal(ALL_TOOL_NAMES.includes('open_issue'), true);
 });
 
 test('an action that ended stays as it ended', () => {

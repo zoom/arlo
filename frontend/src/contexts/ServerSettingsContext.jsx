@@ -32,6 +32,8 @@ export function ServerSettingsProvider({ children }) {
     meetingPersistenceEnabled: false,
     features: defaultFeatures,
     privacyNotice: '',
+    // Whether a general question may be looked up on the web on this deployment; off by default
+    webSearch: false,
     loaded: false,
   });
 
@@ -58,6 +60,8 @@ export function ServerSettingsProvider({ children }) {
             meetingPersistenceEnabled: data.meetingPersistenceEnabled ?? false,
             features: { ...defaultFeatures, ...(data.features || {}) },
             privacyNotice: data.privacyNotice ?? '',
+            // Only the server's own `true` says that web search is on
+            webSearch: data.webSearch === true,
             loaded: true,
           });
         }

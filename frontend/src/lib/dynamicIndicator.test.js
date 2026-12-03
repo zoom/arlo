@@ -105,7 +105,7 @@ describe('indicatorState: the state table', () => {
       stop_screen_share: 'Arlo stopped the screen share',
     });
     for (const [tool, sentence] of Object.entries(DID_TEXT)) expect(state({ didTool: tool }).text).toBe(sentence);
-    for (const tool of ['send_reaction', 'answer_from_meeting', 'summarize_so_far', 'web_search', 'set_timer', 'stop_timer',
+    for (const tool of ['send_reaction', 'answer_from_meeting', 'summarize_so_far', 'made_up_tool', 'set_timer', 'stop_timer',
       'none', 'toString', '__proto__', 'constructor', '', null, undefined, 5, {}]) {
       expect(state({ didTool: tool }).key).toBe('transcribing');
     }

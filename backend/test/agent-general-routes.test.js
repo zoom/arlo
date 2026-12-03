@@ -122,7 +122,9 @@ test('a typed general question: { answer, general: true }, and the model gets th
   assert.equal(res.status, 200);
   assert.deepEqual(res.body, { answer: ANSWER, general: true });
   assert.equal(asked.length, 1);
-  assert.deepEqual(Object.keys(asked[0]).filter((key) => key !== 'signal').sort(), ['model', 'question', 'timeZone']);
+  // web search is off here: the call says so, and names no engine
+  assert.deepEqual(Object.keys(asked[0]).filter((key) => key !== 'signal').sort(), ['model', 'question', 'search', 'timeZone']);
+  assert.equal(asked[0].search, false);
   assert.equal(asked[0].question, QUESTION);
   assert.equal(asked[0].timeZone, 'America/Denver');
   assert.equal(typeof asked[0].model, 'string');

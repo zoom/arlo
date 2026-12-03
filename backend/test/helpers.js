@@ -52,6 +52,10 @@ function setTestEnv(extra = {}) {
   for (const name of ['GITHUB_TOKEN', 'GITHUB_MCP_URL', 'GITHUB_APP_CLIENT_ID', 'GITHUB_APP_CLIENT_SECRET']) {
     if (!Object.prototype.hasOwnProperty.call(extra, name)) delete process.env[name];
   }
+  // Web search changes what a general answer's model call is: only a test that turns it on has it
+  for (const name of ['WEB_SEARCH_ENABLED', 'WEB_SEARCH_ENGINE']) {
+    if (!Object.prototype.hasOwnProperty.call(extra, name)) delete process.env[name];
+  }
   // Zoom Docs is a tool of the table too: only a test that turns it on has it
   if (!Object.prototype.hasOwnProperty.call(extra, 'ZOOM_MCP_ENABLED')) delete process.env.ZOOM_MCP_ENABLED;
   // Who writes the notes depends on it, and a developer's shell often has a

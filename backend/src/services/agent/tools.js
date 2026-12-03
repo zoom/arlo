@@ -138,8 +138,10 @@ const TABLE = deepFreeze([
     // One model call that is given the question, today's date and the asker's
     // time zone, and nothing of the meeting (services/openrouter.js
     // answerGeneral). The answer goes where an answer from the meeting goes,
-    // and says that it is not from the meeting
-    description: 'Answer a general question about the world that nothing said in this meeting could answer: a fact, a date or a holiday, a definition, a conversion, a calculation, a short explanation. Also when the asker wants the answer put in the meeting chat (then post is true). Not for anything about this meeting, its people or what was said in it (that is answering from the meeting), and not for a remark that asks nothing.',
+    // and says that it is not from the meeting. Where the deployment has web
+    // search on, that one call may search once; the model that picks is not
+    // told whether it can, so there is one boundary to draw: meeting or world
+    description: 'Answer a general question about the world that nothing said in this meeting could answer: a fact, a date or a holiday, a definition, a conversion, a calculation, a short explanation. Also something current (the weather, news, a price), whether or not this deployment can look it up. Also when the asker wants the answer put in the meeting chat (then post is true). Not for anything about this meeting, its people or what was said in it (that is answering from the meeting), and not for a remark that asks nothing.',
     parameters: parameters({ question: text('The question, in the asker\'s own words.', 500), post: POST_IT }, ['post']),
     runs: 'server',
     changesMeeting: false,
@@ -372,13 +374,6 @@ const TABLE = deepFreeze([
     changesMeeting: true,
     connector: 'zoom',
   },
-  {
-    name: 'web_search',
-    description: 'Look something up on the web. Use only for a question about the world outside this meeting.',
-    parameters: parameters({ query: text('What to search for.', 200) }),
-    runs: 'server',
-    changesMeeting: false,
-  },
 ]);
 
 /** Every tool name there is, also the ones a deployment has turned off. */
@@ -391,16 +386,9 @@ const PANEL_TOOL_NAMES = Object.freeze(TABLE.filter((tool) => tool.runs === 'pan
 /** The panel tools only a host's or co-host's panel may run. */
 const HOST_TOOL_NAMES = Object.freeze(TABLE.filter((tool) => tool.runs === 'panel' && tool.needsHost === true).map((tool) => tool.name));
 
-/** Whether this deployment has web search on (WEB_SEARCH_ENABLED=true). Read when asked: config needs the environment. */
-function webSearchOn(options) {
-  if (options && typeof options.webSearch === 'boolean') return options.webSearch;
-  // eslint-disable-next-line global-require
-  return require('../../config').webSearchEnabled === true;
-}
-
 /**
  * The deployment's GitHub repository (GITHUB_DEFAULT_REPO as config accepted
- * it, "owner/name"), or null. Read when asked, like web search.
+ * it, "owner/name"), or null. Read when asked: config needs the environment.
  * `{ githubRepo }` overrides the setting (tests, the evaluation script): a
  * repository as config accepts one, anything else is none.
  */
@@ -442,14 +430,13 @@ function zoomDocsOn(options) {
 
 /**
  * The tools of this deployment, in the table's order. Frozen.
- * `{ webSearch, githubRepo, githubConnect, zoomDocs }` override the settings (tests).
+ * `{ githubRepo, githubConnect, zoomDocs }` override the settings (tests).
  */
 function listTools(options) {
-  const search = webSearchOn(options);
   const issues = githubRepo(options) !== null;
   const connect = githubConnectOn(options);
   const docs = zoomDocsOn(options);
-  return TABLE.filter((tool) => (tool.name !== 'web_search' || search) && (tool.name !== 'open_issue' || issues)
+  return TABLE.filter((tool) => (tool.name !== 'open_issue' || issues)
     && (tool.connector !== 'github' || connect) && (tool.connector !== 'zoom' || docs)
     // The reads of past meetings come with the same switch: Zoom's MCP server
     && (tool.connector !== 'zoom_meetings' || docs));

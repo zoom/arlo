@@ -63,10 +63,16 @@ function getAgentRuntime() {
         question, lines, model: config.notesModel, signal,
       }),
       // A general question: the model that answers (also in Zoom AI Services mode,
-      // services/aiProvider.js), given the question and the asker's time zone and nothing of the meeting
-      answerGeneral: ({ question, timeZone, signal }) => openrouter.answerGeneral({
-        question, timeZone, model: config.notesModel, signal,
+      // services/aiProvider.js), given the question and the asker's time zone and nothing of the meeting.
+      // `search`: the agent's word that this call may search the web once (webSearch below)
+      answerGeneral: ({
+        question, timeZone, signal, search, engine,
+      }) => openrouter.answerGeneral({
+        question, timeZone, model: config.notesModel, signal, search, ...(search === true && { engine }),
       }),
+      // Whether a general answer may search the web on this deployment
+      // (WEB_SEARCH_ENABLED and an OpenRouter key, config.js), and the engine asked
+      webSearch: () => ({ on: config.webSearchEnabled === true, engine: config.webSearchEngine }),
       // The time zone each open panel of these people announced (`timeZone` of `arlo.hands`),
       // or null. The agent asks for an owner's panels, or for the one person who typed
       panelZones: (meetingId, userIds) => handsPanels(meetingId)

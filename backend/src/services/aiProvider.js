@@ -14,7 +14,10 @@
  * (services/agent/agent.js), `answer` is a question answered from the
  * transcript, `general` is a question about the world answered by a model
  * from what it knows (the question, the date and the asker's time zone are
- * sent, nothing of the meeting; services/openrouter.js answerGeneral),
+ * sent, nothing of the meeting; services/openrouter.js answerGeneral), and
+ * with WEB_SEARCH_ENABLED after at most one web search that OpenRouter runs
+ * in the same call (the search engine behind it is then sent what the model
+ * searches for),
  * `toolChoice` is the model that picks a tool.
  *
  * In Zoom mode an owner may choose OpenRouter for the notes and summaries of

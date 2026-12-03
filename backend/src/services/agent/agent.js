@@ -198,6 +198,17 @@
  *     asked for "in the chat", onto the sheet. There its body begins with
  *     Arlo's own "From general knowledge: ", inside the 500 characters, and
  *     approving posts exactly that body.
+ *   - Where the deployment has web search on (`webSearch`), that one call is
+ *     allowed one search, and answers { text, searched, sources }. Whether it
+ *     searched is OpenRouter's count, read below this layer, and is believed
+ *     only when a search was asked for. `sources` are host names, checked
+ *     again here (lib/webSource.js), at most three: they go to the asker's
+ *     own panel with a typed answer and to the speaking owner's with a spoken
+ *     one, and nowhere else: not the chat, the sheet, the record, a label, a
+ *     step or a log line. A searched answer on the sheet begins "From a web
+ *     search: " instead. The record's labels are the same either way.
+ *   - At most 30 answers of a meeting search; after that the call is made
+ *     without it. The count is the meeting's and goes when its data does.
  *
  * The notes feed a summary only when the result goes to an owner in private,
  * or while the notes are shared with everyone; otherwise the summary is
@@ -222,7 +233,9 @@
  *   { status: 'refused', reason }  'invalid' | 'no_owner' | 'not_allowed' | 'busy' | 'rate_limited' | 'gone'
  *   { status: 'none' }             a spoken request no tool fits, or one nobody's panel could show
  *   { status: 'answered', tool, answer, action }  typed only: the text, for the asker
- *                                  (`tool` 'answer_general': not from the meeting)
+ *                                  (`tool` 'answer_general': not from the meeting; then also
+ *                                  `searched`: whether a web search ran for it, and `sources`:
+ *                                  the host names it cites, none unless it searched)
  *   { status: 'done', tool, reply, action, result? }  `reply`: a sentence for the asker's panel;
  *                                  `result`: what GitHub answered an owner's own typed read
  *   { status: 'waiting_approval', tool, action, askerIsAsked }  `askerIsAsked`: the sheet is on
@@ -252,6 +265,7 @@
 const { newestLines } = require('../../lib/transcriptLines');
 const { cleanName } = require('../../lib/displayName');
 const { isTimeZone } = require('../../lib/timeZone');
+const { readSourceHosts } = require('../../lib/webSource');
 const {
   getTool, validateToolCall, applies, githubRepo, NO_TOOL_NAME,
 } = require('./tools');
@@ -276,6 +290,8 @@ const MAX_ID_CHARS = 256;
 const MAX_REQUEST_CHARS = 1000;
 const MAX_NAME_CHARS = 200;
 const MAX_ANSWER_CHARS = 4000;
+// Of the time one tool run gets, the part a call that can search the web gets; the rest is for the answer without it
+const SEARCH_SHARE_OF_LIMIT = 0.6;
 // An answer written from past meetings: short enough to post in the chat as it is
 const MAX_PAST_ANSWER_CHARS = 1500;
 const MAX_PAST_MEETINGS = 10;
@@ -301,6 +317,9 @@ const MAX_ALSO_PICKED = 2;
 const MAX_STATE_PANELS = 50;
 // The panels whose time zone is looked at for a general question
 const MAX_ZONE_PANELS = 50;
+// The general answers of one meeting that may search the web: each search is
+// billed to the deployment, and a meeting's worth is bounded
+const MAX_SEARCH_ANSWERS_PER_MEETING = 30;
 const CODE = /^[a-z_]{1,40}$/;
 // Why a model's answer picked no tool (services/openrouter.js readToolChoice),
 // and what ended the hearing of a spoken request (services/agent/commandDetector.js):
@@ -399,10 +418,15 @@ function createAgent({
   panelStates = () => [],
   // ({ question, lines, signal }) -> Promise<string>
   answer,
-  // ({ question, timeZone, signal }) -> Promise<string>: a question about the world, answered by a
-  // model from what it knows. It is given the question and the asker's time zone (a zone name or
-  // null) and nothing of the meeting: no transcript, notes, name or title. null: not built in
+  // ({ question, timeZone, signal, search, engine? }) -> Promise<{ text, searched, sources } | string>:
+  // a question about the world, answered by a model from what it knows, or (`search` true, with
+  // the `engine` to ask) after at most one web search. It is given the question and the asker's
+  // time zone (a zone name or null) and nothing of the meeting: no transcript, notes, name or
+  // title. A plain string is an answer that did not search. null: not built in
   answerGeneral = null,
+  // () -> { on, engine }: whether this deployment lets a general answer search the web
+  // (WEB_SEARCH_ENABLED and an OpenRouter key), and with which engine ('exa' | 'parallel')
+  webSearch = () => ({ on: false, engine: 'exa' }),
   // (meetingId, userIds) -> the time zone each open panel of these people announced:
   // [{ userId, timeZone: string | null }] (`arlo.hands`, services/websocket.js handsPanels).
   // Read for a general question only; never logged, recorded or sent to a panel
@@ -462,7 +486,7 @@ function createAgent({
   // `result(meetingId, userId, { actionId, result })`: what GitHub answered, or the
   // Zoom Doc that was created, for that one owner
   send = {},
-  // Passed to the tool table: { webSearch, githubRepo } (tests)
+  // Passed to the tool table: { githubRepo, githubConnect, zoomDocs } (tests)
   toolOptions,
   now = Date.now,
   schedule = defaultSchedule,
@@ -487,6 +511,7 @@ function createAgent({
   //   thinkingFor: the user ids told "thinking" is on, or null,
   //   thinkingStep, thinkingChannel: what they were told last, while it is on,
   //   privateAskers: Map(action id -> user id) for private answers,
+  //   searchedAnswers: how many general answers of this meeting searched the web,
   //   idle: resolvers waiting for the queue to drain }
   const meetings = new Map();
 
@@ -687,6 +712,7 @@ function createAgent({
     state.privateAskers.clear();
     state.spoken.length = 0;
     state.typed.clear();
+    state.searchedAnswers = 0;
     for (const done of state.idle.splice(0)) done();
   }
 
@@ -705,6 +731,7 @@ function createAgent({
         thinkingStep: null,
         thinkingChannel: null,
         privateAskers: new Map(),
+        searchedAnswers: 0,
         idle: [],
       };
       meetings.set(meetingId, state);
@@ -1008,14 +1035,35 @@ function createAgent({
   }
 
   /**
-   * A general question answered by a model from what it knows:
-   * { ok: true, text, general: true } or { ok: false, code }. The model is
-   * given the question and the asker's time zone and nothing of the meeting:
-   * the transcript is not read here, so a meeting where nobody has spoken is
-   * answered like any other. What comes back is untrusted: rebuilt as plain
-   * text (no link, no markdown, no control character) and bounded, or it is
-   * no answer. `general` marks it for whoever passes it on: it is said not
-   * to be from the meeting wherever it is shown or posted.
+   * Whether this general answer may search the web, and with which engine:
+   * the deployment has web search on and the meeting has searches left.
+   * A setting that cannot be read, or is not exactly on, is off.
+   */
+  function searchFor(state) {
+    try {
+      const setting = webSearch();
+      if (!isPlainObject(setting) || setting.on !== true) return { search: false };
+      if (state.searchedAnswers >= MAX_SEARCH_ANSWERS_PER_MEETING) return { search: false };
+      return { search: true, engine: setting.engine === 'parallel' ? 'parallel' : 'exa' };
+    } catch {
+      return { search: false };
+    }
+  }
+
+  /**
+   * A general question answered by a model from what it knows, or after one
+   * web search where the deployment has it on:
+   * { ok: true, text, general: true, searched, sources } or { ok: false, code }.
+   * The model is given the question and the asker's time zone and nothing of
+   * the meeting: the transcript is not read here, so a meeting where nobody
+   * has spoken is answered like any other. What comes back is untrusted,
+   * whoever is below: the text is rebuilt as plain text (no link, no
+   * markdown, no control character) and bounded, or it is no answer;
+   * `searched` is true only when a search was asked for and the answer says
+   * one ran; `sources` are checked again as host names (lib/webSource.js),
+   * and there are none unless it searched. `general` marks it for whoever
+   * passes it on: it is said not to be from the meeting wherever it is shown
+   * or posted.
    */
   async function generalAnswer(ctx) {
     const {
@@ -1023,14 +1071,55 @@ function createAgent({
     } = ctx;
     if (typeof answerGeneral !== 'function') return { ok: false, code: 'unsupported' };
     if (!isPlainObject(args) || typeof args.question !== 'string') return { ok: false, code: 'unsupported' };
-    try {
-      const timeZone = zoneFor(meetingId, req);
-      const written = await limited((signal) => answerGeneral({ question: args.question, timeZone, signal }), runLimitMs, state);
-      const text = plainAnswer(written, MAX_GENERAL_ANSWER_CHARS);
-      return text === null ? { ok: false, code: 'model_error' } : { ok: true, text, general: true };
-    } catch (error) {
+    // One call: the text cleaned, or null when nothing is left of it
+    const ask = async (timeZone, search, engine, ms) => {
+      // Counted before it is made: a call that can search may be billed for
+      // one whatever comes back (an error, nothing readable, too late)
+      if (search) state.searchedAnswers += 1;
+      const written = await limited((signal) => answerGeneral({
+        question: args.question, timeZone, signal, search, ...(search && { engine }),
+      }), ms, state);
+      // Given back only on OpenRouter's own word that no search ran
+      if (search && isPlainObject(written) && written.searched === false) state.searchedAnswers -= 1;
+      // A text alone is an answer that did not search
+      const text = plainAnswer(isPlainObject(written) ? written.text : written, MAX_GENERAL_ANSWER_CHARS);
+      if (text === null) return null;
+      const searched = search && isPlainObject(written) && written.searched === true;
+      return {
+        ok: true, text, general: true, searched, sources: searched ? readSourceHosts(written.sources) : [],
+      };
+    };
+    const failed = (error) => {
       if (error && error.code === 'timeout') return { ok: false, code: 'timeout' };
       return { ok: false, code: error && error.code === 'rate_limited' ? 'model_rate_limited' : 'model_error' };
+    };
+    const startedAt = now();
+    let timeZone = null;
+    let search = false;
+    try {
+      timeZone = zoneFor(meetingId, req);
+      const wanted = searchFor(state);
+      search = wanted.search;
+      // A call that can search gets part of the time, so that an answer
+      // without the search still fits in what is left of the one limit
+      const answered = await ask(timeZone, search, wanted.engine, search ? Math.round(runLimitMs * SEARCH_SHARE_OF_LIMIT) : runLimitMs);
+      if (answered !== null) return answered;
+      if (!search) return { ok: false, code: 'model_error' };
+    } catch (error) {
+      // Not worth a second call: the models are busy, or the meeting is gone.
+      // A search that took too long is: the answer without it may still come in time
+      if (!search || (error && ['rate_limited', 'aborted'].includes(error.code))) return failed(error);
+    }
+    // The call that could search failed (no credits, a model that does not
+    // take the search tool, nothing written, too slow): asked once more
+    // without the search, so the question gets the answer it had before
+    // there was one. Same provider, same job; it is marked as general knowledge
+    const left = runLimitMs - (now() - startedAt);
+    if (!(left > 0)) return { ok: false, code: 'timeout' };
+    try {
+      return (await ask(timeZone, false, undefined, left)) ?? { ok: false, code: 'model_error' };
+    } catch (error) {
+      return failed(error);
     }
   }
 
@@ -1124,7 +1213,7 @@ function createAgent({
           return await viaHands(meetingId, { tool: tool.name, args: {} }, actorUserId);
         default:
           // A tool of the panel goes to the hands; a tool of the server that
-          // is not above (web search) is not built
+          // is not above is not built
           return tool.runs === 'panel'
             ? await viaHands(meetingId, { tool: tool.name, args }, actorUserId)
             : { ok: false, code: 'unsupported' };
@@ -1198,7 +1287,12 @@ function createAgent({
     }
     if (typeof text === 'string') {
       return {
-        status: 'answered', tool: tool.name, answer: text, action: stored,
+        status: 'answered',
+        tool: tool.name,
+        answer: text,
+        action: stored,
+        // A general answer says whether the web was searched for it, and where it read: for the asker alone
+        ...(outcome.general === true && { searched: outcome.searched === true, sources: readSourceHosts(outcome.sources) }),
       };
     }
     return {
@@ -1511,11 +1605,12 @@ function createAgent({
     const result = await runTool(ctx, null);
     if (!alive()) return GONE;
     // What a model wrote is untrusted: one line of plain text, bounded, or nothing.
-    // An answer that is not from the meeting says so in its first words: they
-    // are part of the body the owners see, and so of what is posted
+    // An answer that is not from the meeting says so in its first words
+    // (after a web search, that it is from one): they are part of the body
+    // the owners see, and so of what is posted. A source is never part of it
     let body = null;
     if (result.ok && typeof result.text === 'string') {
-      body = result.general === true ? generalChatBody(result.text) : chatText(result.text, MAX_CHAT_ANSWER_CHARS);
+      body = result.general === true ? generalChatBody(result.text, result.searched === true) : chatText(result.text, MAX_CHAT_ANSWER_CHARS);
     }
     if (body === null) return ended(ctx, action, result.ok ? { ok: false, code: 'empty' } : result);
     return askOwners(ctx, { action, body });
@@ -1596,8 +1691,16 @@ function createAgent({
       // An answer or a summary a model wrote: untrusted, text only, bounded
       const answer = cut(result.text.trim(), MAX_ANSWER_CHARS);
       if (answer.length === 0) return ended(ctx, action, { ok: false, code: 'empty' });
-      // Not from the meeting: the panel says so under it
-      tellResult(meetingId, ownerId, action.id, { kind: result.general === true ? 'general_answer' : 'meeting_answer', answer });
+      if (result.general === true) {
+        // Not from the meeting: the panel says so under it, and after a web
+        // search that it is from one, with the host names it read
+        const sources = result.searched === true ? readSourceHosts(result.sources) : [];
+        tellResult(meetingId, ownerId, action.id, {
+          kind: 'general_answer', answer, ...(result.searched === true && { searched: true }), ...(sources.length > 0 && { sources }),
+        });
+      } else {
+        tellResult(meetingId, ownerId, action.id, { kind: 'meeting_answer', answer });
+      }
     } else if (result.ok && isPlainObject(result.result)) {
       tellResult(meetingId, ownerId, action.id, result.result);
     }

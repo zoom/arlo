@@ -1121,6 +1121,65 @@ describe('asking Arlo to do something', () => {
       expect(screen.queryByText(MARKER)).not.toBeInTheDocument();
     });
 
+    describe('written after a web search', () => {
+      const WEB = 'From a web search. May be wrong.';
+
+      test('says that instead, and names the sites as text that is not a link', async () => {
+        await openAsOwner({ routes: askWith(json({ answer: 'Sunny, 12 degrees.', general: true, searched: true, sources: ['weather.gov', 'en.wikipedia.org'] })) });
+        await type('what is the weather in Denver');
+        const box = (await screen.findByText('Sunny, 12 degrees.')).closest('.arlo-ask-answer');
+        expect(within(box).getByText(WEB)).toBeInTheDocument();
+        expect(within(box).queryByText(MARKER)).not.toBeInTheDocument();
+        expect(within(box).getByText('Sources: weather.gov, en.wikipedia.org')).toBeInTheDocument();
+        expect(box.querySelector('a, [href], [role="link"]')).toBeNull();
+        await userEvent.click(within(box).getByRole('button', { name: 'Clear' }));
+        expect(screen.queryByText(WEB)).not.toBeInTheDocument();
+        expect(screen.queryByText(/^Sources:/)).not.toBeInTheDocument();
+      });
+
+      test('only host names are named: three at most, each once, anything else dropped', async () => {
+        const sources = ['Weather.gov', 'https://evil.example/x', 'weather.gov/denver', 'two words.com', `${'a'.repeat(97)}.com`, 7, 'a.com', 'a.com', 'b.org', 'c.net', 'd.io'];
+        await openAsOwner({ routes: askWith(json({ answer: 'Sunny.', general: true, searched: true, sources })) });
+        await type('what is the weather in Denver');
+        const box = (await screen.findByText('Sunny.')).closest('.arlo-ask-answer');
+        expect(within(box).getByText('Sources: a.com, b.org, c.net')).toBeInTheDocument();
+        expect(box.textContent).not.toMatch(/evil|Weather|denver|two words|d\.io/);
+        expect(box.querySelector('a')).toBeNull();
+      });
+
+      test.each([
+        ['no sources', { answer: 'Sunny.', general: true, searched: true }],
+        ['sources that are not a list', { answer: 'Sunny.', general: true, searched: true, sources: 'weather.gov' }],
+        ['no source that is a host name', { answer: 'Sunny.', general: true, searched: true, sources: ['https://weather.gov/'] }],
+      ])('%s: the line about the search alone', async (_name, answered) => {
+        await openAsOwner({ routes: askWith(json(answered)) });
+        await type('what is the weather in Denver');
+        const box = (await screen.findByText('Sunny.')).closest('.arlo-ask-answer');
+        expect(within(box).getByText(WEB)).toBeInTheDocument();
+        expect(within(box).queryByText(/Sources/)).not.toBeInTheDocument();
+      });
+
+      test.each([
+        ['"true" as text', { answer: 'January 1.', general: true, searched: 'true', sources: ['weather.gov'] }],
+        ['1', { answer: 'January 1.', general: true, searched: 1, sources: ['weather.gov'] }],
+        ['false', { answer: 'January 1.', general: true, searched: false, sources: ['weather.gov'] }],
+      ])('searched as %s is not a search: the answer looks as one from what the model knows, without sources', async (_name, answered) => {
+        await openAsOwner({ routes: askWith(json(answered)) });
+        await type('when is the next holiday');
+        const box = (await screen.findByText('January 1.')).closest('.arlo-ask-answer');
+        expect(within(box).getByText(MARKER)).toBeInTheDocument();
+        expect(within(box).queryByText(WEB)).not.toBeInTheDocument();
+        expect(box.textContent).not.toMatch(/Sources|weather\.gov/);
+      });
+
+      test('an answer from the meeting is never marked as searched', async () => {
+        await openAsOwner({ routes: askWith(json({ answer: 'Ben will confirm.', searched: true, sources: ['weather.gov'] })) });
+        await type('what did Ben say');
+        const box = (await screen.findByText('Ben will confirm.')).closest('.arlo-ask-answer');
+        expect(box.textContent).not.toMatch(/web search|Sources|weather\.gov|Not from this meeting/);
+      });
+    });
+
     test('the next answer, from the meeting, takes the line with it', async () => {
       const answers = [{ answer: 'January 1.', general: true }, { answer: 'Ben will confirm.' }];
       await openAsOwner({ routes: { [`POST ${arloPath('ask')}`]: () => json(answers.shift()) } });

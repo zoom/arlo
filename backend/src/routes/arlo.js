@@ -52,6 +52,7 @@ const { RESULT_CODES } = require('../services/agent/hands');
 const { userStore } = require('../lib/memoryStore');
 const { showableName, cleanName } = require('../lib/displayName');
 const { isTimeZone } = require('../lib/timeZone');
+const { readSourceHosts } = require('../lib/webSource');
 
 const router = express.Router({ mergeParams: true });
 
@@ -247,7 +248,7 @@ const actionSummary = (action) => (action ? {
   },
 } : {});
 // A request that only reads: when its model fails, the answer is an error, as before there were tools
-const ANSWER_TOOLS = new Set(['answer_from_meeting', 'answer_general', 'summarize_so_far', 'web_search']);
+const ANSWER_TOOLS = new Set(['answer_from_meeting', 'answer_general', 'summarize_so_far']);
 const BUSY_MESSAGE = 'Arlo is busy right now. Try again in a moment.';
 
 /**
@@ -265,6 +266,10 @@ const BUSY_MESSAGE = 'Arlo is busy right now. Try again in a moment.';
  *     general: true }, for the asker alone. A model wrote it from what it
  *     knows, given the question, today's date and the asker's time zone and
  *     nothing of the meeting; `general` is what makes the panel say so.
+ *     Where the deployment has web search on and a search ran for the answer
+ *     (OpenRouter's count, never the model's word): also `searched: true`,
+ *     and `sources`, up to three host names ("weather.gov", never a link),
+ *     when there are any. Without a search neither field is there.
  *   - A summary: `answer` is the summary, `action.status` 'done'.
  *   - GitHub issues listed or one looked up, for an owner who connected
  *     their GitHub account and typed it: `answer` is a short sentence of the
@@ -322,7 +327,13 @@ router.post('/ask', requireAuth, requireMeetingAccess, aiLimiter, requireJson, a
       // A plain answer is the answer and nothing else, as it always was
       if (result.tool === 'answer_from_meeting') return res.json({ answer: result.answer });
       // Not from the meeting: the panel says so under it
-      if (result.tool === 'answer_general') return res.json({ answer: result.answer, general: true });
+      if (result.tool === 'answer_general') {
+        // After a web search it says that too, with the host names it read: checked once more here
+        const sources = result.searched === true ? readSourceHosts(result.sources) : [];
+        return res.json({
+          answer: result.answer, general: true, ...(result.searched === true && { searched: true }), ...(sources.length > 0 && { sources }),
+        });
+      }
       return res.json({ answer: result.answer, ...actionSummary(result.action) });
     case 'done':
       // `result`: what GitHub answered this owner's own typed read, rebuilt by the connector

@@ -94,7 +94,7 @@ test('an owner\'s typed request covers a change only when what would be done is 
   for (const [typed, tool, args] of [
     ['post it', 'post_to_chat', { message: '' }], ['post it', 'post_to_chat', { message: '   ' }], ['post it', 'post_to_chat', {}],
     ['post it', 'post_to_chat', null], ['post it', 'post_to_chat', { message: 5 }], [5, 'post_to_chat', { message: '5' }],
-    [undefined, 'share_notes', {}], ['delete everything', 'delete_everything', {}], ['share', 'web_search', { query: 'share' }],
+    [undefined, 'share_notes', {}], ['delete everything', 'delete_everything', {}], ['share', 'look_it_up', { query: 'share' }],
     ['admit', 'admit_from_waiting_room', { message: 'admit' }],
   ]) {
     assert.equal(covers(typed, tool, args), false, JSON.stringify([typed, tool, args]));

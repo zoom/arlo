@@ -846,7 +846,7 @@ test('what a model picks is checked against the tool table: anything else is no 
     { tool: 'admit_from_waiting_room', args: { name: 'A‮B' } },
     { tool: 'admit_from_waiting_room', args: { name: ['James'] } },
     { tool: 'answer_from_meeting', args: { question: 'q'.repeat(501) } },
-    { tool: 'web_search', args: { query: 'weather' } }, // off in this deployment
+    { tool: 'open_issue', args: { number: 42, share: false } }, // off in this deployment: it has no repository
     { tool: '__proto__', args: {} },
     { tool: 'share_notes' },
     { args: { message: 'x' } },
@@ -870,7 +870,7 @@ test('what a model picks is checked against the tool table: anything else is no 
   );
   // and no panel was told anything for everyone
   assert.equal(s.t.did.some((told) => told.audience.everyone !== false), false);
-  assert.equal(/delete_everything|web_search|weather|__proto__/.test(JSON.stringify([s.store.listActions(M), s.t.did])), false);
+  assert.equal(/delete_everything|open_issue|__proto__/.test(JSON.stringify([s.store.listActions(M), s.t.did])), false);
 });
 
 test('what people said never reaches the model that picks a tool', async () => {
@@ -958,7 +958,7 @@ test('a spoken request no tool fits: the log says why, with a tool\'s name only 
   for (const pick of [
     { tool: 'delete_everything_now', args: {} },
     { tool: 'post_to_chat\nArlo agent: share_notes done (voice)', args: {} },
-    { tool: 'web_search', args: { query: 'weather' } }, // a tool, turned off in this deployment
+    { tool: 'open_issue', args: { number: 42, share: false } }, // a tool, turned off in this deployment: it has no repository
     { tool: 'none' },
     { tool: 42, args: {} },
     'delete_everything_now',

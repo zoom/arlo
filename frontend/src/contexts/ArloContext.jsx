@@ -13,7 +13,7 @@ import { parseAction, mergeActions, spokenFailureOf, notUnderstoodOf } from '../
 import { readThinkingStep, readThinkingChannel } from '../lib/thinkingStep';
 import { parseGithubResult } from '../lib/githubResult';
 import { parseZoomResult } from '../lib/zoomResult';
-import { parseZoomMeetingsResult } from '../lib/zoomMeetingsResult';
+import { parseZoomMeetingsResult, generalAnswerOrigin } from '../lib/zoomMeetingsResult';
 import { panelTimeZone } from '../lib/timeZone';
 import { useZoomSdk } from './ZoomSdkContext';
 import { useServerSettings } from './ServerSettingsContext';
@@ -137,8 +137,11 @@ import { useServerSettings } from './ServerSettingsContext';
  *   the request was something to do: status 'done', 'failed' or
  *   'waiting_approval'. `id` is the action's, as in `actions`. With
  *   `general: true` when the server says the answer is not from this meeting
- *   (a general question, answered from what the model knows). The panel's
- *   time zone goes with the question when the browser names one.
+ *   (a general question, answered from what the model knows), and then with
+ *   `searched: true` when the server says the model searched the web for it
+ *   and `sources` (host names, three at most) when it named sites that can
+ *   be shown. The panel's time zone goes with the question when the browser
+ *   names one.
  *
  * Nothing here is logged: state, notes, questions and answers are meeting content.
  */
@@ -1113,10 +1116,15 @@ export function ArloProvider({ children }) {
       const known = typeof actionId === 'string' && actionId.length > 0 && actionId.length <= MAX_ACTION_ID_CHARS
         && typeof tool === 'string' && tool.length > 0 && tool.length <= MAX_TOOL_CHARS
         && ASK_ACTION_STATUSES.has(status);
+      // Only the server's own `true` marks an answer as not from this meeting,
+      // and only such an answer as written after a web search
+      const general = data.general === true;
+      const origin = generalAnswerOrigin(general ? data : null);
       return {
         answer,
-        // Only the server's own `true` marks an answer as not from this meeting
-        ...(data.general === true && { general: true }),
+        ...(general && { general: true }),
+        ...(origin.searched && { searched: true }),
+        ...(origin.webSources.length > 0 && { sources: origin.webSources }),
         ...(known && { action: { id: actionId, tool, status } }),
         ...(inResult && { inResult: true }),
       };

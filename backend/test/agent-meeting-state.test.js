@@ -20,7 +20,7 @@ const {
 const { typedRequestCovers } = require('../src/services/agent/policy');
 const { STATE_KEYS } = require('../src/services/agent/hands');
 
-const EVERYTHING = { webSearch: true, githubRepo: 'example-org/example-repo', githubConnect: true, zoomDocs: true };
+const EVERYTHING = { githubRepo: 'example-org/example-repo', githubConnect: true, zoomDocs: true };
 const OFF = {
   collaborate: false, sharingScreen: false, sharingArlo: false, timerRunning: false,
 };

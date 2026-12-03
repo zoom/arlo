@@ -59,7 +59,7 @@ export default function SettingsView() {
   const { theme, toggleTheme } = useTheme();
   const { vertical } = useVertical();
   const { showDemoData, setShowDemoData, demoDataAvailable } = useDemoData();
-  const { autoStartAvailable } = useServerSettings();
+  const { autoStartAvailable, webSearch } = useServerSettings();
   // Who writes the notes on this deployment: said only where it is Zoom AI Services
   const notesProvider = useNotesProvider();
   // On such a deployment an owner chooses for their meeting: Zoom AI Services
@@ -617,6 +617,12 @@ export default function SettingsView() {
             <p className="settings-field-help">
               Arlo&apos;s AI runs through OpenRouter. Which models it uses is set by whoever runs this deployment.
             </p>
+            {/* Said only on a deployment where the model may search the web for a general question */}
+            {webSearch === true && (
+              <p className="settings-field-help">
+                Web search is on. A general question may be sent to a search engine.
+              </p>
+            )}
 
             <div className="settings-test-row">
               <Button

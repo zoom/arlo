@@ -598,13 +598,20 @@
   overflow-wrap: anywhere;
 }
 
-/* "Not from this meeting. May be wrong.": under a general answer, in the Ask
-   box and on the card for one asked aloud */
+/* "Not from this meeting. May be wrong." or "From a web search. May be wrong.",
+   and under the second the line "Sources: …": under a general answer, in the
+   Ask box and on the card for one asked aloud */
 .arlo-general-marker {
   margin-top: 4px;
   color: var(--muted-foreground);
   font-size: 0.75rem;
   line-height: 1.4;
+}
+
+/* Host names are long words: they wrap, and the two lines read as one note */
+.arlo-general-sources {
+  margin-top: 0;
+  overflow-wrap: anywhere;
 }
 
 .arlo-ask-answer-foot {

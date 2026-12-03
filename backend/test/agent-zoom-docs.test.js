@@ -150,7 +150,6 @@ test('zoom_save_notes is in the table only with ZOOM_MCP_ENABLED: a server\'s to
   assert.deepEqual(validateToolCall(NAME, { then: 'show' }), { ok: false });
   assert.equal(ALL_TOOL_NAMES.includes(NAME), true);
   assert.deepEqual(toolNames(ON).at(-1), NAME);
-  assert.deepEqual(toolNames({ ...ON, webSearch: true }).slice(-2), [NAME, 'web_search']);
 
   const tool = getTool(NAME, ON);
   assert.deepEqual([tool.runs, tool.changesMeeting, tool.connector, tool.needsHost, tool.changesOutside], ['server', true, 'zoom', undefined, undefined]);

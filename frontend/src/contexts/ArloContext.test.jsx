@@ -222,6 +222,13 @@ describe('ask', () => {
     ['a general answer says that it is one', { answer: 'January 1.', general: true }, { answer: 'January 1.', general: true }],
     ['only the boolean counts', { answer: 'January 1.', general: 'true' }, { answer: 'January 1.' }],
     ['an answer from the meeting is not general', { answer: 'March 3.', general: false }, { answer: 'March 3.' }],
+    ['a general answer that searched the web says so, with its sites as host names',
+      { answer: 'Sunny.', general: true, searched: true, sources: ['weather.gov', 'https://evil.example/x', 'Weather.GOV', 'weather.gov'] },
+      { answer: 'Sunny.', general: true, searched: true, sources: ['weather.gov'] }],
+    ['a search without a site that can be shown has no sources', { answer: 'Sunny.', general: true, searched: true, sources: 'weather.gov' }, { answer: 'Sunny.', general: true, searched: true }],
+    ['only the boolean counts for a search, and sources only with it', { answer: 'Sunny.', general: true, searched: 'true', sources: ['weather.gov'] }, { answer: 'Sunny.', general: true }],
+    ['1 is not a search', { answer: 'Sunny.', general: true, searched: 1, sources: ['weather.gov'] }, { answer: 'Sunny.', general: true }],
+    ['only a general answer is from a web search', { answer: 'March 3.', searched: true, sources: ['weather.gov'] }, { answer: 'March 3.' }],
   ])('%s', async (_name, answered, expected) => {
     await open({ [`POST ${arloPath('ask')}`]: () => json(answered) });
     let result;

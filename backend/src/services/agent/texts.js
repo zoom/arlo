@@ -116,6 +116,9 @@ const MAX_GENERAL_ANSWER_CHARS = 1200;
 // The first words of a general answer in the meeting chat, so nobody takes it
 // for something that was said or decided here. Arlo's own, never a model's
 const GENERAL_PREFIX = 'From general knowledge: ';
+// The same for an answer written after a web search: the server knows that
+// one ran from OpenRouter's count, never from what the model wrote
+const WEB_PREFIX = 'From a web search: ';
 
 // A markdown link or image: its text is kept, where it points is not. Both
 // parts bounded, so a long run of "[" costs little
@@ -194,11 +197,13 @@ function plainAnswer(value, max) {
 /**
  * A general answer as the approval sheet shows it and as it is posted: the
  * fixed first words, then the answer as one line for the chat; at most 500
- * characters together. null when nothing is left of the answer.
+ * characters together. null when nothing is left of the answer. `searched`:
+ * only `true` gives the words of a web search. A source is never part of it.
  */
-function generalChatBody(value) {
-  const text = chatText(value, MAX_CHAT_ANSWER_CHARS - GENERAL_PREFIX.length);
-  return text === null ? null : `${GENERAL_PREFIX}${text}`;
+function generalChatBody(value, searched = false) {
+  const prefix = searched === true ? WEB_PREFIX : GENERAL_PREFIX;
+  const text = chatText(value, MAX_CHAT_ANSWER_CHARS - prefix.length);
+  return text === null ? null : `${prefix}${text}`;
 }
 
 /**
@@ -299,7 +304,8 @@ const TOOL_TEXTS = Object.freeze({
     primary: () => POST_ANSWER_PRIMARY,
     reply: () => 'Done: answered.',
   }),
-  // A question about the world: the labels say that one was asked, never what
+  // A question about the world: the labels say that one was asked, never what,
+  // and not whether the web was searched for it (nothing the meeting needs)
   answer_general: Object.freeze({
     asked: () => 'Asked a general question',
     done: () => 'Answered a general question',
@@ -469,13 +475,6 @@ const TOOL_TEXTS = Object.freeze({
     reply: (args) => (docToChat(args)
       ? 'Done: saved the notes to Zoom Docs and posted the link.'
       : 'Done: saved the notes to Zoom Docs and opened the share dialog.'),
-  }),
-  web_search: Object.freeze({
-    asked: () => 'Asked for a web search',
-    done: () => 'Searched the web',
-    question: () => POST_ANSWER_QUESTION,
-    primary: () => POST_ANSWER_PRIMARY,
-    reply: () => 'Done: searched the web.',
   }),
 });
 
@@ -863,6 +862,7 @@ module.exports = {
   plainAnswer,
   generalChatBody,
   GENERAL_PREFIX,
+  WEB_PREFIX,
   MAX_GENERAL_ANSWER_CHARS,
   NOT_IN_TEXT,
   MAX_CHAT_ANSWER_CHARS,

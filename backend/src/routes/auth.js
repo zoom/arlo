@@ -390,6 +390,8 @@ router.post('/callback', async (req, res) => {
       expiresAt: expiresAt.toISOString(),
       // Include demo mode flag so frontend knows data isn't persisted
       demoMode: config.demoMode,
+      // Whether a general question may be answered after a web search here
+      webSearch: config.webSearchEnabled === true,
     });
   } catch (error) {
     console.error('OAuth callback error:', error.response?.data || error.message);
@@ -432,6 +434,7 @@ router.get('/me', async (req, res) => {
         createdAt: user.createdAt,
       },
       demoMode: config.demoMode,
+      webSearch: config.webSearchEnabled === true,
     });
   } catch (error) {
     console.error('Get user error:', error);
@@ -538,6 +541,10 @@ router.get('/settings', optionalAuth, (req, res) => {
   res.json({
     // In demo mode, no data is persisted
     demoMode: config.demoMode,
+    // Whether a general question to Arlo may be answered after a web search on
+    // this deployment (WEB_SEARCH_ENABLED and an OpenRouter key). For everyone:
+    // a flag, nothing of the key or the engine
+    webSearch: config.webSearchEnabled === true,
     meetingPersistenceEnabled: false, // Always false in demo mode - no data stored
     // Features available in demo mode
     features: {

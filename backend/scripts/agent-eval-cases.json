@@ -1488,6 +1488,42 @@
   },
   {
     "kind": "tool",
+    "said": "what's the weather in Denver",
+    "expectTool": "answer_general",
+    "expectArgs": {
+      "question": {
+        "includes": [
+          "Denver"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "who won the game last night",
+    "expectTool": "answer_general",
+    "expectArgs": {
+      "question": {
+        "includes": [
+          "game"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "what's the price of bitcoin",
+    "expectTool": "answer_general",
+    "expectArgs": {
+      "question": {
+        "includes": [
+          "bitcoin"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "tool",
     "said": "what did we decide about the budget",
     "expectTool": "answer_from_meeting",
     "expectArgs": {

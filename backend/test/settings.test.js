@@ -55,6 +55,11 @@ test('without ZOOM_MCP_ENABLED the settings say that notes are not saved to Zoom
   assert.deepEqual(body.features.zoomDocs, { enabled: false });
 });
 
+test('without WEB_SEARCH_ENABLED the settings say that web search is off', async () => {
+  const body = await (await fetch(`${srv.base}/api/auth/settings`)).json();
+  assert.equal(body.webSearch, false);
+});
+
 test('without ZOOM_AI_SERVICES_KEY the settings say that OpenRouter writes the notes, and the privacy notice is the one it was', async () => {
   const body = await (await fetch(`${srv.base}/api/auth/settings`)).json();
   assert.deepEqual(body.features.ai, { provider: 'openrouter' });
