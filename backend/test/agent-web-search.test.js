@@ -274,15 +274,16 @@ test('one question is one request that can search: a model that writes nothing, 
   };
   try {
     openrouter._resetForTests();
-    // the one model asked answers 404: the call fails, and no other model is given the tool for it
-    assert.equal((await openrouter.answerGeneral({ question: QUESTION, now: NOW, search: true }).catch((error) => error)) instanceof Error, true);
-    assert.equal(models.length, 1);
+    // the first model answers 404 to the tool: it took nothing, and the next one is given the tool
+    await openrouter.answerGeneral({ question: QUESTION, now: NOW, search: true });
+    assert.equal(models.length, 2);
     const [first] = models[0];
+    assert.notEqual(models[1][0], first);
     await openrouter.answerGeneral({ question: QUESTION, now: NOW, search: true });
     await openrouter.answerGeneral({ question: QUESTION, now: NOW });
     // the second search call skips the model that answered 404; the call without the tool asks it again
-    assert.notEqual(models[1][0], first);
-    assert.equal(models[1][1], true);
+    assert.notEqual(models[2][0], first);
+    assert.equal(models[2][1], true);
     assert.deepEqual(models.at(-1), [first, false]);
   } finally {
     global.fetch = realFetch;
@@ -738,4 +739,36 @@ test('the call that can search and the one after it share one time limit: a sear
   assert.deepEqual(s.t.asked.map((one) => one.search), [true, false]);
   // 12 seconds for the search, and what is left of the 20 for the answer without it
   assert.deepEqual(limits, [12000, 8000]);
+});
+
+// Seen with the owner on 2026-12-03: the first model of the list was gone (404), and the question got no search
+test('a model that is gone does not use up the one request that can search: the next model is given the tool, and the first that answers anything else is the last', async () => {
+  const realFetch = global.fetch;
+  const sent = [];
+  let replies = [];
+  global.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push([body.model, Array.isArray(body.tools)]);
+    const reply = replies.shift() ?? { status: 500 };
+    return new Response(JSON.stringify(reply.data ?? {}), { status: reply.status });
+  };
+  try {
+    // 404, then an answer: two models asked, both with the tool, and the answer is a searched one
+    openrouter._resetForTests();
+    replies = [{ status: 404 }, { status: 200, data: said(ANSWER, { usage: SEARCHED }) }];
+    const answer = await openrouter.answerGeneral({ question: QUESTION, now: NOW, search: true });
+    assert.deepEqual([answer.text, answer.searched], [ANSWER, true]);
+    assert.deepEqual(sent.map(([, withTool]) => withTool), [true, true]);
+    assert.notEqual(sent[0][0], sent[1][0]);
+
+    // 404, then a model that fails otherwise: no third model is given the tool
+    openrouter._resetForTests();
+    sent.length = 0;
+    replies = [{ status: 404 }, { status: 500 }, { status: 200, data: said(ANSWER, { usage: SEARCHED }) }];
+    assert.equal((await openrouter.answerGeneral({ question: QUESTION, now: NOW, search: true }).catch((error) => error)) instanceof Error, true);
+    assert.equal(sent.length, 2);
+  } finally {
+    global.fetch = realFetch;
+    openrouter._resetForTests();
+  }
 });

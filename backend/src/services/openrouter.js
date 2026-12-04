@@ -62,9 +62,6 @@ async function askModels({
     models = chain();
   }
   if (models.length === 0) throw fail('No allowed AI model to ask', 'no_models');
-  // `firstOnly`: one model is asked and no other. For a request that costs
-  // money each time it is sent (a web search), whatever came of the first
-  if (firstOnly) models = models.slice(0, 1);
 
   const headers = {
     'Content-Type': 'application/json',
@@ -80,7 +77,13 @@ async function askModels({
   let lastError;
   let rateLimited = 0;
   let gone = 0;
+  // `firstOnly`: for a request that costs money each time a model takes it (a
+  // web search). The first model that does anything but answer 404 or 429 is
+  // the last one asked, whatever came of it. A model that is gone or busy
+  // took nothing and cost nothing, so the next one is asked in its place
+  let taken = false;
   for (const one of models) {
+    if (firstOnly && taken) break;
     // Whoever asked gave up (its time limit, or the meeting is gone): nobody is asked any more
     if (stopped()) throw fail('The AI call was stopped', 'aborted');
     const controller = new AbortController();
@@ -106,6 +109,8 @@ async function askModels({
 
       if (!response.ok) {
         lastError = fail(`OpenRouter API error: ${response.status}`, 'upstream_error');
+        // Gone or busy: the model did not take the request
+        if (response.status !== 404 && response.status !== 429) taken = true;
         if (response.status === 404) {
           gone += 1;
           dead.add(one);
@@ -121,6 +126,7 @@ async function askModels({
         continue;
       }
 
+      taken = true;
       const data = await response.json();
       const answer = read(data);
       if (answer !== undefined) return answer;
@@ -128,6 +134,7 @@ async function askModels({
       lastError = fail(`OpenRouter returned an empty response for ${one}`, 'empty_response');
       console.error(`❌ OpenRouter model "${one}" returned no text (finish_reason: ${typeof finish === 'string' ? finish.slice(0, 40) : 'unknown'})`);
     } catch (error) {
+      taken = true;
       if (stopped()) throw fail('The AI call was stopped', 'aborted');
       // Ran out of time: say so with a code, as the other failures do
       lastError = error && error.name === 'AbortError' ? fail('OpenRouter call timed out', 'timeout') : error;
@@ -641,7 +648,7 @@ async function answerGeneral({
       { role: 'system', content: searching ? GENERAL_SEARCH_SYSTEM_PROMPT : GENERAL_SYSTEM_PROMPT },
       { role: 'user', content: buildGeneralPrompt({ question, timeZone, now }) },
     ],
-    // With the search tool one model is asked: a second one would search, and be billed, again.
+    // With the search tool one model takes the request (one that is gone, 404, does not count): a second one would search, and be billed, again.
     // When it fails the caller asks without the tool (services/agent/agent.js generalAnswer)
     ...(searching && { body: { tools: [webSearchTool(engine)] }, dead: searchDeadModels, firstOnly: true }),
     model,
