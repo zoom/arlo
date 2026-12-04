@@ -1,19 +1,13 @@
-# @zoom/rtms 1.1 requires Node 22
+# @zoom/rtms 1.2 on Linux needs Node 22.20+ or 24.5+ (a Node that bundles
+# OpenSSL 3.5 or newer) and glibc 2.34+. With an older Node its join() throws.
 FROM node:22-slim
 
 WORKDIR /app
 
-# Install CA certificates for RTMS TLS
-# Install libstdc++6 from Debian Trixie for GLIBCXX_3.4.32 (required by the @zoom/rtms native binding)
-RUN echo "deb http://deb.debian.org/debian trixie main" > /etc/apt/sources.list.d/trixie.list && \
-    apt-get update && \
-    apt-get install -y openssl ca-certificates && \
-    apt-get install -y -t trixie libstdc++6 && \
-    rm /etc/apt/sources.list.d/trixie.list && \
+# CA certificates for the RTMS TLS connection
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends openssl ca-certificates && \
     rm -rf /var/lib/apt/lists/*
-
-# Create logs directory for RTMS SDK
-RUN mkdir -p /app/logs && chmod 777 /app/logs
 
 # Set CA certificate path for RTMS SDK
 ENV ZM_RTMS_CA=/etc/ssl/certs/ca-certificates.crt
@@ -26,6 +20,13 @@ RUN npm install
 
 # Copy source code
 COPY . .
+
+# The RTMS C++ SDK writes rotating log files to ./logs (handshake lines with
+# stream ids and the join signature), and prints an error for every line when
+# it cannot. Arlo keeps nothing on disk: ./logs points at the container's
+# memory filesystem, so the files are gone with the container and never reach
+# a disk. Do not replace this with a real directory or a volume.
+RUN ln -s /dev/shm /app/logs
 
 # Expose port
 EXPOSE 3002

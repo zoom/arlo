@@ -87,7 +87,7 @@ ngrok http 3000 --domain=yourname-arlo.ngrok-free.app  # Static domain (recommen
    - AI orchestration via OpenRouter (free models by default, no API key required; a deployment can bring its own paid models with `OPENROUTER_MODELS` and `OPENROUTER_API_KEY`, and let a general question be answered after one web search with `WEB_SEARCH_ENABLED`, billed per search); with `ZOOM_AI_SERVICES_KEY` set, the live notes and summaries are written by Zoom AI Services instead (see "Zoom AI Services mode")
    - Knows who brought Arlo in, writes the live notes from the stored transcript, and sends them only to those people, or to everyone in the meeting while an owner shares them
 
-3. **RTMS Service** (`rtms/`) — @zoom/rtms v1.0.2
+3. **RTMS Service** (`rtms/`) — @zoom/rtms v1.2 (Node 22.20+ or 24.5+)
    - Webhook handlers for `meeting.rtms_started` / `meeting.rtms_stopped`
    - WebSocket-based transcript ingestion from Zoom
 

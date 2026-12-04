@@ -150,7 +150,7 @@ A timer is Zoom's countdown on the same indicator. While one runs, Arlo sends no
 
 | Requirement | Why You Need It |
 |-------------|-----------------|
-| **[Node.js 22+](https://nodejs.org/)** | Runtime for the services |
+| **[Node.js 22.20+ or 24.5+](https://nodejs.org/)** | Runtime for the services |
 | **[Docker Desktop](https://www.docker.com/products/docker-desktop/)** | Runs all services in containers |
 | **[ngrok](https://ngrok.com/)** | A public HTTPS URL for Zoom webhooks |
 | **[Zoom Account](https://marketplace.zoom.us/)** | To create and configure your Zoom App |

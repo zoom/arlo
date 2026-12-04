@@ -18,8 +18,7 @@ const rtmsModule = require('@zoom/rtms');
 const rtms = rtmsModule.default; // ES module default export
 const axios = require('axios');
 const { createSessionManager } = require('./sessions');
-
-// Logging is now configured via ZM_RTMS_LOG_LEVEL env var (e.g. "debug")
+const { keepSdkPolled, sdkLogLine } = require('./sdkGlue');
 
 const app = express();
 
@@ -56,8 +55,17 @@ const internalHttp = axios.create({
 });
 
 // This service never logs transcript text, names or webhook payloads, at any
-// log level. ZM_RTMS_LOG_LEVEL controls the @zoom/rtms SDK's own logging; keep
-// it at info, since the SDK's debug output is outside this service's control.
+// log level. ZM_RTMS_LOG_LEVEL controls the @zoom/rtms SDK's own logging, and
+// since 1.2 its native core's too: keep it at info. At debug and trace the SDK
+// logs stream ids, option values and event payloads, which is outside this
+// service's control. The SDK's records are printed here, through sdkLogLine,
+// which leaves out the stream id the SDK puts on every record of its core.
+rtms.configureLogger({
+  sink: (record) => {
+    const print = record && (record.levelName === 'error' || record.levelName === 'warn') ? console.error : console.log;
+    print(sdkLogLine(record));
+  },
+});
 
 /**
  * Verify Zoom webhook HMAC signature
@@ -131,6 +139,12 @@ const sessions = createSessionManager({
     segment: broadcastSegment,
     participantEvents: broadcastParticipantEvents,
   },
+});
+
+// Without this a stream can be joined only once per process: see sdkGlue.js
+const sdkKeeper = keepSdkPolled({
+  createClient: () => new rtms.Client(),
+  isReady: () => rtms.isInitialized(),
 });
 
 // Remove sessions older than 24 hours (prevents unbounded growth)
@@ -305,6 +319,7 @@ app.listen(PORT, '0.0.0.0', () => {
 function shutdown(signal) {
   console.log(`${signal} received. Closing RTMS sessions...`);
   sessions.closeAll();
+  sdkKeeper.stop();
   process.exit(0);
 }
 

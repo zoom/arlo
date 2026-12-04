@@ -56,7 +56,8 @@ jobs:
       - name: Run backend tests
         run: npm test --workspace=backend
 
-      # Session lifecycle with a fake Zoom RTMS client (the real one is native, Linux only)
+      # Session lifecycle with a fake Zoom RTMS client, and what the service relies on
+      # in the real @zoom/rtms module (loaded, never joined; needs no credentials)
       - name: Run RTMS service tests
         run: npm test --workspace=rtms
 

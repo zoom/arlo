@@ -63,7 +63,8 @@ services:
       PORT: 3002
       # RTMS maps ZOOM_* → ZM_RTMS_* at startup (see rtms/src/index.js); no duplicate vars needed here.
       # ZOOM_CLIENT_ID, ZOOM_CLIENT_SECRET, and ZOOM_WEBHOOK_TOKEN come from env_file (.env)
-      # RTMS SDK v1.0 logging (replaces configureLogger())
+      # The @zoom/rtms SDK's own log level (1.2: the native core's too). Keep it at
+      # info: debug and trace log stream ids and event payloads.
       ZM_RTMS_LOG_LEVEL: info
       # Log verbosity. No level logs transcript text, names, ids or tokens.
       LOG_LEVEL: ${LOG_LEVEL:-info}
