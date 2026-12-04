@@ -31,7 +31,10 @@
  *
  * A timer's length (`minutes` of set_timer) is a whole number from 1 to 120:
  * a JSON integer, or the same written as plain digits ("5"), rebuilt as the
- * number. "5.5", "five" and anything else is refused.
+ * number. "5.5", "five" and anything else is refused. The minutes added to a
+ * timer that runs (`minutes` of extend_timer, 1 to 60) and the number of
+ * breakout rooms (`count` of create_breakout_rooms, 1 to 50, Zoom's own
+ * limits) are read the same way.
  *
  * The three GitHub tools (github_list_issues, github_get_issue,
  * github_create_issue) are in the table only when "Connect GitHub" is
@@ -59,8 +62,10 @@
  * speaker the server knows to be an owner asks aloud (services/agent/
  * speakerMatch.js; owner's grading of 2026-12-02): answers and lookups that
  * only that owner then sees, and fixed actions with an undo (sharing the
- * notes, opening them for everyone and closing them again, a timer, stopping
- * their own screen share, opening an issue in their own browser). Everything
+ * notes, opening them for everyone and closing them again, a timer and more
+ * time on it, stopping their own screen share, pausing Arlo, opening an issue
+ * in their own browser), and their own reaction (owner's decision of
+ * 2026-12-02: it is sent from that owner's panel, as them). Everything
  * else keeps the sheet whoever spoke. For a tool that changes the meeting
  * that still needs the words to say it (typedRequestCovers,
  * services/agent/policy.js): what the model worked out from the meeting's
@@ -88,6 +93,7 @@ const { readArgs: readZoomArgs, THEN: ZOOM_THEN, MAX_TITLE_CHARS: MAX_DOC_TITLE_
 const { readMeetingArgs, WHEN: ZOOM_WHEN, MAX_QUERY_CHARS: MAX_MEETING_QUERY_CHARS } = require('../connectors/zoomMeetings');
 const {
   NOT_IN_TEXT, chatText, MAX_CHAT_MESSAGE_CHARS, MAX_CHAT_ANSWER_CHARS, REACTION_NAMES, TIMER_MIN_MINUTES, TIMER_MAX_MINUTES, issueSheetBody,
+  EXTEND_MIN_MINUTES, EXTEND_MAX_MINUTES, ROOMS_MIN_COUNT, ROOMS_MAX_COUNT,
 } = require('./texts');
 
 const text = (description, maxLength) => ({ type: 'string', description, maxLength });
@@ -234,6 +240,10 @@ const TABLE = deepFreeze([
   },
   {
     name: 'send_reaction',
+    // An owner the server knows to be speaking has their own reaction sent
+    // from their own panel without the sheet, when the whole sentence asks
+    // for it (spokenSendsReaction, services/agent/policy.js)
+    spoken: true,
     description: 'Send one emoji reaction in the meeting. Use only when asked to react, or for a thumbs up, applause, a heart, a laugh, a celebration or a wow. Not for posting text in the chat, not for raising a hand, and not when someone only says they like something or gives their own thumbs up or opinion, like thumbs up from me on that.',
     parameters: parameters({ reaction: oneOf('Which reaction: thumbs_up, clap (applause), heart (love), joy (laughing), tada (celebration), open_mouth (wow, surprise).', REACTION_NAMES) }),
     runs: 'panel',
@@ -241,8 +251,25 @@ const TABLE = deepFreeze([
   },
   {
     name: 'mute_participant',
-    description: 'Mute one named person in the meeting. Use only when asked to mute and the asker names the person. It mutes only: it can never unmute anyone, so do not use it when asked to unmute. One person at a time: not for muting everyone.',
+    description: 'Mute one named person in the meeting. Use only when asked to mute and the asker names the person. It mutes only: not when asked to unmute someone (that is asking a person to unmute), and not for muting everyone at once (that is muting everyone).',
     parameters: parameters({ name: text('The name of the person to mute, exactly as the asker said it.', 100) }),
+    runs: 'panel',
+    changesMeeting: true,
+    needsHost: true,
+  },
+  {
+    name: 'unmute_participant',
+    // Zoom asks that person, who can decline: done means asked
+    description: 'Ask one named person in the meeting to unmute. Use only when asked to unmute someone or to let someone speak again, and the asker names the person. One person at a time. Not for muting anyone, and not for unmuting everyone.',
+    parameters: parameters({ name: text('The name of the person to unmute, exactly as the asker said it.', 100) }),
+    runs: 'panel',
+    changesMeeting: true,
+    needsHost: true,
+  },
+  {
+    name: 'mute_everyone',
+    description: 'Mute everyone in the meeting at once. Use only when asked to mute everyone, everybody, all or the whole room. Not for muting one named person (that is muting one person), not for muting everyone except someone, and it can never unmute anyone.',
+    parameters: parameters(),
     runs: 'panel',
     changesMeeting: true,
     needsHost: true,
@@ -252,10 +279,21 @@ const TABLE = deepFreeze([
     spoken: true,
     // The panel of the owner who typed or approved it starts a countdown in
     // Zoom's Dynamic Indicator, which everyone in the meeting sees
-    description: 'Start a countdown timer that everyone in the meeting sees. Use only when asked to set or start a timer, or to put an amount of time on the clock, and the asker says how long. Not when time is only talked about, like we have five minutes left, and not for a reminder or an alarm at a time of day.',
+    description: 'Start a countdown timer that everyone in the meeting sees. Use only when asked to set or start a timer, or to put an amount of time on the clock, and the asker says how long. Not for adding time to a timer that runs, like add two minutes to the timer (that is adding time to the timer). Not when time is only talked about, like we have five minutes left, and not for a reminder or an alarm at a time of day.',
     parameters: parameters({ minutes: whole('How long, in whole minutes, from 1 to 120, as the asker said it.', TIMER_MIN_MINUTES, TIMER_MAX_MINUTES) }),
     runs: 'panel',
     changesMeeting: true,
+  },
+  {
+    name: 'extend_timer',
+    spoken: true,
+    // The panel that started the countdown adds to it, and moves the end time it keeps
+    description: 'Add time to the countdown timer that runs, like add two minutes to the timer, or give us five more minutes on the clock. Use only when the asker says how much. Applies while a timer runs. Not for starting a new timer (that is starting a timer), and not for ending it.',
+    parameters: parameters({ minutes: whole('How much to add, in whole minutes, from 1 to 60, as the asker said it.', EXTEND_MIN_MINUTES, EXTEND_MAX_MINUTES) }),
+    runs: 'panel',
+    changesMeeting: true,
+    // As stopping it: a panel that was reloaded no longer knows of its timer, so false is never "no"
+    appliesWhen: (facts) => (fact(facts, 'timerRunning') === true ? 'yes' : 'maybe'),
   },
   {
     name: 'stop_timer',
@@ -278,6 +316,51 @@ const TABLE = deepFreeze([
     changesMeeting: true,
     // A share that began before the panel loaded is not seen by it: false is never "no"
     appliesWhen: (facts) => (fact(facts, 'sharingScreen') === true || fact(facts, 'sharingArlo') === true ? 'yes' : 'maybe'),
+  },
+  {
+    name: 'pause_arlo',
+    spoken: true,
+    // The status line's Pause, on the panel of the owner whose stream it is.
+    // A paused Arlo hears nothing: it is resumed from the panel
+    description: 'Pause Arlo: it stops listening and the transcript and the notes stop growing until Arlo is resumed. Use when asked to pause Arlo, the transcript, the transcription or the note-taking. Not for stopping the timer, not for stopping sharing the notes or a screen, and not for removing Arlo from the meeting (that is removing Arlo).',
+    parameters: parameters(),
+    runs: 'panel',
+    changesMeeting: true,
+  },
+  {
+    name: 'resume_arlo',
+    description: 'Resume Arlo after it was paused: it listens again. Use when asked to resume or unpause Arlo, the transcript or the transcription. Not for a timer, and not for sharing the notes again.',
+    parameters: parameters(),
+    runs: 'panel',
+    changesMeeting: true,
+  },
+  {
+    name: 'remove_arlo',
+    // The status line's Remove Arlo: that owner's stream ends
+    description: 'Remove Arlo from this meeting: the transcript stops for good. Use when asked to remove Arlo, to stop transcribing or to stop the transcript. Not for pausing for a while (that is pausing Arlo), not for stopping the timer, and not for stopping sharing the notes or a screen.',
+    parameters: parameters(),
+    runs: 'panel',
+    changesMeeting: true,
+  },
+  {
+    name: 'create_breakout_rooms',
+    // Always after the approval sheet, whoever typed what: Zoom replaces the
+    // rooms that exist, and the sheet says so and "People are assigned
+    // automatically." Whether opening the rooms moves them is not known
+    // (MEETING_CONTROL_GUESSES.openMovesPeople, frontend/src/lib/meetingControls.js)
+    description: 'Create breakout rooms and open them: people are assigned automatically and moved into the rooms. Use only when asked to create, make or open breakout rooms, or to split people into rooms or groups, and the asker says how many rooms. Not for closing the rooms or bringing people back (that is closing the breakout rooms).',
+    parameters: parameters({ count: whole('How many rooms, a whole number from 1 to 50, as the asker said it. A number that was spoken as a word ("four") is given as digits (4).', ROOMS_MIN_COUNT, ROOMS_MAX_COUNT) }),
+    runs: 'panel',
+    changesMeeting: true,
+    needsHost: true,
+  },
+  {
+    name: 'close_breakout_rooms',
+    description: 'Close the breakout rooms and bring everyone back to the main meeting. Use when asked to close or end the breakout rooms, or to bring everyone back. Not for closing the notes, and not for creating rooms.',
+    parameters: parameters(),
+    runs: 'panel',
+    changesMeeting: true,
+    needsHost: true,
   },
   {
     name: 'open_issue',

@@ -32,14 +32,24 @@ async function configured(options) {
     shareAppEvent: zoom.shareAppEventSupported,
     stopShare: zoom.stopShareSupported,
     endCollaborate: zoom.endCollaborateSupported,
+    muteEveryone: zoom.muteEveryoneSupported,
+    extendTimer: zoom.extendTimerSupported,
+    createRooms: zoom.createRoomsSupported,
+    closeRooms: zoom.closeRoomsSupported,
   };
 }
 const ALL = {
   chat: true, waitingRoom: true, indicator: true, rtmsStatus: true, invitation: true, reaction: true, mute: true, openUrl: true, shareScreen: true, collaborate: true, shareApp: true, shareAppEvent: true, stopShare: true, endCollaborate: true,
+  muteEveryone: true, extendTimer: true, createRooms: true, closeRooms: true,
 };
-// The app share is the tier asked for last: it goes with every tier before it,
-// and stopping a screen share (stopShareScreen, onShareScreen) is asked for in it
-const NO_SHARE_APP = { shareApp: false, shareAppEvent: false, stopShare: false };
+// The meeting controls of 2026-12-04 are the two tiers asked for last: the breakout rooms, which go first, and
+// more time for a timer, which goes after them. Muting everyone is in neither: it needs toggleParticipantMediaAudio only
+const NO_ROOMS = { createRooms: false, closeRooms: false };
+const NO_CONTROLS = { extendTimer: false, ...NO_ROOMS };
+// The app share is the tier before it, and stopping a screen share (stopShareScreen, onShareScreen) is asked for in it
+const NO_SHARE_APP = { shareApp: false, shareAppEvent: false, stopShare: false, ...NO_CONTROLS };
+// Without toggleParticipantMediaAudio: nobody is muted or asked to unmute, one person or everyone
+const NO_AUDIO = { mute: false, muteEveryone: false };
 const lastCapabilities = () => window.zoomSdk.config.mock.calls.at(-1)[0].capabilities;
 
 afterEach(resetHarness);
@@ -52,13 +62,20 @@ test.each([
   ['sendMessageToChat', { chat: false }],
   ['getWaitingRoomParticipants', { waitingRoom: false }],
   ['admitParticipantFromWaitingRoom', { waitingRoom: false }],
-  ['setDynamicIndicator', { indicator: false }],
-  ['removeDynamicIndicator', { indicator: false }],
+  // More time for a timer needs the timer: both of its APIs, and its own
+  ['setDynamicIndicator', { indicator: false, extendTimer: false }],
+  ['removeDynamicIndicator', { indicator: false, extendTimer: false }],
+  ['extendDynamicIndicator', { extendTimer: false }],
+  // Rooms are created only by a client that can also open them; closing stands alone
+  ['createBreakoutRooms', { createRooms: false }],
+  ['openBreakoutRooms', { createRooms: false }],
+  ['closeBreakoutRooms', { closeRooms: false }],
   ['getRTMSStatus', { rtmsStatus: false }],
   ['onRTMSStatusChange', { rtmsStatus: false }],
   ['sendAppInvitationToAllParticipants', { invitation: false }],
   ['setEmojiReaction', { reaction: false }],
-  ['toggleParticipantMediaAudio', { mute: false }],
+  ['toggleParticipantMediaAudio', NO_AUDIO],
+  // Muting everyone needs no list of people
   ['getMeetingParticipants', { mute: false }],
   ['openUrl', { openUrl: false }],
   ['promptShareScreen', { shareScreen: false }],
@@ -98,24 +115,24 @@ test('the waiting-room APIs refused at config: a smaller set is asked for, and t
   const flags = await configured({ waitingRoomRefused: true });
   expect(typeof window.zoomSdk.getWaitingRoomParticipants).toBe('function');
   // The tiers added after the waiting room are in every set that has it, so they go too
-  expect(flags).toEqual({ ...ALL, waitingRoom: false, reaction: false, mute: false, shareScreen: false, ...NO_SHARE_APP });
-  expect(window.zoomSdk.config).toHaveBeenCalledTimes(5);
+  expect(flags).toEqual({ ...ALL, waitingRoom: false, reaction: false, ...NO_AUDIO, shareScreen: false, ...NO_SHARE_APP });
+  expect(window.zoomSdk.config).toHaveBeenCalledTimes(7);
 });
 
 test('the share dialog\'s API is asked for with the reactions, in one set of theirs: no set of its own', async () => {
   await configured();
   expect(lastCapabilities()).toEqual(expect.arrayContaining(['openUrl', 'promptShareScreen', 'setEmojiReaction']));
   resetHarness();
-  // Refused: the set without the app share, then one smaller; the reactions go with it, everything before stays
+  // Refused: the two sets without the meeting controls and the one without the app share, then one smaller; the reactions go with it, everything before stays
   const flags = await configured({ refusedApis: ['promptShareScreen'] });
   expect(typeof window.zoomSdk.promptShareScreen).toBe('function');
   expect(flags).toEqual({ ...ALL, reaction: false, shareScreen: false, ...NO_SHARE_APP });
-  expect(window.zoomSdk.config).toHaveBeenCalledTimes(3);
+  expect(window.zoomSdk.config).toHaveBeenCalledTimes(5);
   expect(lastCapabilities()).toContain('toggleParticipantMediaAudio');
   expect(lastCapabilities()).not.toContain('promptShareScreen');
 });
 
-test('sharing Arlo\'s own view is a tier of its own: refused at config, one smaller set, and every other tier stays', async () => {
+test('sharing Arlo\'s own view is a tier of its own: refused at config, the meeting controls asked for after it go too, and every tier before stays', async () => {
   await configured();
   expect(window.zoomSdk.config).toHaveBeenCalledTimes(1);
   expect(lastCapabilities()).toEqual(expect.arrayContaining(['shareApp', 'onShareApp']));
@@ -124,7 +141,7 @@ test('sharing Arlo\'s own view is a tier of its own: refused at config, one smal
     const flags = await configured({ refusedApis: [refused] });
     expect(typeof window.zoomSdk.shareApp).toBe('function');
     expect(flags).toEqual({ ...ALL, ...NO_SHARE_APP });
-    expect(window.zoomSdk.config).toHaveBeenCalledTimes(2);
+    expect(window.zoomSdk.config).toHaveBeenCalledTimes(4);
     expect(lastCapabilities()).not.toContain('shareApp');
     expect(lastCapabilities()).not.toContain('onShareApp');
     expect(lastCapabilities()).toEqual(expect.arrayContaining(['promptShareScreen', 'setEmojiReaction', 'toggleParticipantMediaAudio']));
@@ -141,12 +158,59 @@ test('a client object without shareApp does not support it, whatever config said
   expect(zoom.shareAppEventSupported).toBe(false);
 });
 
+test('the meeting controls are two tiers: the breakout rooms go first, and an app without them keeps more time for a timer', async () => {
+  await configured();
+  expect(window.zoomSdk.config).toHaveBeenCalledTimes(1);
+  // The names as Zoom's `Apis` type has them (read 2026-12-04, @zoom/appssdk v0.16.43)
+  const rooms = ['createBreakoutRooms', 'openBreakoutRooms', 'closeBreakoutRooms'];
+  const asked = ['extendDynamicIndicator', ...rooms];
+  expect(lastCapabilities()).toEqual(expect.arrayContaining(asked));
+  expect(lastCapabilities().slice(-4)).toEqual(asked);
+  resetHarness();
+  // A breakout API refused at config: one smaller set, without the three, and the timer's extension stays
+  for (const refused of rooms) {
+    const flags = await configured({ refusedApis: [refused] });
+    expect(typeof window.zoomSdk[refused]).toBe('function');
+    expect(flags).toEqual({ ...ALL, ...NO_ROOMS });
+    expect(window.zoomSdk.config).toHaveBeenCalledTimes(2);
+    rooms.forEach((name) => expect(lastCapabilities()).not.toContain(name));
+    expect(lastCapabilities().at(-1)).toBe('extendDynamicIndicator');
+    expect(lastCapabilities()).toEqual(expect.arrayContaining(['shareApp', 'stopShareScreen', 'toggleParticipantMediaAudio', 'setDynamicIndicator']));
+    resetHarness();
+  }
+  // The extension refused: the rooms were asked for with it and go too; two smaller sets, and every other tier stays
+  const flags = await configured({ refusedApis: ['extendDynamicIndicator'] });
+  expect(typeof window.zoomSdk.extendDynamicIndicator).toBe('function');
+  expect(flags).toEqual({ ...ALL, ...NO_CONTROLS });
+  expect(window.zoomSdk.config).toHaveBeenCalledTimes(3);
+  asked.forEach((name) => expect(lastCapabilities()).not.toContain(name));
+  expect(lastCapabilities()).toEqual(expect.arrayContaining(['shareApp', 'stopShareScreen', 'toggleParticipantMediaAudio', 'setDynamicIndicator']));
+});
+
+test('a client object without the meeting controls\' methods does not support them, whatever config said', async () => {
+  window.zoomSdk = createZoomSdk();
+  delete window.zoomSdk.extendDynamicIndicator;
+  delete window.zoomSdk.openBreakoutRooms;
+  delete window.zoomSdk.closeBreakoutRooms;
+  render(<ZoomSdkProvider><Probe /></ZoomSdkProvider>);
+  await waitFor(() => expect(zoom.sdkConfigured).toBe(true));
+  expect(zoom.extendTimerSupported).toBe(false);
+  expect(zoom.createRoomsSupported).toBe(false);
+  expect(zoom.closeRoomsSupported).toBe(false);
+  expect(zoom.muteEveryoneSupported).toBe(true);
+  expect(zoom.dynamicIndicatorSupported).toBe(true);
+});
+
 test('an API that is never called is never asked for: a client that refuses it must not lose what is', async () => {
   await configured();
   expect(window.zoomSdk.config).toHaveBeenCalledTimes(1);
   for (const call of window.zoomSdk.config.mock.calls) {
     expect(call[0].capabilities).not.toContain('getEmojiConfiguration');
     expect(call[0].capabilities).not.toContain('shareComputerAudio');
+    // Rooms are created and opened as they are: nothing is configured, listed or listened to
+    for (const name of ['configureBreakoutRooms', 'getBreakoutRoomList', 'onBreakoutRoomChange', 'onExtendDynamicIndicator']) {
+      expect(call[0].capabilities).not.toContain(name);
+    }
   }
   resetHarness();
   // also in none of the smaller sets
@@ -167,37 +231,37 @@ test('the first set asked for has the reaction and participant-audio APIs', asyn
   ]));
 });
 
-test('the reaction APIs refused at config: two smaller sets, and everything before them stays, muting too', async () => {
+test('the reaction APIs refused at config: four smaller sets, and everything before them stays, muting too', async () => {
   const flags = await configured({ refusedApis: ['setEmojiReaction'] });
   expect(typeof window.zoomSdk.setEmojiReaction).toBe('function');
   expect(flags).toEqual({ ...ALL, reaction: false, shareScreen: false, ...NO_SHARE_APP });
-  expect(window.zoomSdk.config).toHaveBeenCalledTimes(3);
+  expect(window.zoomSdk.config).toHaveBeenCalledTimes(5);
   expect(lastCapabilities()).toContain('toggleParticipantMediaAudio');
   expect(lastCapabilities()).not.toContain('setEmojiReaction');
 });
 
-test('the participant-audio API refused at config: three smaller sets, reactions go with it, the waiting room stays', async () => {
+test('the participant-audio API refused at config: five smaller sets, reactions go with it, the waiting room stays', async () => {
   const flags = await configured({ refusedApis: ['toggleParticipantMediaAudio'] });
   expect(typeof window.zoomSdk.toggleParticipantMediaAudio).toBe('function');
-  expect(flags).toEqual({ ...ALL, reaction: false, mute: false, shareScreen: false, ...NO_SHARE_APP });
-  expect(window.zoomSdk.config).toHaveBeenCalledTimes(4);
+  expect(flags).toEqual({ ...ALL, reaction: false, ...NO_AUDIO, shareScreen: false, ...NO_SHARE_APP });
+  expect(window.zoomSdk.config).toHaveBeenCalledTimes(6);
   expect(lastCapabilities()).toContain('getWaitingRoomParticipants');
 });
 
 test('both new tiers and the waiting room refused: what the client had before is kept', async () => {
   const flags = await configured({ refusedApis: ['setEmojiReaction', 'toggleParticipantMediaAudio'], waitingRoomRefused: true });
-  expect(flags).toEqual({ ...ALL, reaction: false, mute: false, waitingRoom: false, shareScreen: false, ...NO_SHARE_APP });
-  expect(window.zoomSdk.config).toHaveBeenCalledTimes(5);
+  expect(flags).toEqual({ ...ALL, reaction: false, ...NO_AUDIO, waitingRoom: false, shareScreen: false, ...NO_SHARE_APP });
+  expect(window.zoomSdk.config).toHaveBeenCalledTimes(7);
 });
 
 test('a client that takes the core set only: every set is tried once, largest first, and nothing optional is supported', async () => {
   const flags = await configured({ refusedApis: ['getMeetingParticipants'] });
   expect(flags).toEqual({
-    chat: true, waitingRoom: false, indicator: false, rtmsStatus: false, invitation: false, reaction: false, mute: false,
+    chat: true, waitingRoom: false, indicator: false, rtmsStatus: false, invitation: false, reaction: false, ...NO_AUDIO,
     openUrl: true, shareScreen: false, collaborate: false, endCollaborate: false, ...NO_SHARE_APP,
   });
   const sizes = window.zoomSdk.config.mock.calls.map(([options]) => options.capabilities.length);
-  expect(sizes).toHaveLength(8);
+  expect(sizes).toHaveLength(10);
   expect(sizes).toEqual([...sizes].sort((a, b) => b - a));
 });
 
@@ -324,7 +388,7 @@ describe('whether this person shares their screen', () => {
     for (const refused of ['stopShareScreen', 'onShareScreen']) {
       const flags = await configured({ refusedApis: [refused] });
       expect(flags).toEqual({ ...ALL, ...NO_SHARE_APP });
-      expect(window.zoomSdk.config).toHaveBeenCalledTimes(2);
+      expect(window.zoomSdk.config).toHaveBeenCalledTimes(4);
       expect(lastCapabilities()).not.toContain('stopShareScreen');
       expect(lastCapabilities()).not.toContain('onShareScreen');
       expect(zoom.sharingScreen).toBe(false);

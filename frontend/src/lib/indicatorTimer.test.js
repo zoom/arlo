@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import {
-  createIndicatorTimer, isTimerMinutes, indicatorTimer, endTimerStoppedElsewhere,
+  createIndicatorTimer, isTimerMinutes, isTimerExtensionMinutes, indicatorTimer, endTimerStoppedElsewhere,
 } from './indicatorTimer';
 import { INDICATOR_GUESSES } from './dynamicIndicator';
 
@@ -152,6 +152,100 @@ describe('the timer a panel started on Zoom\'s indicator', () => {
     timer.start(1);
     timer.end('stopped');
     expect(timer.remainingSeconds()).toBe(0);
+  });
+
+  test('an extension is whole minutes from 1 to 60, and nothing else', () => {
+    for (const minutes of [1, 5, 60]) expect(isTimerExtensionMinutes(minutes)).toBe(true);
+    for (const minutes of [0, -1, 61, 120, 5.5, '5', NaN, Infinity, null, undefined, true, [5], {}]) expect(isTimerExtensionMinutes(minutes)).toBe(false);
+  });
+
+  test('extended: the end and the time that is left move by the same minutes, and it expires once, at the new end', () => {
+    const timer = createIndicatorTimer();
+    const ended = vi.fn();
+    const started = vi.fn();
+    timer.onEnd(ended);
+    timer.onStart(started);
+    timer.start(2);
+    vi.advanceTimersByTime(30 * 1000);
+    expect(timer.remainingSeconds()).toBe(90);
+    expect(timer.extend(5)).toBeTruthy();
+    expect(timer.remainingSeconds()).toBe(390);
+    // Still the same timer: nobody is told that one started or ended
+    expect(started).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(90 * 1000 + GRACE);
+    expect(timer.running()).toBe(true);
+    expect(ended).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(5 * 60 * 1000 - 1);
+    expect(timer.running()).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(timer.running()).toBe(false);
+    expect(ended.mock.calls).toEqual([['expired']]);
+  });
+
+  test('nothing to extend when no timer runs, and no length that is not one', () => {
+    const timer = createIndicatorTimer();
+    expect(timer.extend(5)).toBe(false);
+    expect(timer.running()).toBe(false);
+    expect(timer.remainingSeconds()).toBe(0);
+    timer.start(2);
+    for (const minutes of [0, -5, 61, 2.5, '5', NaN, null, undefined]) expect(timer.extend(minutes)).toBe(false);
+    expect(timer.remainingSeconds()).toBe(120);
+    const extended = timer.extend(5);
+    timer.end('stopped');
+    expect(timer.extend(5)).toBe(false);
+    expect(timer.takeBack(extended)).toBe(false);
+    // only what extend() gave is taken back: not a number of minutes, not something made up
+    timer.start(2);
+    for (const made of [5, null, undefined, {}, { minutes: 5 }, { minutes: 5, timer: 1 }]) expect(timer.takeBack(made)).toBe(false);
+    expect(timer.remainingSeconds()).toBe(120);
+  });
+
+  test('an extension taken back: the timer is as it was, and one whose time is then up ends as expired', () => {
+    const timer = createIndicatorTimer();
+    const ended = vi.fn();
+    timer.onEnd(ended);
+    timer.start(2);
+    const ten = timer.extend(10);
+    expect(timer.takeBack(ten)).toBe(true);
+    // once: the same extension is not taken back a second time
+    expect(timer.takeBack(ten)).toBe(false);
+    expect(timer.remainingSeconds()).toBe(120);
+    vi.advanceTimersByTime(2 * 60 * 1000 + GRACE);
+    expect(ended.mock.calls).toEqual([['expired']]);
+
+    timer.start(1);
+    const one = timer.extend(1);
+    vi.advanceTimersByTime(90 * 1000);
+    expect(timer.takeBack(one)).toBe(true);
+    expect(timer.remainingSeconds()).toBe(0);
+    vi.advanceTimersByTime(GRACE);
+    expect(timer.running()).toBe(false);
+    expect(ended.mock.calls).toEqual([['expired'], ['expired']]);
+  });
+
+  test('an extension is taken back only from the timer it was added to: not from one started since, or after a stop', () => {
+    const timer = createIndicatorTimer();
+    timer.start(5);
+    const old = timer.extend(3);
+    // another timer replaces it before Zoom's refusal of the extension arrives
+    timer.start(10);
+    expect(timer.takeBack(old)).toBe(false);
+    expect(timer.remainingSeconds()).toBe(600);
+    // its own extension is still its own
+    const own = timer.extend(2);
+    expect(timer.remainingSeconds()).toBe(720);
+    // stopped and started again with the same length: another timer all the same
+    timer.end('stopped');
+    timer.start(10);
+    expect(timer.takeBack(own)).toBe(false);
+    expect(timer.remainingSeconds()).toBe(600);
+    // and one whose time ran out
+    const late = timer.extend(1);
+    vi.advanceTimersByTime(11 * 60 * 1000 + GRACE);
+    expect(timer.running()).toBe(false);
+    timer.start(4);
+    expect(timer.takeBack(late)).toBe(false);
+    expect(timer.remainingSeconds()).toBe(240);
   });
 
   test('the panel has one', () => {

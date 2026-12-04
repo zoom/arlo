@@ -126,7 +126,8 @@ test('a typed question is answered as before; the picking model gets the request
   assert.ok(chosen[0].signal instanceof AbortSignal);
   assert.deepEqual(chosen[0].tools.map((tool) => tool.name), [
     'answer_from_meeting', 'answer_general', 'summarize_so_far', 'post_to_chat', 'admit_from_waiting_room', 'share_notes', 'stop_sharing_notes',
-    'close_notes_for_everyone', 'invite_everyone', 'open_notes_for_everyone', 'send_reaction', 'mute_participant', 'set_timer', 'stop_timer', 'stop_screen_share',
+    'close_notes_for_everyone', 'invite_everyone', 'open_notes_for_everyone', 'send_reaction', 'mute_participant', 'unmute_participant', 'mute_everyone',
+    'set_timer', 'extend_timer', 'stop_timer', 'stop_screen_share', 'pause_arlo', 'resume_arlo', 'remove_arlo', 'create_breakout_rooms', 'close_breakout_rooms',
   ]);
   assert.equal(typeof chosen[0].model, 'string');
 

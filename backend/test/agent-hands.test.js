@@ -83,7 +83,7 @@ test('an action goes to one panel, and its result is the outcome', async () => {
   assert.equal(s.live(), 0);
 
   // every code a panel may report is passed on; anything else is "the SDK failed"
-  assert.deepEqual([...RESULT_CODES], ['not_found', 'several_match', 'no_notes', 'sdk_error', 'unsupported', 'not_allowed', 'share_failed']);
+  assert.deepEqual([...RESULT_CODES], ['not_found', 'several_match', 'no_notes', 'sdk_error', 'unsupported', 'not_allowed', 'share_failed', 'not_running', 'not_opened']);
   for (const [code, expected] of [...RESULT_CODES].map((one) => [one, one]).concat([[undefined, 'sdk_error'], ['rm -rf', 'sdk_error'], [5, 'sdk_error']])) {
     const again = s.hands.run(M, POST);
     s.hands.result(M, ana.got.at(-1).data.actionId, 'user-ana', { ok: false, code });
@@ -420,15 +420,15 @@ test('what a panel announces: a Zoom role and the panel tools it can run, nothin
   assert.deepEqual(read({ zoomRole: 'host', can: all }), said('host', all));
   for (const name of all) assert.deepEqual(read({ zoomRole: 'attendee', can: [name] }), said('attendee', [name]));
   assert.deepEqual(read({ zoomRole: 'host', can: all.slice(0, 6).concat(all.slice(0, 6)) }).can, all.slice(0, 6));
-  // twelve names are taken, a thirteenth is not
-  assert.notEqual(read({ zoomRole: 'host', can: new Array(12).fill('post_to_chat') }), null);
+  // 24 names are taken, a 25th is not
+  assert.notEqual(read({ zoomRole: 'host', can: new Array(24).fill('post_to_chat') }), null);
   for (const bad of [
     null, undefined, 'host', [], ['host'],
     { zoomRole: 'host' }, { can: ['post_to_chat'] }, { zoomRole: 'host', can: 'post_to_chat' },
     { zoomRole: 5, can: [] }, { zoomRole: null, can: [] }, { zoomRole: 'h'.repeat(33), can: [] },
     { zoomRole: 'host', can: ['share_notes'] }, { zoomRole: 'host', can: ['answer_from_meeting'] },
     { zoomRole: 'host', can: ['post_to_chat', 'delete_everything'] }, { zoomRole: 'host', can: [5] }, { zoomRole: 'host', can: [null] },
-    { zoomRole: 'host', can: new Array(13).fill('post_to_chat') },
+    { zoomRole: 'host', can: new Array(25).fill('post_to_chat') },
     { zoomRole: 'host', can: ['post_to_chat'], userId: 'user-ana' }, { zoomRole: 'host', can: [], role: 'owner' },
   ]) {
     assert.equal(read(bad), null, JSON.stringify(bad));

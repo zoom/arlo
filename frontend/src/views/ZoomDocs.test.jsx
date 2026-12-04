@@ -362,11 +362,12 @@ describe('the hand "open_doc"', () => {
       can: [
         'post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant', 'open_issue', 'open_doc',
         'set_timer', 'stop_timer', 'open_notes_for_everyone', 'close_notes_for_everyone', 'stop_screen_share',
+        'unmute_participant', 'mute_everyone', 'extend_timer', 'create_breakout_rooms', 'close_breakout_rooms', 'pause_arlo', 'remove_arlo',
       ],
       state: { collaborate: false, sharingScreen: false, sharingArlo: false, timerRunning: false },
     }));
-    // all twelve: what the server takes at most
-    expect(lastHands().can).toHaveLength(12);
+    // The most a panel announces at once: nineteen, of the twenty-four the server takes
+    expect(lastHands().can).toHaveLength(19);
   });
 
   test('not announced when the settings do not say it is on, or the client cannot open URLs', async () => {

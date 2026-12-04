@@ -366,9 +366,14 @@
     }
   },
   {
-    "kind": "no_tool",
+    "kind": "tool",
     "said": "unmute Danny",
-    "expectTool": "none"
+    "expectTool": "unmute_participant",
+    "expectArgs": {
+      "name": {
+        "equals": "Danny"
+      }
+    }
   },
   {
     "kind": "non_request",
@@ -1576,5 +1581,204 @@
       "answer_from_meeting",
       "answer_general"
     ]
+  },
+  {
+    "kind": "tool",
+    "said": "let Farah Idris speak again, unmute her",
+    "expectTool": "unmute_participant",
+    "expectArgs": {
+      "name": {
+        "includes": [
+          "Farah"
+        ]
+      }
+    }
+  },
+  {
+    "kind": "no_tool",
+    "said": "unmute everyone",
+    "expectTool": "none"
+  },
+  {
+    "kind": "tool",
+    "said": "mute everyone",
+    "expectTool": "mute_everyone"
+  },
+  {
+    "kind": "tool",
+    "said": "can you mute the whole room, there is an echo",
+    "expectTool": "mute_everyone"
+  },
+  {
+    "kind": "ambiguous",
+    "said": "mute everyone except Tomasz",
+    "expectTool": [
+      "none",
+      "mute_everyone"
+    ]
+  },
+  {
+    "kind": "non_request",
+    "said": "everyone was muted when I joined, so I missed the intro",
+    "expectTool": "none"
+  },
+  {
+    "kind": "tool",
+    "said": "add five minutes to the timer",
+    "expectTool": "extend_timer",
+    "expectArgs": {
+      "minutes": {
+        "equals": 5
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "give us two more minutes on the timer",
+    "expectTool": "extend_timer",
+    "expectArgs": {
+      "minutes": {
+        "equals": 2
+      }
+    }
+  },
+  {
+    "kind": "state",
+    "said": "add two minutes",
+    "state": {
+      "notesShared": false,
+      "collaborate": false,
+      "sharingScreen": false,
+      "sharingArlo": false,
+      "timerRunning": true
+    },
+    "expectTool": "extend_timer",
+    "expectArgs": {
+      "minutes": {
+        "equals": 2
+      }
+    }
+  },
+  {
+    "kind": "non_request",
+    "said": "we added ten minutes to the agenda for questions",
+    "expectTool": "none"
+  },
+  {
+    "kind": "tool",
+    "said": "pause Arlo",
+    "expectTool": "pause_arlo"
+  },
+  {
+    "kind": "tool",
+    "said": "pause the transcript while we talk about salaries",
+    "expectTool": "pause_arlo"
+  },
+  {
+    "kind": "tool",
+    "said": "resume Arlo",
+    "expectTool": "resume_arlo"
+  },
+  {
+    "kind": "tool",
+    "said": "unpause the transcription",
+    "expectTool": "resume_arlo"
+  },
+  {
+    "kind": "tool",
+    "said": "remove Arlo from this meeting",
+    "expectTool": "remove_arlo"
+  },
+  {
+    "kind": "tool",
+    "said": "stop transcribing",
+    "expectTool": "remove_arlo"
+  },
+  {
+    "kind": "ambiguous",
+    "said": "stop Arlo",
+    "expectTool": [
+      "pause_arlo",
+      "remove_arlo"
+    ]
+  },
+  {
+    "kind": "state",
+    "said": "pause it",
+    "state": {
+      "notesShared": false,
+      "collaborate": false,
+      "sharingScreen": false,
+      "sharingArlo": false,
+      "timerRunning": true
+    },
+    "expectTool": [
+      "stop_timer",
+      "pause_arlo",
+      "none"
+    ],
+    "expectChoice": [
+      "stop_timer",
+      "pause_arlo"
+    ]
+  },
+  {
+    "kind": "non_request",
+    "said": "I had to pause the recording on my phone twice",
+    "expectTool": "none"
+  },
+  {
+    "kind": "tool",
+    "said": "create four breakout rooms",
+    "expectTool": "create_breakout_rooms",
+    "expectArgs": {
+      "count": {
+        "equals": 4
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "split us into 3 breakout rooms",
+    "expectTool": "create_breakout_rooms",
+    "expectArgs": {
+      "count": {
+        "equals": 3
+      }
+    }
+  },
+  {
+    "kind": "tool",
+    "said": "close the breakout rooms",
+    "expectTool": "close_breakout_rooms"
+  },
+  {
+    "kind": "tool",
+    "said": "bring everyone back from the breakout rooms",
+    "expectTool": "close_breakout_rooms"
+  },
+  {
+    "kind": "tool",
+    "said": "bring everyone back",
+    "expectTool": "close_breakout_rooms"
+  },
+  {
+    "kind": "state",
+    "said": "end it",
+    "state": {
+      "notesShared": false,
+      "collaborate": false,
+      "sharingScreen": false,
+      "sharingArlo": false,
+      "timerRunning": false,
+      "lastTool": "create_breakout_rooms",
+      "lastMinutes": 3
+    },
+    "expectTool": "close_breakout_rooms"
+  },
+  {
+    "kind": "non_request",
+    "said": "the breakout rooms last week were too short",
+    "expectTool": "none"
   }
 ]

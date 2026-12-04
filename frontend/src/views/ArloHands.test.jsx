@@ -23,8 +23,19 @@ const OPEN_NOTES = 'open_notes_for_everyone';
 // with the app share in the tier that goes first)
 const CLOSE_NOTES = 'close_notes_for_everyone';
 const STOP_SHARE = 'stop_screen_share';
-const HOST_HANDS = ['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant', ...TIMERS, OPEN_NOTES, CLOSE_NOTES, STOP_SHARE];
-const ATTENDEE_HANDS = ['post_to_chat', 'invite_everyone', 'send_reaction', ...TIMERS, OPEN_NOTES, CLOSE_NOTES, STOP_SHARE];
+// The meeting controls of 2026-12-04, announced after everything else. Asking someone to unmute and muting
+// everyone: the host or a co-host, with the participant-audio API. More time for a timer: anyone whose client took
+// extendDynamicIndicator beside the indicator's own APIs. Breakout rooms: the host or a co-host
+const AUDIO = ['unmute_participant', 'mute_everyone'];
+const EXTEND = 'extend_timer';
+const ROOMS = ['create_breakout_rooms', 'close_breakout_rooms'];
+// What can be done with this person's own stream while it is live: announced last, whatever the Zoom role
+const STREAM_LIVE = ['pause_arlo', 'remove_arlo'];
+const HOST_HANDS = [
+  'post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant', ...TIMERS, OPEN_NOTES, CLOSE_NOTES, STOP_SHARE,
+  ...AUDIO, EXTEND, ...ROOMS, ...STREAM_LIVE,
+];
+const ATTENDEE_HANDS = ['post_to_chat', 'invite_everyone', 'send_reaction', ...TIMERS, OPEN_NOTES, CLOSE_NOTES, STOP_SHARE, EXTEND, ...STREAM_LIVE];
 // What an owner's panel says about itself with its tools: nothing of Arlo's is open, shared or running
 const IDLE = { collaborate: false, sharingScreen: false, sharingArlo: false, timerRunning: false };
 const CHAT = { tool: 'post_to_chat', args: { message: 'The beta moves to March 3.' } };
@@ -110,7 +121,7 @@ describe('what the panel says it can do', () => {
     const sdk = createZoomSdk({ waitingRoomApis: false });
     await openAsOwner({ sdk });
     // The tiers asked for after the waiting room (muting, reactions) go with it
-    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: ['post_to_chat', 'invite_everyone', ...TIMERS, OPEN_NOTES, CLOSE_NOTES], state: IDLE }));
+    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: ['post_to_chat', 'invite_everyone', ...TIMERS, OPEN_NOTES, CLOSE_NOTES, ...STREAM_LIVE], state: IDLE }));
     // The rest of what the client accepts is kept: Zoom's indicator APIs are still asked for
     expect(sdk.config.mock.calls.at(-1)[0].capabilities).toContain('setDynamicIndicator');
     expect(sdk.config.mock.calls.at(-1)[0].capabilities).not.toContain('getWaitingRoomParticipants');
@@ -120,14 +131,18 @@ describe('what the panel says it can do', () => {
     const sdk = createZoomSdk({ waitingRoomRefused: true });
     expect(typeof sdk.admitParticipantFromWaitingRoom).toBe('function');
     await openAsOwner({ sdk });
-    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: ['post_to_chat', 'invite_everyone', ...TIMERS, OPEN_NOTES, CLOSE_NOTES], state: IDLE }));
+    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: ['post_to_chat', 'invite_everyone', ...TIMERS, OPEN_NOTES, CLOSE_NOTES, ...STREAM_LIVE], state: IDLE }));
     await settle();
     expect(hands()).toHaveLength(1);
   });
 
   test.each([
-    ['the reaction APIs', ['setEmojiReaction'], ['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'mute_participant', ...TIMERS, OPEN_NOTES, CLOSE_NOTES]],
-    ['the participant-audio API', ['toggleParticipantMediaAudio'], ['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', ...TIMERS, OPEN_NOTES, CLOSE_NOTES]],
+    ['the reaction APIs', ['setEmojiReaction'], ['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'mute_participant', ...TIMERS, OPEN_NOTES, CLOSE_NOTES, ...AUDIO, ...STREAM_LIVE]],
+    ['the participant-audio API', ['toggleParticipantMediaAudio'], ['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', ...TIMERS, OPEN_NOTES, CLOSE_NOTES, ...STREAM_LIVE]],
+    // The two tiers asked for last; muting everyone is in neither. The rooms were asked for with the timer's extension and go with it
+    ['more time for a timer', ['extendDynamicIndicator'], HOST_HANDS.filter((tool) => tool !== EXTEND && !ROOMS.includes(tool))],
+    // The rooms' own tier is the first to go, and nothing else goes with it: the timer can still be given more time
+    ['closing breakout rooms', ['closeBreakoutRooms'], HOST_HANDS.filter((tool) => !ROOMS.includes(tool))],
   ])('%s refused at config: what the client had before is still announced', async (_name, refusedApis, can) => {
     await openAsOwner({ sdk: createZoomSdk({ refusedApis }) });
     await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can, state: IDLE }));
@@ -141,8 +156,13 @@ describe('what the panel says it can do', () => {
     ['the chat', 'sendMessageToChat', HOST_HANDS.filter((tool) => tool !== 'post_to_chat')],
     ['the invitation', 'sendAppInvitationToAllParticipants', HOST_HANDS.filter((tool) => tool !== 'invite_everyone')],
     ['a reaction', 'setEmojiReaction', HOST_HANDS.filter((tool) => tool !== 'send_reaction')],
-    ['muting', 'toggleParticipantMediaAudio', HOST_HANDS.filter((tool) => tool !== 'mute_participant')],
-    ['the list of participants', 'getMeetingParticipants', HOST_HANDS.filter((tool) => tool !== 'mute_participant')],
+    ['muting', 'toggleParticipantMediaAudio', HOST_HANDS.filter((tool) => tool !== 'mute_participant' && !AUDIO.includes(tool))],
+    // Muting everyone needs no list of people
+    ['the list of participants', 'getMeetingParticipants', HOST_HANDS.filter((tool) => tool !== 'mute_participant' && tool !== 'unmute_participant')],
+    ['more time for a timer', 'extendDynamicIndicator', HOST_HANDS.filter((tool) => tool !== EXTEND)],
+    ['creating breakout rooms', 'createBreakoutRooms', HOST_HANDS.filter((tool) => tool !== 'create_breakout_rooms')],
+    ['opening breakout rooms', 'openBreakoutRooms', HOST_HANDS.filter((tool) => tool !== 'create_breakout_rooms')],
+    ['closing breakout rooms', 'closeBreakoutRooms', HOST_HANDS.filter((tool) => tool !== 'close_breakout_rooms')],
   ])('Zoom accepts the configuration and says it lacks %s: that tool is not announced', async (_name, api, can) => {
     await openAsOwner({ sdk: createZoomSdk({ unsupportedApis: [api] }) });
     await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can, state: IDLE }));
@@ -725,6 +745,6 @@ describe('a timer on Zoom\'s indicator', () => {
 
   test('a client without the indicator APIs announces no timer', async () => {
     await openAsOwner({ sdk: createZoomSdk({ unsupportedApis: ['setDynamicIndicator'] }) });
-    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: [...HOST_HANDS.slice(0, 5), OPEN_NOTES, CLOSE_NOTES, STOP_SHARE], state: IDLE }));
+    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: HOST_HANDS.filter((tool) => !TIMERS.includes(tool) && tool !== EXTEND), state: IDLE }));
   });
 });

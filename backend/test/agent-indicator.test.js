@@ -27,7 +27,7 @@ const NOTES = Object.freeze({
   summary: 'The Pelican launch moves to March.', decisions: ['Pelican ships in March'], actionItems: [], throughSeqNo: 1,
 });
 // What came with a request, a connector's answer or the notes: none of it may be in a public step, an indicator message or a log line
-const OF_A_REQUEST = /James|Danny|Lunch|4217|\b7 minute|Quokka|Pelican|SeCrEtDocId|zoom\.us|checkout|Safari|pricing|user-|Ana|Ben|Cy\b/;
+const OF_A_REQUEST = /James|Danny|Lunch|4217|\b7 minute|\b7 breakout|Quokka|Pelican|SeCrEtDocId|zoom\.us|checkout|Safari|pricing|user-|Ana|Ben|Cy\b/;
 
 const deferred = () => {
   let resolve;
@@ -50,9 +50,17 @@ const REQUESTS = {
   open_notes_for_everyone: ['open the notes for everyone', {}],
   send_reaction: ['send a thumbs up', { reaction: 'thumbs_up' }],
   mute_participant: ['Mute Danny', { name: 'Danny' }],
+  unmute_participant: ['Unmute Danny', { name: 'Danny' }],
+  mute_everyone: ['mute everyone', {}],
   set_timer: ['set a 7 minute timer', { minutes: 7 }],
+  extend_timer: ['add 7 minutes to the timer', { minutes: 7 }],
   stop_timer: ['stop the timer', {}],
   stop_screen_share: ['stop sharing my screen', {}],
+  pause_arlo: ['pause Arlo', {}],
+  resume_arlo: ['resume Arlo', {}],
+  remove_arlo: ['remove Arlo', {}],
+  create_breakout_rooms: ['create 7 breakout rooms', { count: 7 }],
+  close_breakout_rooms: ['close the breakout rooms', {}],
   open_issue: ['open issue 4217', { number: 4217, share: true }],
   github_list_issues: ['show the open issues about checkout', { query: 'checkout' }],
   github_get_issue: ['what does issue 4217 say', { number: 4217 }],
@@ -61,7 +69,7 @@ const REQUESTS = {
   zoom_find_meetings: ['which meetings did I have about pricing', { query: 'pricing' }],
   zoom_meeting_summary: ['what did we decide about pricing last week', { query: 'pricing' }],
 };
-const NEVER_ON_THE_INDICATOR = ['send_reaction', 'set_timer', 'stop_timer'];
+const NEVER_ON_THE_INDICATOR = ['send_reaction', 'set_timer', 'stop_timer', 'extend_timer', 'pause_arlo', 'resume_arlo', 'remove_arlo'];
 
 function setup(options = {}) {
   let clock = Date.UTC(2026, 11, 4, 10, 0, 0);
@@ -207,10 +215,11 @@ test('typed by an owner: a tool that changes the meeting is on the indicator of 
     assert.equal(OF_A_REQUEST.test(s.t.logged.join('\n')), false, `${name}: ${s.t.logged.join(' | ')}`);
     for (const step of Object.values(STEPS)) assert.equal(s.t.logged.join('\n').includes(step), false, name);
   }
-  // the tools that showed: every one that changes the meeting but a reaction and the timer
+  // the tools that showed: every one that changes the meeting but a reaction, the timer, and pausing, resuming or removing Arlo
   assert.deepEqual(shown, [
     'post_to_chat', 'admit_from_waiting_room', 'share_notes', 'stop_sharing_notes', 'close_notes_for_everyone', 'invite_everyone',
-    'open_notes_for_everyone', 'mute_participant', 'stop_screen_share', 'open_issue', 'zoom_save_notes',
+    'open_notes_for_everyone', 'mute_participant', 'unmute_participant', 'mute_everyone', 'stop_screen_share', 'create_breakout_rooms',
+    'close_breakout_rooms', 'open_issue', 'zoom_save_notes',
   ]);
 });
 

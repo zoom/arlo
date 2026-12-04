@@ -216,7 +216,7 @@ test('what the record, the sheet and the asker\'s panel say about a timer', () =
 });
 
 test('a host\'s panel can announce every panel tool there is at once', () => {
-  // eleven today; the server takes twelve names
-  assert.equal(PANEL_TOOL_NAMES.length, 11);
+  // nineteen today; the server takes 24 names
+  assert.equal(PANEL_TOOL_NAMES.length, 19);
   assert.deepEqual(readHandsAnnouncement({ zoomRole: 'host', can: [...PANEL_TOOL_NAMES] }), { zoomRole: 'host', can: [...PANEL_TOOL_NAMES], state: null, timeZone: null });
 });

@@ -58,7 +58,7 @@
  * from the words alone, and it never looks at the state.
  */
 const { isIssueNumber, onlyIssueIn } = require('../../lib/github');
-const { isTimerMinutes } = require('./texts');
+const { isTimerMinutes, isExtendMinutes } = require('./texts');
 
 const ASKERS = new Set(['owner', 'other']);
 const WHO_CAN_ASK = new Set(['owner', 'anyone']);
@@ -283,7 +283,98 @@ function spokenOpensNotes(said) {
   return NOTES_WORD.test(text) && !NEGATION.test(text);
 }
 
+// What a reaction is asked for with when it is said aloud. Fewer words than
+// REACTION_WORDS: an everyday word that is also a name or part of a remark
+// ("joy", "party", "love", "surprise", "celebrate") is none of them
+const SPOKEN_REACTION_WORDS = Object.freeze({
+  thumbs_up: 'thumbs?[ \\-]up',
+  clap: 'clap|claps|clapping|applause|round of applause',
+  heart: 'heart',
+  joy: 'laugh|laughing|laughter',
+  tada: 'tada',
+  open_mouth: 'wow',
+});
+// The words that are a request by themselves ("Arlo, thumbs up"). "Heart"
+// alone is not one ("a heart" and "heart emoji" are), and "wow" alone is a remark
+const SPOKEN_REACTION_ALONE = Object.freeze({
+  thumbs_up: '(?:(?:a|an|the) )?thumbs?[ \\-]up(?: (?:reaction|emoji))?',
+  clap: '(?:(?:a|an|the) )?(?:clap|applause|round of applause)(?: (?:reaction|emoji))?',
+  heart: '(?:a|the) heart(?: (?:reaction|emoji))?|heart (?:reaction|emoji)',
+  joy: '(?:(?:a|an|the) )?laugh(?: (?:reaction|emoji))?',
+  tada: '(?:(?:a|an|the) )?tada(?: (?:reaction|emoji))?',
+});
+const SPOKEN_REACTION_FORMS = Object.freeze(Object.fromEntries(Object.entries(SPOKEN_REACTION_WORDS).map(([reaction, said]) => {
+  const framed = `(?:send|give|do|add|react with|drop)(?: (?:us|me|them|everyone))?(?: (?:a|an|the))? (?:${said})(?: (?:reaction|emoji))?`;
+  const alone = SPOKEN_REACTION_ALONE[reaction];
+  return [reaction, new RegExp(`^(?:${framed}${alone === undefined ? '' : `|${alone}`})$`, 'u')];
+})));
+
+/**
+ * Whether a request an owner said aloud may send this reaction without the
+ * sheet. Stricter than the typed check (a word of the reaction anywhere):
+ * a transcript is full of those words in sentences that ask for nothing
+ * ("that deserves a thumbs up", "thumbs up if you can hear me", "I love that
+ * idea"). So the whole sentence, with only the polite words around it, must
+ * be "send / give / do / add / react with / drop (us / me / them / everyone)
+ * (a / an / the) <the reaction> (reaction / emoji)", or the reaction's words
+ * alone. Anything else gets the sheet.
+ */
+function spokenSendsReaction(said, reaction) {
+  if (typeof said !== 'string' || typeof reaction !== 'string' || !Object.prototype.hasOwnProperty.call(SPOKEN_REACTION_FORMS, reaction)) return false;
+  const { core, asked } = withoutLead(plain(said));
+  const tail = /(?:,? please)?[.!?]?$/u.exec(core)[0];
+  return isPoliteTail(tail, asked) && SPOKEN_REACTION_FORMS[reaction].test(core.slice(0, core.length - tail.length));
+}
+
 const STOP_TIMER_FORMS = Object.freeze(['stop', 'cancel', 'end'].flatMap((verb) => [`${verb} the timer`, `${verb} timer`]));
+
+// The whole of a request to mute everyone. Not "mute everyone except …"
+const MUTE_EVERYONE_FORMS = Object.freeze(['mute everyone', 'mute everybody', 'mute all']);
+// The whole of a request to pause Arlo. Short on purpose: "pause the timer",
+// "pause the recording" and "pause for five minutes" are not one
+const PAUSE_ARLO_FORMS = Object.freeze(['pause arlo', 'pause the transcript', 'pause transcription', 'pause the notes', 'pause']);
+const RESUME_ARLO_FORMS = Object.freeze(['resume arlo', 'resume the transcript', 'resume', 'unpause']);
+// The whole of a request to remove Arlo. Not "stop", "stop Arlo", "stop
+// transcribing" or "stop the transcript": each can mean pausing, and a
+// removal is not undone by asking again
+const REMOVE_ARLO_FORMS = Object.freeze(['remove arlo', 'remove arlo from the meeting', 'remove arlo from this meeting']);
+const CLOSE_ROOMS_FORMS = Object.freeze([
+  'close the breakout rooms', 'end the breakout rooms', 'bring everyone back from the breakout rooms', 'bring everyone back',
+]);
+
+// "5 more minutes" is read as "5 minutes"
+const MORE_BEFORE_UNIT = / more(?= (?:min|mins|minute|minutes|hour|hours)(?![\p{L}\p{N}_-]))/gu;
+// An amount of time to add, and one that says "more" ("5 more minutes", "5 minutes more")
+const MORE_AMOUNT = `(?:(?:${NUMBER}) more (?:min|mins|minute|minutes|hour|hours)|${AMOUNT} more)`;
+const SOME_AMOUNT = `(?:${MORE_AMOUNT}|${AMOUNT})`;
+// The whole of a request to add time to the timer. Sentences, not words: "add
+// 5 minutes to the timer if Ben agrees", "add 5 minutes to the agenda timer
+// discussion" and "extend Ben's timer by 5 minutes" have the same words and
+// ask for something else
+const MORE_TIME_FORMS = new RegExp(`^(?:${[
+  `(?:add|extend) ${SOME_AMOUNT} (?:to|on|onto) the timer`,
+  `add ${SOME_AMOUNT}`,
+  `extend the timer(?: by| for)? ${SOME_AMOUNT}`,
+  `${MORE_AMOUNT}(?: on the timer)?`,
+  `give (?:us|me) ${MORE_AMOUNT}(?: on the timer)?`,
+].join('|')})$`, 'u');
+
+/**
+ * Whether a typed or spoken request (plain()) adds exactly `minutes` to the
+ * timer and is nothing else: one of MORE_TIME_FORMS as a whole, with only the
+ * polite words around it ("?" only after "can you" and the like), and its one
+ * amount is `minutes` as minutesIn() reads it. Anything before, after or
+ * between ("if Ben agrees", "then mute everyone", "minus", "less") is not it.
+ */
+function asksForMoreTime(text, minutes) {
+  const { core, asked } = withoutLead(text);
+  const tail = /(?:,? please)?[.!?]?$/u.exec(core)[0];
+  if (!isPoliteTail(tail, asked)) return false;
+  const request = core.slice(0, core.length - tail.length);
+  if (!MORE_TIME_FORMS.test(request)) return false;
+  const said = minutesIn(request.replace(MORE_BEFORE_UNIT, ''));
+  return said.length === 1 && said[0] === minutes;
+}
 
 // Where the message stood in a typed request to post it: a character that is
 // in no cleaned text
@@ -398,6 +489,39 @@ function asksForTimer(text) {
  *                            nothing else
  *   stop_timer               the typed text is "stop / cancel / end (the)
  *                            timer" and nothing else but the polite words
+ *   extend_timer             the typed text as a whole is "add / extend
+ *                            <amount> to / on / onto the timer", "add
+ *                            <amount>", "extend the timer (by / for)
+ *                            <amount>", "<amount> more (on the timer)" or
+ *                            "give us / me <amount> more (on the timer)"
+ *                            (MORE_TIME_FORMS), with the polite words, and
+ *                            the amount is exactly the tool call's minutes
+ *                            (read as for set_timer; "5 more minutes" and "5
+ *                            minutes more" are "5 minutes"). The same words in
+ *                            another sentence ("add 5 minutes to the timer if
+ *                            Ben agrees", "add 5 minutes less to the timer",
+ *                            "add a 5 minute timer"): the sheet
+ *   mute_everyone            the typed text is "mute everyone", "mute
+ *                            everybody" or "mute all" and nothing else: "mute
+ *                            everyone except Danny" gets the sheet
+ *   unmute_participant       the typed text is "unmute <name>" and nothing
+ *                            else, the name as a whole, as for muting
+ *   pause_arlo               the typed text is "pause", "pause arlo", "pause
+ *                            the transcript", "pause transcription" or "pause
+ *                            the notes" and nothing else ("pause the timer",
+ *                            "don't pause": the sheet)
+ *   resume_arlo              "resume", "resume arlo", "resume the transcript"
+ *                            or "unpause" and nothing else
+ *   remove_arlo              "remove arlo", with "from the meeting" or "from
+ *                            this meeting" after it or not, and nothing else.
+ *                            "stop transcribing" and "stop the transcript" can
+ *                            mean a pause: the sheet
+ *   close_breakout_rooms     "close / end the breakout rooms" or "bring
+ *                            everyone back (from the breakout rooms)" and
+ *                            nothing else
+ *   create_breakout_rooms    never: Zoom replaces the rooms that exist and
+ *                            assigns people to the new ones, and only the
+ *                            sheet says so
  * These are the only words that run one of the stop and close tools without
  * the sheet. What a model worked out from the meeting's state ("stop the
  * notes" while the notes are open for everyone) is not the owner's own words:
@@ -454,9 +578,22 @@ function typedRequestCovers(typed, toolName, args) {
     return said.length > 0 && said.every((one) => one === minutes);
   }
   if (toolName === 'stop_timer') return isPlainRequest(text, STOP_TIMER_FORMS);
+  if (toolName === 'extend_timer') {
+    const { minutes } = args;
+    return isExtendMinutes(minutes) && asksForMoreTime(text, minutes);
+  }
+  if (toolName === 'mute_everyone') return isPlainRequest(text, MUTE_EVERYONE_FORMS);
+  if (toolName === 'unmute_participant') {
+    const name = nameOf(args.name);
+    return name !== null && isPlainRequest(text, [`unmute ${name}`]);
+  }
+  if (toolName === 'pause_arlo') return isPlainRequest(text, PAUSE_ARLO_FORMS);
+  if (toolName === 'resume_arlo') return isPlainRequest(text, RESUME_ARLO_FORMS);
+  if (toolName === 'remove_arlo') return isPlainRequest(text, REMOVE_ARLO_FORMS);
+  if (toolName === 'close_breakout_rooms') return isPlainRequest(text, CLOSE_ROOMS_FORMS);
   return false;
 }
 
 module.exports = {
-  decide, panelMayAsk, voiceIsHeard, typedRequestCovers, spokenOpensNotes, minutesIn,
+  decide, panelMayAsk, voiceIsHeard, typedRequestCovers, spokenOpensNotes, spokenSendsReaction, minutesIn,
 };

@@ -249,16 +249,19 @@ test('open_doc is a hand and no tool: announced and run only where notes are sav
   // the flag is off in this process: the name is not one, and the announcement is refused as a whole
   assert.equal(readHandsAnnouncement({ zoomRole: 'attendee', can: ['post_to_chat', 'open_doc'] }), null);
   assert.equal(readHandsAnnouncement({ zoomRole: 'attendee', can: ['open_doc'] }, { zoomDocs: false }), null);
-  // a host's panel with everything announces twelve names, and all twelve are taken
-  const twelve = [
+  // a host's panel with everything announces twenty names, and all twenty are taken
+  const all = [
     'post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'open_notes_for_everyone', 'close_notes_for_everyone', 'send_reaction',
-    'mute_participant', 'open_issue', 'set_timer', 'stop_timer', 'stop_screen_share', 'open_doc',
+    'mute_participant', 'unmute_participant', 'mute_everyone', 'open_issue', 'set_timer', 'extend_timer', 'stop_timer', 'stop_screen_share',
+    'pause_arlo', 'resume_arlo', 'remove_arlo', 'create_breakout_rooms', 'close_breakout_rooms', 'open_doc',
   ];
-  assert.equal(twelve.length, 12);
-  assert.deepEqual([...twelve].sort(), [...handNames(ON)].sort());
-  assert.deepEqual(readHandsAnnouncement({ zoomRole: 'host', can: twelve }, ON), { zoomRole: 'host', can: twelve, state: null, timeZone: null });
-  assert.equal(readHandsAnnouncement({ zoomRole: 'host', can: [...twelve, 'post_to_chat'] }, ON), null);
-  assert.equal(readHandsAnnouncement({ zoomRole: 'host', can: [...twelve.slice(0, 11), 'zoom_save_notes'] }, ON), null);
+  assert.equal(all.length, 20);
+  assert.deepEqual([...all].sort(), [...handNames(ON)].sort());
+  assert.deepEqual(readHandsAnnouncement({ zoomRole: 'host', can: all }, ON), { zoomRole: 'host', can: all, state: null, timeZone: null });
+  // 24 names at most
+  assert.notEqual(readHandsAnnouncement({ zoomRole: 'host', can: [...all, ...all.slice(0, 4)] }, ON), null);
+  assert.equal(readHandsAnnouncement({ zoomRole: 'host', can: [...all, ...all.slice(0, 5)] }, ON), null);
+  assert.equal(readHandsAnnouncement({ zoomRole: 'host', can: [...all.slice(0, 11), 'zoom_save_notes'] }, ON), null);
   // the panel reports as for opening an issue
   assert.equal(RESULT_CODES.includes('share_failed'), true);
 });

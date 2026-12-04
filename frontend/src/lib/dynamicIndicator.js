@@ -109,7 +109,9 @@ export const INDICATOR_TEXT = Object.freeze({
  * What Arlo just did, by the tool of the action. Never who or what: "someone",
  * "a participant", "an issue". A tool that is not here has no such state (a
  * reaction is seen as it is; an answer or a summary is the asker's own; a
- * timer is on the indicator itself).
+ * timer is on the indicator itself, also when time is added to it; Arlo
+ * paused is the indicator's own "Arlo is paused", and resumed or removed is
+ * seen there too). Unmuting is "asked": Zoom asks that person first.
  */
 export const DID_TEXT = Object.freeze({
   post_to_chat: 'Arlo posted to the chat',
@@ -122,6 +124,10 @@ export const DID_TEXT = Object.freeze({
   stop_sharing_notes: 'Arlo stopped sharing the notes',
   close_notes_for_everyone: 'Arlo closed the notes for everyone',
   stop_screen_share: 'Arlo stopped the screen share',
+  unmute_participant: 'Arlo asked a participant to unmute',
+  mute_everyone: 'Arlo muted everyone',
+  create_breakout_rooms: 'Arlo opened breakout rooms',
+  close_breakout_rooms: 'Arlo closed the breakout rooms',
 });
 
 /**
@@ -134,7 +140,8 @@ export const DID_TEXT = Object.freeze({
  * length ("Muting Ben", "Opening issue #42", "Starting a 5 minute timer") is
  * not here, and neither is anything else the server might send. For such a
  * step the server also names the one without its variable part
- * (`publicStep`: "Muting someone", "Opening an issue", "Starting a timer"),
+ * (`publicStep`: "Muting someone", "Opening an issue", "Starting a timer",
+ * "Asking someone to unmute", "Adding time to the timer", "Creating breakout rooms"),
  * which is here; with neither, the indicator says "Arlo is thinking…".
  * Everyone reads the indicator, so nothing of a request ever reaches it;
  * what was said aloud everyone heard, and these sentences say no more than
@@ -167,6 +174,14 @@ export const STEP_TEXT = Object.freeze(Object.fromEntries([
   'Starting a timer',
   'Opening the Zoom Doc',
   'Posting the notes link to the chat',
+  'Asking someone to unmute',
+  'Muting everyone',
+  'Adding time to the timer',
+  'Pausing Arlo',
+  'Resuming Arlo',
+  'Removing Arlo',
+  'Creating breakout rooms',
+  'Closing the breakout rooms',
 ].map((step) => [step, step])));
 
 const stepText = (step) => (typeof step === 'string' && Object.prototype.hasOwnProperty.call(STEP_TEXT, step) ? STEP_TEXT[step] : null);

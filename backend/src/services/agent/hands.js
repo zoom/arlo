@@ -1,8 +1,9 @@
 /**
  * The hands: what Arlo can only do through the Zoom Apps SDK (post to the
  * meeting chat, admit someone from the waiting room, invite everyone to open
- * the app, send a reaction, mute someone, open an issue in the browser and
- * bring up the share dialog) is sent to an owner's open panel as an action;
+ * the app, send a reaction, mute someone or everyone, ask someone to unmute,
+ * a timer, breakout rooms, pausing, resuming or removing Arlo, open an issue
+ * in the browser and bring up the share dialog) is sent to an owner's open panel as an action;
  * the panel runs it and reports the result.
  *
  * WHOSE PANEL. An action runs only on a panel of the owner who typed the
@@ -37,10 +38,14 @@
  * run(meetingId, { tool, args, userId }) picks one panel:
  *   - its user is `userId`, who is an owner of the meeting now, and it listed
  *     the tool;
- *   - for a tool that needs a host (`admit_from_waiting_room`,
- *     `mute_participant`: `needsHost` in the tool table) its Zoom role is
- *     host or co-host;
+ *   - for a tool that needs a host (`needsHost` in the tool table: admitting,
+ *     muting one or everyone, asking to unmute, creating and closing breakout
+ *     rooms) its Zoom role is host or co-host;
  *   - of several, the one connected longest.
+ * Pausing, resuming and removing Arlo are per stream: a panel lists
+ * `pause_arlo`, `resume_arlo` or `remove_arlo` only while its own stream can
+ * be paused, resumed or removed, and announces again when that changes. So
+ * "it listed the tool" is all that is asked here for them too.
  * It sends { type: 'arlo.action', data: { meetingId, actionId, tool, args } }
  * and waits for result(), which the route POST …/arlo/actions/:actionId/result
  * calls for the signed-in user who reports. Resolves to
@@ -85,7 +90,8 @@ const { isTimeZone } = require('../../lib/timeZone');
 
 const MAX_ID_CHARS = 256;
 const MAX_ROLE_CHARS = 32;
-const MAX_ANNOUNCED_TOOLS = 12;
+// Nineteen panel tools and `open_doc` today
+const MAX_ANNOUNCED_TOOLS = 24;
 // What a panel may say is running on it: these four, each true or false, and nothing else
 const STATE_KEYS = Object.freeze(['collaborate', 'sharingScreen', 'sharingArlo', 'timerRunning']);
 // Zoom roles an announcement may carry; any other is an attendee's
@@ -94,7 +100,13 @@ const ZOOM_ROLES = new Set(['host', 'coHost', 'attendee', 'panelist']);
 const MAY_ADMIT = new Set(['host', 'coHost']);
 // What a panel may report when it did not do it
 // 'share_failed': an issue was opened and the share dialog was not (open_issue)
-const RESULT_CODES = Object.freeze(['not_found', 'several_match', 'no_notes', 'sdk_error', 'unsupported', 'not_allowed', 'share_failed']);
+// 'not_running': the panel found nothing to do it to (no timer of its own to
+// add time to, extend_timer; Zoom says the breakout rooms are not open,
+// close_breakout_rooms)
+// 'not_opened': the breakout rooms were created and not opened (create_breakout_rooms)
+const RESULT_CODES = Object.freeze([
+  'not_found', 'several_match', 'no_notes', 'sdk_error', 'unsupported', 'not_allowed', 'share_failed', 'not_running', 'not_opened',
+]);
 // What a panel does that no tool of the table is: the second half of a server's tool
 const OPEN_DOC = 'open_doc';
 const HAND_ONLY = Object.freeze([OPEN_DOC]);
@@ -139,7 +151,7 @@ function readPanelState(value) {
  * What a panel announced, rebuilt: { zoomRole, can, state, timeZone }, or
  * null when it is not an announcement: fields other than `zoomRole`, `can`
  * and (optional) `state` and `timeZone`, a role that is not a short string, a
- * list with more than twelve entries or with anything that is not a panel
+ * list with more than 24 entries or with anything that is not a panel
  * tool's name (or `open_doc` where the deployment has it), or a `state` that
  * is not exactly four booleans (readPanelState). Refused as a whole, never
  * cleaned up. `state` is null when the panel sent none. `timeZone` is the

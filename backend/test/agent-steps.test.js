@@ -32,6 +32,14 @@ test('the steps are a fixed table of short sentences', () => {
     endingSharing: 'Ending note sharing',
     stoppingScreenShare: 'Stopping the screen share',
     closingNotes: 'Closing the notes for everyone',
+    askingToUnmute: 'Asking someone to unmute',
+    mutingEveryone: 'Muting everyone',
+    addingTime: 'Adding time to the timer',
+    pausingArlo: 'Pausing Arlo',
+    resumingArlo: 'Resuming Arlo',
+    removingArlo: 'Removing Arlo',
+    creatingRooms: 'Creating breakout rooms',
+    closingRooms: 'Closing the breakout rooms',
   });
   assert.equal(Object.isFrozen(STEPS), true);
   assert.equal(MAX_STEP_CHARS, 120);
@@ -41,9 +49,9 @@ test('the steps are a fixed table of short sentences', () => {
 // fixed sentences it is, and never the name, number or length that came with
 // the request.
 
-test('the fixed steps are the table\'s sentences and nothing else: 23, each under 40 characters', () => {
+test('the fixed steps are the table\'s sentences and nothing else: 31, each under 40 characters', () => {
   assert.deepEqual([...FIXED_STEPS].sort(), Object.values(STEPS).sort());
-  assert.equal(FIXED_STEPS.length, 23);
+  assert.equal(FIXED_STEPS.length, 31);
   assert.equal(Object.isFrozen(FIXED_STEPS), true);
   for (const step of FIXED_STEPS) {
     assert.equal(step.length < 40, true, step);
@@ -69,9 +77,17 @@ test('the public step of every tool in the table is one fixed sentence, whatever
     open_notes_for_everyone: 'Opening the notes for everyone',
     send_reaction: 'Sending a reaction',
     mute_participant: 'Muting someone',
+    unmute_participant: 'Asking someone to unmute',
+    mute_everyone: 'Muting everyone',
     set_timer: 'Starting a timer',
+    extend_timer: 'Adding time to the timer',
     stop_timer: 'Stopping the timer',
     stop_screen_share: 'Stopping the screen share',
+    pause_arlo: 'Pausing Arlo',
+    resume_arlo: 'Resuming Arlo',
+    remove_arlo: 'Removing Arlo',
+    create_breakout_rooms: 'Creating breakout rooms',
+    close_breakout_rooms: 'Closing the breakout rooms',
     close_notes_for_everyone: 'Closing the notes for everyone',
     open_issue: 'Opening an issue',
     github_list_issues: 'Looking at GitHub issues',
@@ -111,13 +127,13 @@ test('the public step of every tool in the table is one fixed sentence, whatever
   }
 });
 
-test('the step a typed request puts on the indicator: the tool\'s public step, and none for a reaction or a timer', () => {
+test('the step a typed request puts on the indicator: the tool\'s public step, and none for a reaction, a timer, or pausing, resuming or removing Arlo', () => {
   for (const name of ALL_TOOL_NAMES) {
-    const none = ['send_reaction', 'set_timer', 'stop_timer'].includes(name);
+    const none = ['send_reaction', 'set_timer', 'stop_timer', 'extend_timer', 'pause_arlo', 'resume_arlo', 'remove_arlo'].includes(name);
     assert.equal(indicatorToolStep(name), none ? null : publicToolStep(name), name);
   }
-  // the three are tools that change the meeting: they are left out by name, not by the table's flag
-  for (const name of ['send_reaction', 'set_timer', 'stop_timer']) assert.equal(getTool(name).changesMeeting, true, name);
+  // all of them are tools that change the meeting: they are left out by name, not by the table's flag
+  for (const name of ['send_reaction', 'set_timer', 'stop_timer', 'extend_timer', 'pause_arlo', 'resume_arlo', 'remove_arlo']) assert.equal(getTool(name).changesMeeting, true, name);
 });
 
 test('each tool has its step; a tool without one, or something that is not a tool, has none', () => {
@@ -171,9 +187,10 @@ test('the tools that need a host\'s panel are the same in the tool table and in 
   const { NEEDS_HOST_PANEL, noHands, REACTIONS, REACTION_NAMES } = require('../src/services/agent/texts');
   assert.deepEqual([...NEEDS_HOST_PANEL].sort(), [...HOST_TOOL_NAMES].sort());
   for (const name of PANEL_TOOL_NAMES) {
-    const expected = HOST_TOOL_NAMES.includes(name)
-      ? 'Arlo needs the host\'s panel for that.'
-      : (name === 'post_to_chat' ? 'Open Arlo to let it post in the chat.' : 'Open Arlo to let it do that.');
+    let expected = name === 'post_to_chat' ? 'Open Arlo to let it post in the chat.' : 'Open Arlo to let it do that.';
+    if (HOST_TOOL_NAMES.includes(name)) expected = 'Arlo needs the host\'s panel for that.';
+    // pause is per stream: only the panel of someone whose own stream it is can
+    if (['pause_arlo', 'resume_arlo', 'remove_arlo'].includes(name)) expected = 'Only someone whose own Arlo is transcribing can do that, from their panel.';
     assert.equal(noHands(name), expected, name);
   }
   // an answer or a summary is posted through the chat

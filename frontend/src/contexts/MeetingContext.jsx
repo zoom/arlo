@@ -1028,16 +1028,20 @@ export function MeetingProvider({ children }) {
     return () => clearTimeout(timer);
   }, [faultCode, zoomSdk, requestRtms]);
 
+  // Stop, pause and resume answer true once Zoom took the request (which is
+  // not yet the state: see requestRtms), false when nothing was asked or Zoom
+  // refused. The status line does not read the answer; Arlo's own Pause,
+  // Resume and Remove report it (ArloContext, lib/arloActions.js).
   const stopRTMS = useCallback(async () => {
     const current = rtmsRef.current;
-    if (!zoomSdk || isRtmsBusy(current) || !isRtmsActive(current)) return;
-    await requestRtms('stop');
+    if (!zoomSdk || isRtmsBusy(current) || !isRtmsActive(current)) return false;
+    return requestRtms('stop');
   }, [zoomSdk, requestRtms]);
 
   const pauseRTMS = useCallback(async () => {
     const current = rtmsRef.current;
-    if (!zoomSdk || isRtmsBusy(current) || current.phase !== 'active') return;
-    await requestRtms('pause');
+    if (!zoomSdk || isRtmsBusy(current) || current.phase !== 'active') return false;
+    return requestRtms('pause');
   }, [zoomSdk, requestRtms]);
 
   // `pausedOnServer`: the server reports a pause this client was not told
@@ -1050,12 +1054,13 @@ export function MeetingProvider({ children }) {
   const resumeRTMS = useCallback(async ({ pausedOnServer = false } = {}) => {
     const current = rtmsRef.current;
     const onServerOnly = pausedOnServer === true && current.phase === 'active';
-    if (!zoomSdk || isRtmsBusy(current) || !(current.phase === 'paused' || onServerOnly)) return;
+    if (!zoomSdk || isRtmsBusy(current) || !(current.phase === 'paused' || onServerOnly)) return false;
     const accepted = await requestRtms('resume');
-    if (!onServerOnly || !accepted) return;
+    if (!onServerOnly || !accepted) return accepted;
     // No phase change will clear it
     if (localActionRef.current === 'resume') localActionRef.current = null;
     postTimelineStatus('rtms_resumed');
+    return true;
   }, [zoomSdk, requestRtms, postTimelineStatus]);
 
   // Start/Stop RTMS via backend REST API (calls Zoom's participant REST API)

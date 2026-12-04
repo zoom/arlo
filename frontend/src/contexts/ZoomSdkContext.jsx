@@ -112,6 +112,29 @@ const SHARE_APP_CAPABILITIES = [
   'onShareScreen',
 ];
 
+// The meeting controls of 2026-12-04, through an owner's panel
+// (lib/arloActions.js, with the calls and what is guessed about them in
+// lib/meetingControls.js). The names are the strings of Zoom's `Apis` type,
+// and only what is called is asked for. Two tiers, the newest:
+//
+// More time for a timer that runs ("Arlo, add five minutes":
+// `extendDynamicIndicator`, desktop 5.17.5). A tier of its own, so an app
+// whose Marketplace configuration has no breakout rooms keeps it.
+const TIMER_EXTENSION_CAPABILITIES = [
+  'extendDynamicIndicator',
+];
+
+// Breakout rooms, created and opened in one go and closed again
+// (`createBreakoutRooms` and `openBreakoutRooms`, desktop 5.8.6;
+// `closeBreakoutRooms`; host and co-host only). A tier of its own and the
+// first to go: a client or a Marketplace configuration that does not list
+// them keeps every tier above, the timer's extension too.
+const BREAKOUT_ROOM_CAPABILITIES = [
+  'createBreakoutRooms',
+  'openBreakoutRooms',
+  'closeBreakoutRooms',
+];
+
 // Check if running outside Zoom - evaluated dynamically
 const checkIsTestMode = () => !window.zoomSdk || window.location.search.includes('test=true');
 
@@ -167,6 +190,14 @@ export function ZoomSdkProvider({ children }) {
   const [endCollaborateSupported, setEndCollaborateSupported] = useState(false);
   // The same for stopShareScreen: ending this person's own screen share
   const [stopShareSupported, setStopShareSupported] = useState(false);
+  // The same for toggleParticipantMediaAudio alone (muting everyone needs no
+  // list of people), for extendDynamicIndicator beside the indicator's own two
+  // (more time for a timer), for createBreakoutRooms with openBreakoutRooms
+  // (rooms are created only where they can be opened), and for closeBreakoutRooms
+  const [muteEveryoneSupported, setMuteEveryoneSupported] = useState(false);
+  const [extendTimerSupported, setExtendTimerSupported] = useState(false);
+  const [createRoomsSupported, setCreateRoomsSupported] = useState(false);
+  const [closeRoomsSupported, setCloseRoomsSupported] = useState(false);
   // Whether this person shares their screen, as far as Zoom's onShareScreen
   // told this panel (lib/screenShare.js, with what is guessed there). false
   // is "not known": a share that began before the panel loaded is not seen
@@ -201,11 +232,15 @@ export function ZoomSdkProvider({ children }) {
         // Try the largest set first, then fall back step by step to the core set.
         // Each step drops the tier added last, so a client (or a Marketplace
         // configuration) that lacks the newest keeps everything it had before.
-        // Every step is one more config attempt: eight at most.
+        // Every step is one more config attempt: ten at most.
         const upToWaitingRoom = [...CORE_CAPABILITIES, ...OPTIONAL_CAPABILITIES, ...RTMS_STATUS_CAPABILITIES, ...DYNAMIC_INDICATOR_CAPABILITIES, ...WAITING_ROOM_CAPABILITIES];
         const upToShareScreen = [...upToWaitingRoom, ...PARTICIPANT_AUDIO_CAPABILITIES, ...REACTION_CAPABILITIES, ...SHARE_SCREEN_CAPABILITIES];
+        const upToShareApp = [...upToShareScreen, ...SHARE_APP_CAPABILITIES];
+        const upToTimerExtension = [...upToShareApp, ...TIMER_EXTENSION_CAPABILITIES];
         const capabilitySets = [
-          [...upToShareScreen, ...SHARE_APP_CAPABILITIES],
+          [...upToTimerExtension, ...BREAKOUT_ROOM_CAPABILITIES],
+          upToTimerExtension,
+          upToShareApp,
           upToShareScreen,
           [...upToWaitingRoom, ...PARTICIPANT_AUDIO_CAPABILITIES],
           upToWaitingRoom,
@@ -273,6 +308,10 @@ export function ZoomSdkProvider({ children }) {
         setShareAppEventSupported(usable('shareApp') && usable('onShareApp'));
         setEndCollaborateSupported(usable('startCollaborate') && usable('endCollaborate'));
         setStopShareSupported(usable('stopShareScreen'));
+        setMuteEveryoneSupported(usable('toggleParticipantMediaAudio'));
+        setExtendTimerSupported(indicatorAccepted && usable('extendDynamicIndicator'));
+        setCreateRoomsSupported(usable('createBreakoutRooms') && usable('openBreakoutRooms'));
+        setCloseRoomsSupported(usable('closeBreakoutRooms'));
         setSdkConfigured(true);
         setIsTestModeState(false); // Definitely not in test mode if SDK configured
 
@@ -460,11 +499,15 @@ export function ZoomSdkProvider({ children }) {
     shareAppEventSupported,
     endCollaborateSupported,
     stopShareSupported,
+    muteEveryoneSupported,
+    extendTimerSupported,
+    createRoomsSupported,
+    closeRoomsSupported,
     sharingScreen,
     noteScreenShareStopped,
     inCollaborate,
     isTestMode: isTestModeState,
-  }), [endCollaborateSupported, stopShareSupported, sharingScreen, noteScreenShareStopped, shareAppSupported, shareAppEventSupported, collaborateSupported, inCollaborate, openUrlSupported, shareScreenSupported, invitationSupported, reactionSupported, muteSupported, waitingRoomSupported, zoomSdk, sdkConfigured, sdkError, runningContext, meetingContext, userContext, isGuest, rtmsStatusSupported, dynamicIndicatorSupported, chatSupported, isTestModeState]);
+  }), [muteEveryoneSupported, extendTimerSupported, createRoomsSupported, closeRoomsSupported, endCollaborateSupported, stopShareSupported, sharingScreen, noteScreenShareStopped, shareAppSupported, shareAppEventSupported, collaborateSupported, inCollaborate, openUrlSupported, shareScreenSupported, invitationSupported, reactionSupported, muteSupported, waitingRoomSupported, zoomSdk, sdkConfigured, sdkError, runningContext, meetingContext, userContext, isGuest, rtmsStatusSupported, dynamicIndicatorSupported, chatSupported, isTestModeState]);
 
   return (
     <ZoomSdkContext.Provider value={contextValue}>

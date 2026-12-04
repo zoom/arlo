@@ -119,10 +119,12 @@ test('a speaker is an owner by participant id and nothing else: never by a name,
 test('which tools a verified owner\'s voice runs without the sheet is in the tool table', () => {
   const spoken = listTools(ON).filter((tool) => tool.spoken === true).map((tool) => tool.name);
   assert.deepEqual(spoken, [
-    'answer_from_meeting', 'answer_general', 'summarize_so_far', 'share_notes', 'stop_sharing_notes', 'close_notes_for_everyone', 'open_notes_for_everyone', 'set_timer',
-    'stop_timer', 'stop_screen_share', 'open_issue', 'github_list_issues', 'github_get_issue', 'zoom_find_meetings', 'zoom_meeting_summary',
+    'answer_from_meeting', 'answer_general', 'summarize_so_far', 'share_notes', 'stop_sharing_notes', 'close_notes_for_everyone', 'open_notes_for_everyone',
+    // their own reaction, from their own panel (owner's decision 2026-12-02)
+    'send_reaction', 'set_timer', 'extend_timer', 'stop_timer', 'stop_screen_share', 'pause_arlo', 'open_issue', 'github_list_issues', 'github_get_issue', 'zoom_find_meetings', 'zoom_meeting_summary',
   ]);
-  for (const name of ['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant', 'github_create_issue', 'zoom_save_notes']) {
+  for (const name of ['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'mute_participant', 'unmute_participant', 'mute_everyone', 'resume_arlo',
+    'remove_arlo', 'create_breakout_rooms', 'close_breakout_rooms', 'github_create_issue', 'zoom_save_notes']) {
     assert.notEqual(getTool(name, ON).spoken, true, name);
   }
 });
@@ -223,13 +225,14 @@ test('what a model made of the words must be in the words: a timer of another le
 
 // --- what keeps the sheet, whoever spoke ---
 
-test('posting, muting, admitting, inviting, reacting, creating an issue and saving a doc keep the sheet for a verified owner', async () => {
+test('posting, muting, admitting, inviting, creating an issue and saving a doc keep the sheet for a verified owner; a reaction only when its word was not said', async () => {
   const asks = [
     ['post_to_chat', { message: 'We ship on Friday' }, 'Arlo, post we ship on Friday to the chat'],
     ['mute_participant', { name: 'Ben' }, 'Arlo, mute Ben'],
     ['admit_from_waiting_room', { name: 'Priya' }, 'Arlo, let Priya in'],
     ['invite_everyone', {}, 'Arlo, invite everyone'],
-    ['send_reaction', { reaction: 'thumbs_up' }, 'Arlo, send a thumbs up'],
+    // a reaction whose word is in the sentence is sent at once (test/agent-meeting-controls.test.js)
+    ['send_reaction', { reaction: 'thumbs_up' }, 'Arlo, react to that'],
     ['github_create_issue', { title: 'Checkout fails' }, 'Arlo, create an issue: checkout fails'],
     ['zoom_save_notes', { then: 'show' }, 'Arlo, open the notes as a doc'],
   ];

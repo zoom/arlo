@@ -72,7 +72,8 @@
  *      that changes the meeting runs for an owner's typed request only when
  *      what it would do is in what the owner typed (typedRequestCovers,
  *      read from the cleaned request the model was given); otherwise the
- *      owner gets the sheet too.
+ *      owner gets the sheet too. Creating breakout rooms always gets the
+ *      sheet, whoever typed what (ALWAYS_SHEET), as a Zoom Doc does.
  *   4. A typed request that only reads (an answer, a summary) runs and its
  *      text is returned to the caller, private to the asker.
  *   5. A spoken request that only reads: the text is written first, cleaned,
@@ -289,15 +290,15 @@ const { issueUrl } = require('../../lib/github');
 const { hasNotes, notesToText, cutText } = require('../../lib/notesText');
 const { isDocTitle, isZoomDocUrl, defaultTitle } = require('../connectors/zoom');
 const {
-  decide, panelMayAsk, voiceIsHeard, typedRequestCovers, spokenOpensNotes,
+  decide, panelMayAsk, voiceIsHeard, typedRequestCovers, spokenOpensNotes, spokenSendsReaction,
 } = require('./policy');
 const { approvalMessageData, CHOICE_OPTION_IDS } = require('../approvals');
 const {
-  TOOL_TEXTS, NOT_UNDERSTOOD_LABEL, CHAT_PREFIX, isTimerMinutes, chatText, cleanLine, noHands, TOO_MANY_WAITING_LABEL,
+  TOOL_TEXTS, NOT_UNDERSTOOD_LABEL, CHAT_PREFIX, isTimerMinutes, isExtendMinutes, isRoomCount, ROOMS_NOT_OPENED, chatText, cleanLine, noHands, TOO_MANY_WAITING_LABEL,
   failedReply, INVITE_NOT_SENT, NOTES_NOT_OPENED, ISSUE_SHARE_FAILED_LABEL,
   issueSheetBody, createNotConfirmed, GITHUB_NOT_CONFIRMED, nobodyConnected,
   MAX_CHAT_ANSWER_CHARS, MAX_CHAT_MESSAGE_CHARS, MAX_SHEET_REQUEST_CHARS, MAX_SHEET_NAME_CHARS,
-  STEPS, toolStep, isFixedStep, publicToolStep, indicatorToolStep, DOC_LINK_LINE, zoomFailure, choiceLabel, notRunning, CHOICE_QUESTION, CHOICE_ASKED_LABEL,
+  STEPS, toolStep, isFixedStep, publicToolStep, indicatorToolStep, DOC_LINK_LINE, zoomFailure, choiceLabel, notRunning, saysNotRunning, NEEDS_OWN_STREAM, CHOICE_QUESTION, CHOICE_ASKED_LABEL,
   plainAnswer, generalChatBody, MAX_GENERAL_ANSWER_CHARS,
 } = require('./texts');
 
@@ -320,7 +321,10 @@ const MAX_PRIVATE_ANSWERS = 500;
 const NOTES_FRESH_WITHIN_LINES = 10;
 const SUMMARY_QUESTION = 'Summarize the meeting so far in a few sentences: what was discussed, what was decided, and what is still open.';
 // What the hands can report (services/agent/hands.js); anything else is 'error'
-const HANDS_CODES = new Set(['no_hands', 'timeout', 'gone', 'busy', 'not_found', 'several_match', 'no_notes', 'sdk_error', 'unsupported', 'not_allowed', 'share_failed']);
+const HANDS_CODES = new Set([
+  'no_hands', 'timeout', 'gone', 'busy', 'not_found', 'several_match', 'no_notes', 'sdk_error', 'unsupported', 'not_allowed', 'share_failed',
+  'not_running', 'not_opened',
+]);
 // The name the store gives a line without a speaker name: nobody's name
 const NO_SPEAKER_NAME = 'Speaker';
 
@@ -347,11 +351,30 @@ const HEARD_WORD = /[\p{L}\p{N}]+/gu;
 const viaConnector = (tool) => tool.connector === 'github' || tool.connector === 'zoom_meetings';
 /** Saving to Zoom Docs: as the one owner who agreed, with their own Zoom sign-in. */
 const viaZoom = (tool) => tool.connector === 'zoom';
+// Never without the approval sheet, whoever typed what, like a Zoom Doc:
+// creating breakout rooms replaces the rooms that exist, and the sheet says
+// so and "People are assigned automatically." (whether opening the rooms
+// moves them is not known: MEETING_CONTROL_GUESSES.openMovesPeople,
+// frontend/src/lib/meetingControls.js)
+const ALWAYS_SHEET = new Set(['create_breakout_rooms']);
 /** Whether this call asks for what Arlo writes (an answer, a summary) to be put in the meeting chat. */
 const postsWhatItWrites = (tool, args) => (tool.name === 'summarize_so_far' || tool.name === 'answer_from_meeting' || tool.name === 'answer_general')
   && isPlainObject(args) && args.post === true;
 /** Whether people in the meeting see an effect, or something outside it is written. */
 const changes = (tool) => tool.changesMeeting === true || tool.changesOutside === true;
+/** Pausing, resuming and removing Arlo: done to one person's own stream, on a panel that announced it. */
+const needsOwnStream = (tool) => NEEDS_OWN_STREAM.has(tool.name);
+
+/**
+ * Whether what an owner said aloud is, in their own words, what the model
+ * made of it: the typed check, but for the two tools speech has a check of
+ * its own for.
+ */
+function spokenCovers(said, toolName, args) {
+  if (toolName === 'open_notes_for_everyone') return spokenOpensNotes(said);
+  if (toolName === 'send_reaction') return isPlainObject(args) && spokenSendsReaction(said, args.reaction);
+  return typedRequestCovers(said, toolName, args);
+}
 
 /** An action as it may leave the owners' circle: never with what Arlo heard. */
 function withoutHeard(action) {
@@ -874,6 +897,10 @@ function createAgent({
       const result = await limited(() => hands.run(meetingId, { ...call, userId }), runLimitMs);
       if (isPlainObject(result) && result.ok === true) return { ok: true };
       const known = isPlainObject(result) && result.ok === false && typeof result.code === 'string' && HANDS_CODES.has(result.code);
+      // "Nothing to do it to" is a panel's word, and is said as such only for
+      // a tool that has a sentence for it (adding time, closing the rooms).
+      // From any other tool it is a refusal like Zoom's
+      if (known && result.code === 'not_running' && !saysNotRunning(call.tool)) return { ok: false, code: 'sdk_error' };
       return { ok: false, code: known ? result.code : 'error' };
     } catch (error) {
       return { ok: false, code: error && error.code === 'timeout' ? 'timeout' : 'error' };
@@ -1278,12 +1305,30 @@ function createAgent({
           // The minutes once more, as the panel is sent them and nothing with them
           if (!isTimerMinutes(args.minutes)) return { ok: false, code: 'unsupported' };
           return await viaHands(meetingId, { tool: tool.name, args: { minutes: args.minutes } }, actorUserId);
+        case 'extend_timer':
+          // The minutes once more, as the panel is sent them and nothing with them
+          if (!isExtendMinutes(args.minutes)) return { ok: false, code: 'unsupported' };
+          return await viaHands(meetingId, { tool: tool.name, args: { minutes: args.minutes } }, actorUserId);
+        case 'create_breakout_rooms':
+          // The count once more. How people are assigned is the panel's fixed word, never an argument
+          if (!isRoomCount(args.count)) return { ok: false, code: 'unsupported' };
+          return await viaHands(meetingId, { tool: tool.name, args: { count: args.count } }, actorUserId);
         case 'stop_timer':
           return await viaHands(meetingId, { tool: tool.name, args: {} }, actorUserId);
         case 'stop_screen_share':
         case 'close_notes_for_everyone':
           // The panel of the owner who typed or approved it ends its own share,
           // or Zoom's Collaborate mode. Nothing is asked with it: no arguments
+          return await viaHands(meetingId, { tool: tool.name, args: {} }, actorUserId);
+        case 'mute_everyone':
+        case 'close_breakout_rooms':
+          // A host's or co-host's panel of the owner who typed or approved it. No arguments
+          return await viaHands(meetingId, { tool: tool.name, args: {} }, actorUserId);
+        case 'pause_arlo':
+        case 'resume_arlo':
+        case 'remove_arlo':
+          // The status line's own Pause, Resume and Remove Arlo, on a panel of
+          // that owner that announced it: one whose own stream it is. No arguments
           return await viaHands(meetingId, { tool: tool.name, args: {} }, actorUserId);
         default:
           // A tool of the panel goes to the hands; a tool of the server that
@@ -1324,6 +1369,11 @@ function createAgent({
       const half = tool.name === 'open_notes_for_everyone' ? NOTES_NOT_OPENED : INVITE_NOT_SENT;
       failedLabel = half;
       reply = half;
+    }
+    if (!outcome.ok && tool.name === 'create_breakout_rooms' && outcome.code === 'not_opened') {
+      // The rooms exist and are not open: the record must not read as if nothing happened
+      failedLabel = ROOMS_NOT_OPENED;
+      reply = ROOMS_NOT_OPENED;
     }
     if (!outcome.ok && tool.name === 'open_issue' && outcome.code === 'share_failed' && reply !== null) {
       // The issue is open and the share dialog is not: the record says both,
@@ -1495,15 +1545,17 @@ function createAgent({
     const texts = TOOL_TEXTS[tool.name];
     // Who is asked: the owners; for a tool that needs a host's panel, only
     // the owners who have one open. It would run on the panel of whoever agrees.
+    // For pausing, resuming or removing Arlo, only the owners whose panel
+    // announced it: it is done to the stream of whoever agrees
     // For GitHub, only the owners who are connected right now: it would run
     // with the account of whoever agrees
     // For Zoom Docs, only the owners whose Zoom sign-in may write there right
     // now: the document would be created in the account of whoever agrees
-    const some = tool.needsHost === true || viaConnector(tool) || viaZoom(tool);
+    const some = tool.needsHost === true || needsOwnStream(tool) || viaConnector(tool) || viaZoom(tool);
     let audience = ownersOf(meetingId);
     if (viaConnector(tool)) audience = connectedAmong(meetingId, tool);
     else if (viaZoom(tool)) audience = docsAmong(meetingId);
-    else if (tool.needsHost === true) audience = hostsAmong(meetingId, tool.name);
+    else if (tool.needsHost === true || needsOwnStream(tool)) audience = hostsAmong(meetingId, tool.name);
     // An answer written from one owner's past meetings is theirs: only they are shown it and asked
     if (answer !== null && Array.isArray(answer.forUserIds)) audience = audience.filter((userId) => answer.forUserIds.includes(userId));
     let nobody = 'no_hands';
@@ -1617,17 +1669,26 @@ function createAgent({
     const { meetingId, state, req } = ctx;
     const owners = ownersOf(meetingId);
     const typedByOwner = req.channel === 'panel' && owners.includes(req.userId);
-    const audience = (typedByOwner ? [req.userId] : owners).slice(0, MAX_SHEET_OWNERS);
+    // "Pause Arlo" pauses the stream of whoever presses it: with it among the
+    // buttons, only the owners whose panel announced pausing are asked
+    const ownStream = candidates.filter((one) => needsOwnStream(one.tool));
+    const able = ownStream.map((one) => hostsAmong(meetingId, one.tool.name));
+    const audience = (typedByOwner ? [req.userId] : owners).filter((userId) => able.every((list) => list.includes(userId))).slice(0, MAX_SHEET_OWNERS);
+    // None of them: nobody is asked, and the record says who could
+    const noStream = audience.length === 0 && ownStream.length > 0 ? noHands(ownStream[0].tool.name) : null;
     const options = candidates.map((one, index) => ({ id: CHOICE_OPTION_IDS[index], label: choiceLabel(one.tool.name) }));
     // Recorded under no tool: which one it is, is the owner's to say
     const record = (status) => store.appendAction(meetingId, {
       tool: NO_TOOL_NAME, label: CHOICE_ASKED_LABEL, askedBy: req.name, channel: req.channel, status, public: true,
     });
     const dropped = (action, code) => {
-      const stored = action ? finish(meetingId, state, action.id, 'failed', code === 'busy' ? TOO_MANY_WAITING_LABEL : undefined) : null;
+      let label;
+      if (code === 'busy') label = TOO_MANY_WAITING_LABEL;
+      else if (code === 'no_hands' && noStream !== null) label = noStream;
+      const stored = action ? finish(meetingId, state, action.id, 'failed', label) : null;
       log.log(`Arlo agent: choice of ${candidates.length} failed (${code}) (${req.channel})`);
       return {
-        status: 'failed', tool: NO_TOOL_NAME, code, action: stored,
+        status: 'failed', tool: NO_TOOL_NAME, code, action: stored, ...(code === 'no_hands' && noStream !== null && { reply: noStream }),
       };
     };
     // Nobody to ask, or the owners have as many sheets open as they take
@@ -1647,7 +1708,8 @@ function createAgent({
       options,
       request: cleanLine(req.text, MAX_SHEET_REQUEST_CHARS),
       // What an owner typed in private is theirs to settle: no other owner is shown it
-      ...(typedByOwner && { forUserIds: audience }),
+      // and a choice that pauses someone's own stream is shown to those who have one
+      ...((typedByOwner || ownStream.length > 0) && { forUserIds: audience }),
       onOutcome: (outcome, by) => choiceAnswered(ctx, action, candidates, outcome, by),
     });
     if (!opened) return dropped(action, 'busy');
@@ -1941,6 +2003,8 @@ function createAgent({
     if (outcome === 'run' && changes(tool) && (request === null || !typedRequestCovers(request, tool.name, args))) outcome = 'sheet';
     // A document in someone's Zoom account is never created without the sheet, whoever typed what
     if (outcome === 'run' && viaZoom(tool)) outcome = 'sheet';
+    // Neither are breakout rooms: only the sheet says that rooms are replaced and "People are assigned automatically."
+    if (outcome === 'run' && ALWAYS_SHEET.has(tool.name)) outcome = 'sheet';
     // GitHub is asked as one owner, with their own account. Only an owner's
     // own typed read runs at once, as them; anything else (spoken, typed by
     // someone who is not an owner, or a create) waits for an owner who is
@@ -1976,10 +2040,14 @@ function createAgent({
     // runs only when what the model made of it is in their own words (as for
     // a typed request); opening the notes for everyone has no arguments and
     // is the owner's own decision of 2026-12-02, unless the words say not to. A connector tool only with
-    // their own account. Anything else spoken gets the sheet, as below
+    // their own account. A reaction is one of these since 2026-12-04: the
+    // whole sentence must ask for it (spokenSendsReaction, stricter than the
+    // typed check: "that deserves a thumbs up" is a remark), and it is sent
+    // from the speaker's own panel, as them, never from another owner's.
+    // Anything else spoken gets the sheet, as below
     const speaker = speakingOwner(meetingId, req);
     if (speaker !== null && tool.spoken === true && voiceActs(speaker)
-        && (!changes(tool) || (request !== null && (tool.name === 'open_notes_for_everyone' ? spokenOpensNotes(request) : typedRequestCovers(request, tool.name, args))))
+        && (!changes(tool) || (request !== null && spokenCovers(request, tool.name, args)))
         && (!viaConnector(tool) || connected(speaker, tool))) {
       return runSpoken(ctx, speaker);
     }

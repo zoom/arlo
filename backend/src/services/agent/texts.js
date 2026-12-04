@@ -42,7 +42,8 @@
  * button the fixed `choice` text of a tool. A tool has one only when it is
  * fully said without arguments and posts nothing a model wrote; any other
  * tool is never a button. And when what was asked fits nothing that runs,
- * what Arlo says it found is from here too (NOT_RUNNING).
+ * what Arlo says it found is from here too (NOT_RUNNING). A panel says the
+ * same when it finds no timer to add time to, or no breakout rooms open.
  *
  * Arlo posts no line of its own to the chat: not "I am busy", not "the host
  * declined". A line nobody approved is unapproved content; those outcomes are
@@ -256,6 +257,28 @@ const isTimerMinutes = (value) => Number.isInteger(value) && value >= TIMER_MIN_
 /** "a 5 minute timer", or "a timer" for minutes that are not the tool table's (it lets none through). */
 const aTimer = (args) => (args !== null && typeof args === 'object' && isTimerMinutes(args.minutes) ? `a ${args.minutes} minute timer` : 'a timer');
 
+// Time is added to a timer that runs in whole minutes, up to an hour at a time
+const EXTEND_MIN_MINUTES = 1;
+const EXTEND_MAX_MINUTES = 60;
+/** Whether this is an amount of minutes to add as the tool table gives it. */
+const isExtendMinutes = (value) => Number.isInteger(value) && value >= EXTEND_MIN_MINUTES && value <= EXTEND_MAX_MINUTES;
+/** "5 minutes" or "1 minute", or "time" for minutes that are not the tool table's (it lets none through). */
+const someMinutes = (args) => {
+  if (args === null || typeof args !== 'object' || !isExtendMinutes(args.minutes)) return 'time';
+  return args.minutes === 1 ? '1 minute' : `${args.minutes} minutes`;
+};
+
+// Breakout rooms: Zoom creates from 1 to 50 at once
+const ROOMS_MIN_COUNT = 1;
+const ROOMS_MAX_COUNT = 50;
+/** Whether this is a number of breakout rooms as the tool table gives it. */
+const isRoomCount = (value) => Number.isInteger(value) && value >= ROOMS_MIN_COUNT && value <= ROOMS_MAX_COUNT;
+/** "4 breakout rooms and open(ed) them", "1 breakout room and open(ed) it", or without a number for a count that is not the tool table's. */
+const roomsAnd = (args, verb) => {
+  if (args === null || typeof args !== 'object' || !isRoomCount(args.count)) return `breakout rooms and ${verb} them`;
+  return args.count === 1 ? `1 breakout room and ${verb} it` : `${args.count} breakout rooms and ${verb} them`;
+};
+
 // Both reads of past Zoom meetings are recorded the same way while they wait or when they fail
 const ZOOM_ASKED_TO_LOOK = 'Asked to look at past meetings';
 const PAST_MEETINGS_TEXTS = Object.freeze({
@@ -390,6 +413,24 @@ const TOOL_TEXTS = Object.freeze({
     primary: () => 'Mute',
     reply: (args) => `Done: muted ${args.name}.`,
   }),
+  // Zoom asks that person and they can decline, so done means asked. The
+  // record is read by everyone and says neither who nor how many: the name
+  // is on the sheet, in the owners' step and in the asker's own answer
+  unmute_participant: Object.freeze({
+    asked: () => 'Asked to unmute a participant',
+    done: () => 'Asked a participant to unmute',
+    question: (args) => `Ask ${args.name} to unmute?`,
+    primary: () => 'Ask to unmute',
+    reply: (args) => `Done: asked ${args.name} to unmute.`,
+  }),
+  mute_everyone: Object.freeze({
+    asked: () => 'Asked to mute everyone',
+    done: () => 'Muted everyone',
+    question: () => 'Mute everyone in the meeting?',
+    primary: () => 'Mute everyone',
+    reply: () => 'Done: muted everyone.',
+    choice: () => 'Mute everyone',
+  }),
   set_timer: Object.freeze({
     asked: (args) => `Asked to start ${aTimer(args)}`,
     done: (args) => `Started ${aTimer(args)}`,
@@ -397,6 +438,14 @@ const TOOL_TEXTS = Object.freeze({
     question: (args) => `Start ${aTimer(args)} for everyone?`,
     primary: () => 'Start timer',
     reply: (args) => `Done: started ${aTimer(args)}.`,
+  }),
+  // How much is on the sheet and in the asker's own answer, never in the record
+  extend_timer: Object.freeze({
+    asked: () => 'Asked to add time to the timer',
+    done: () => 'Added time to the timer',
+    question: (args) => `Add ${someMinutes(args)} to the timer?`,
+    primary: () => 'Add time',
+    reply: (args) => `Done: added ${someMinutes(args)} to the timer.`,
   }),
   stop_timer: Object.freeze({
     asked: () => 'Asked to stop the timer',
@@ -414,6 +463,52 @@ const TOOL_TEXTS = Object.freeze({
     primary: () => 'Stop sharing',
     reply: () => 'Done: stopped the screen share.',
     choice: () => 'Stop the screen share',
+  }),
+  // Pausing, resuming and removing are per stream: another owner's stream may
+  // go on transcribing. So no sentence says that Arlo as a whole stopped:
+  // "your Arlo" to the owner whose stream it is, "their Arlo" in the record
+  pause_arlo: Object.freeze({
+    asked: () => 'Asked to pause Arlo',
+    done: () => 'Paused their Arlo',
+    // A paused stream hears nothing, so it cannot be asked aloud to go on: the sheet says where it is resumed
+    question: () => 'Pause your Arlo? It stops listening to your stream until you resume it from the Arlo panel.',
+    primary: () => 'Pause',
+    reply: () => 'Done: paused your Arlo.',
+    choice: () => 'Pause Arlo',
+  }),
+  resume_arlo: Object.freeze({
+    asked: () => 'Asked to resume Arlo',
+    done: () => 'Resumed their Arlo',
+    question: () => 'Resume your Arlo?',
+    primary: () => 'Resume',
+    reply: () => 'Done: resumed your Arlo.',
+  }),
+  // Never a button of a choice sheet: it is not undone by asking again
+  remove_arlo: Object.freeze({
+    asked: () => 'Asked to remove Arlo',
+    done: () => 'Removed their Arlo',
+    question: () => 'Remove your Arlo from this meeting? Your transcript stops.',
+    primary: () => 'Remove Arlo',
+    reply: () => 'Done: removed your Arlo.',
+  }),
+  // The sheet says what is known of what Zoom does: rooms that exist are
+  // replaced, and "People are assigned automatically." Whether opening the
+  // rooms moves them is not known (MEETING_CONTROL_GUESSES.openMovesPeople,
+  // frontend/src/lib/meetingControls.js). How many is on the sheet, never in the record
+  create_breakout_rooms: Object.freeze({
+    asked: () => 'Asked to create breakout rooms',
+    done: () => 'Created breakout rooms',
+    question: (args) => `Create ${roomsAnd(args, 'open')}? Any rooms that exist are replaced. People are assigned automatically.`,
+    primary: () => 'Create rooms',
+    reply: (args) => `Done: created ${roomsAnd(args, 'opened')}.`,
+  }),
+  close_breakout_rooms: Object.freeze({
+    asked: () => 'Asked to close the breakout rooms',
+    done: () => 'Closed the breakout rooms',
+    question: () => 'Close the breakout rooms and bring everyone back?',
+    primary: () => 'Close rooms',
+    reply: () => 'Done: closed the breakout rooms.',
+    choice: () => 'Close the breakout rooms',
   }),
   open_issue: Object.freeze({
     // The record is read by everyone in the meeting: no number in it
@@ -516,9 +611,23 @@ const NOT_RUNNING = Object.freeze({
     reply: 'The notes are not open for everyone right now.',
     label: 'Asked to close the notes for everyone. They are not open right now.',
   }),
+  // These two are found by the panel that was asked to do it: its own record
+  // of the timer says none runs, or Zoom says the rooms are not open. The
+  // server cannot know that no timer runs (another owner's panel, or one that
+  // was reloaded since, may have started it), so the words are about that panel
+  extend_timer: Object.freeze({
+    reply: 'I couldn\'t add time: no timer was started from your Arlo panel.',
+    label: 'Asked to add time to the timer. That panel has no timer.',
+  }),
+  close_breakout_rooms: Object.freeze({
+    reply: 'The breakout rooms aren\'t open.',
+    label: 'Asked to close the breakout rooms. They aren\'t open.',
+  }),
 });
 // A tool that has no sentence of its own for it (none today)
 const NOT_RUNNING_ANY = Object.freeze({ reply: 'That is not running right now.', label: 'Asked for something that is not running right now' });
+/** Whether a tool has a sentence of its own for "nothing of it runs": only then is a panel's 'not_running' taken as that. */
+const saysNotRunning = (toolName) => typeof toolName === 'string' && Object.prototype.hasOwnProperty.call(NOT_RUNNING, toolName);
 /** { reply, label } for a tool whose thing is known not to run. */
 const notRunning = (toolName) => (typeof toolName === 'string' && Object.prototype.hasOwnProperty.call(NOT_RUNNING, toolName)
   ? NOT_RUNNING[toolName]
@@ -555,6 +664,14 @@ const TOOL_FAILURES = Object.freeze({
     not_found: (args) => `I couldn't find ${args.name} in the meeting.`,
     several_match: (args) => `Several people in the meeting match ${args.name}. Ask again with the full name.`,
   }),
+  unmute_participant: Object.freeze({
+    not_found: (args) => `I couldn't find ${args.name} in the meeting.`,
+    several_match: (args) => `Several people in the meeting match ${args.name}. Ask again with the full name.`,
+  }),
+  extend_timer: Object.freeze({ not_running: () => NOT_RUNNING.extend_timer.reply }),
+  close_breakout_rooms: Object.freeze({ not_running: () => NOT_RUNNING.close_breakout_rooms.reply }),
+  // Half of it was done: the rooms exist and are not open
+  create_breakout_rooms: Object.freeze({ not_opened: () => ROOMS_NOT_OPENED }),
   open_issue: Object.freeze({
     // Half of it was done: the issue is open in the browser. null when no share was asked for
     share_failed: (args) => (sharesToo(args) ? issueShareFailed(args) : null),
@@ -658,6 +775,13 @@ const INVITE_NOT_SENT = 'Shared the notes. Couldn\'t send the invitation.';
 const NOTES_NOT_OPENED = 'Shared the notes. Couldn\'t open them for everyone.';
 
 /**
+ * Creating breakout rooms is two things too: Zoom created the rooms, and then
+ * did not open them (the panel's code 'not_opened'). The rooms stay; the
+ * record and the asker's panel say both halves, without how many.
+ */
+const ROOMS_NOT_OPENED = 'Created the rooms. Couldn\'t open them.';
+
+/**
  * Saving the notes as a Zoom Doc, as one owner with their own Zoom sign-in.
  * The record's sentences (read by everyone: no title, no link), and what a
  * panel that typed the request is answered.
@@ -712,17 +836,25 @@ const NO_HANDS = Object.freeze({
   host: 'Arlo needs the host\'s panel for that.',
   chat: 'Open Arlo to let it post in the chat.',
   panel: 'Open Arlo to let it do that.',
+  // Pause is per stream: only the panel of someone whose own stream runs
+  // (or is paused) announces pausing, resuming or removing Arlo
+  stream: 'Only someone whose own Arlo is transcribing can do that, from their panel.',
 });
 // The tools only a host's or co-host's panel runs (`needsHost` in the tool
 // table; a test holds the two lists together), and the ones any panel of the
 // owner runs that post nothing to the chat
-const NEEDS_HOST_PANEL = new Set(['admit_from_waiting_room', 'mute_participant']);
+const NEEDS_HOST_PANEL = new Set([
+  'admit_from_waiting_room', 'mute_participant', 'unmute_participant', 'mute_everyone', 'create_breakout_rooms', 'close_breakout_rooms',
+]);
 const NEEDS_OWN_PANEL = new Set([
-  'invite_everyone', 'open_notes_for_everyone', 'close_notes_for_everyone', 'send_reaction', 'open_issue', 'set_timer', 'stop_timer',
+  'invite_everyone', 'open_notes_for_everyone', 'close_notes_for_everyone', 'send_reaction', 'open_issue', 'set_timer', 'extend_timer', 'stop_timer',
   'stop_screen_share', 'zoom_save_notes',
 ]);
+// The tools only the panel of someone whose own stream it is runs
+const NEEDS_OWN_STREAM = new Set(['pause_arlo', 'resume_arlo', 'remove_arlo']);
 function noHands(toolName) {
   if (NEEDS_HOST_PANEL.has(toolName)) return NO_HANDS.host;
+  if (NEEDS_OWN_STREAM.has(toolName)) return NO_HANDS.stream;
   return NEEDS_OWN_PANEL.has(toolName) ? NO_HANDS.panel : NO_HANDS.chat;
 }
 /** The record of a request that was dropped because the owners have as many sheets open as they take. */
@@ -778,6 +910,17 @@ const STEPS = Object.freeze({
   endingSharing: 'Ending note sharing',
   stoppingScreenShare: 'Stopping the screen share',
   closingNotes: 'Closing the notes for everyone',
+  // Without the name: what everyone may read of "Asking Ben to unmute"
+  askingToUnmute: 'Asking someone to unmute',
+  mutingEveryone: 'Muting everyone',
+  // Without how much
+  addingTime: 'Adding time to the timer',
+  pausingArlo: 'Pausing Arlo',
+  resumingArlo: 'Resuming Arlo',
+  removingArlo: 'Removing Arlo',
+  // Without how many
+  creatingRooms: 'Creating breakout rooms',
+  closingRooms: 'Closing the breakout rooms',
 });
 // The name came with the request: shown only when it is a name (lib/displayName.js), and short
 const stepName = (args) => cleanName(args !== null && typeof args === 'object' ? args.name : null, MAX_STEP_NAME_CHARS);
@@ -800,9 +943,21 @@ const TOOL_STEPS = Object.freeze({
     const name = stepName(args);
     return name.length > 0 ? `Muting ${name}` : STEPS.mutingSomeone;
   },
+  unmute_participant: (args) => {
+    const name = stepName(args);
+    return name.length > 0 ? `Asking ${name} to unmute` : STEPS.askingToUnmute;
+  },
+  mute_everyone: () => STEPS.mutingEveryone,
   // The minutes only as the tool table gives them
   set_timer: (args) => `Starting ${aTimer(args)}`,
+  // How much is added, and how many rooms, is not part of the step
+  extend_timer: () => STEPS.addingTime,
   stop_timer: () => STEPS.stoppingTimer,
+  pause_arlo: () => STEPS.pausingArlo,
+  resume_arlo: () => STEPS.resumingArlo,
+  remove_arlo: () => STEPS.removingArlo,
+  create_breakout_rooms: () => STEPS.creatingRooms,
+  close_breakout_rooms: () => STEPS.closingRooms,
   stop_screen_share: () => STEPS.stoppingScreenShare,
   close_notes_for_everyone: () => STEPS.closingNotes,
   github_list_issues: () => STEPS.lookingAtGithub,
@@ -842,8 +997,16 @@ const PUBLIC_TOOL_STEPS = Object.freeze({
   open_notes_for_everyone: STEPS.openingNotes,
   send_reaction: STEPS.reacting,
   mute_participant: STEPS.mutingSomeone,
+  unmute_participant: STEPS.askingToUnmute,
+  mute_everyone: STEPS.mutingEveryone,
   set_timer: STEPS.startingTimer,
+  extend_timer: STEPS.addingTime,
   stop_timer: STEPS.stoppingTimer,
+  pause_arlo: STEPS.pausingArlo,
+  resume_arlo: STEPS.resumingArlo,
+  remove_arlo: STEPS.removingArlo,
+  create_breakout_rooms: STEPS.creatingRooms,
+  close_breakout_rooms: STEPS.closingRooms,
   stop_screen_share: STEPS.stoppingScreenShare,
   close_notes_for_everyone: STEPS.closingNotes,
   github_list_issues: STEPS.lookingAtGithub,
@@ -864,8 +1027,10 @@ function publicToolStep(toolName) {
   return PUBLIC_TOOL_STEPS[toolName];
 }
 
-// Over at once, and a timer is on the indicator itself: nothing is said there while one of these runs
-const NO_INDICATOR_STEP = new Set(['send_reaction', 'set_timer', 'stop_timer']);
+// Over at once, and a timer is on the indicator itself: nothing is said there
+// while one of these runs. Pausing, resuming and removing Arlo change what
+// the indicator says of Arlo itself ("Arlo is paused"), so they add nothing
+const NO_INDICATOR_STEP = new Set(['send_reaction', 'set_timer', 'stop_timer', 'extend_timer', 'pause_arlo', 'resume_arlo', 'remove_arlo']);
 
 /**
  * The step a typed request puts on Zoom's Dynamic Indicator while this tool
@@ -886,6 +1051,8 @@ module.exports = {
   CHOICE_ASKED_LABEL,
   MAX_CHOICE_LABEL_CHARS,
   choiceLabel,
+  saysNotRunning,
+  NEEDS_OWN_STREAM,
   NOT_RUNNING,
   notRunning,
   REPLIES,
@@ -895,6 +1062,7 @@ module.exports = {
   failedReply,
   INVITE_NOT_SENT,
   NOTES_NOT_OPENED,
+  ROOMS_NOT_OPENED,
   issueShareFailed,
   ISSUE_SHARE_FAILED_LABEL,
   issueSheetBody,
@@ -919,6 +1087,12 @@ module.exports = {
   TIMER_MIN_MINUTES,
   TIMER_MAX_MINUTES,
   isTimerMinutes,
+  EXTEND_MIN_MINUTES,
+  EXTEND_MAX_MINUTES,
+  isExtendMinutes,
+  ROOMS_MIN_COUNT,
+  ROOMS_MAX_COUNT,
+  isRoomCount,
   NEEDS_HOST_PANEL,
   TOO_MANY_WAITING_LABEL,
   cleanLine,

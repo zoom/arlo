@@ -103,9 +103,14 @@ describe('indicatorState: the state table', () => {
       stop_sharing_notes: 'Arlo stopped sharing the notes',
       close_notes_for_everyone: 'Arlo closed the notes for everyone',
       stop_screen_share: 'Arlo stopped the screen share',
+      unmute_participant: 'Arlo asked a participant to unmute',
+      mute_everyone: 'Arlo muted everyone',
+      create_breakout_rooms: 'Arlo opened breakout rooms',
+      close_breakout_rooms: 'Arlo closed the breakout rooms',
     });
     for (const [tool, sentence] of Object.entries(DID_TEXT)) expect(state({ didTool: tool }).text).toBe(sentence);
     for (const tool of ['send_reaction', 'answer_from_meeting', 'summarize_so_far', 'made_up_tool', 'set_timer', 'stop_timer',
+      'extend_timer', 'pause_arlo', 'resume_arlo', 'remove_arlo',
       'none', 'toString', '__proto__', 'constructor', '', null, undefined, 5, {}]) {
       expect(state({ didTool: tool }).key).toBe('transcribing');
     }
@@ -139,6 +144,7 @@ describe('indicatorState: the state table', () => {
       'Arlo invited everyone to the notes', 'Arlo is paused', 'Arlo is thinking…', 'Arlo is transcribing',
       'Arlo is transcribing · Say "Hey Arlo"', 'Arlo needs confirmation', 'Arlo let someone in', 'Arlo muted a participant',
       'Arlo opened an issue', 'Arlo opened the notes for everyone', 'Arlo posted to the chat', 'Arlo shared the notes', 'Timer',
+      'Arlo asked a participant to unmute', 'Arlo muted everyone', 'Arlo opened breakout rooms', 'Arlo closed the breakout rooms',
       'Arlo isn\'t sure what to do', 'Arlo stopped sharing the notes', 'Arlo closed the notes for everyone', 'Arlo stopped the screen share',
       // What Arlo is doing for a request said aloud (STEP_TEXT)
       ...Object.values(STEP_TEXT),
@@ -214,7 +220,18 @@ describe('what Arlo is doing right now, for a request said aloud', () => {
       expect(INDICATOR_STRINGS.has(said)).toBe(true);
       expect(said.length).toBeLessThanOrEqual(40);
     }
-    expect(Object.keys(STEP_TEXT)).toHaveLength(23);
+    expect(Object.keys(STEP_TEXT)).toHaveLength(31);
+    // The meeting controls of 2026-12-04: exactly these eight, as the server's STEPS has them
+    for (const step of [
+      'Asking someone to unmute', 'Muting everyone', 'Adding time to the timer', 'Pausing Arlo', 'Resuming Arlo', 'Removing Arlo',
+      'Creating breakout rooms', 'Closing the breakout rooms',
+    ]) {
+      expect(STEP_TEXT[step]).toBe(step);
+    }
+    expect(Object.keys(STEP_TEXT).slice(23)).toEqual([
+      'Asking someone to unmute', 'Muting everyone', 'Adding time to the timer', 'Pausing Arlo', 'Resuming Arlo', 'Removing Arlo',
+      'Creating breakout rooms', 'Closing the breakout rooms',
+    ]);
     expect(STEP_TEXT).toMatchObject({
       'Stopping the screen share': 'Stopping the screen share', 'Closing the notes for everyone': 'Closing the notes for everyone',
       'Starting a timer': 'Starting a timer', 'Opening the Zoom Doc': 'Opening the Zoom Doc',
@@ -226,6 +243,7 @@ describe('what Arlo is doing right now, for a request said aloud', () => {
   test('a step with a name, a number or anything else in it is never shown: everyone reads the indicator', () => {
     for (const step of [
       'Muting Ben', 'Admitting Priya from the waiting room', 'Opening issue #42', 'Starting a 5 minute timer', 'Writing an answer about pricing',
+      'Asking Ben to unmute', 'Adding 5 minutes to the timer', 'Creating 4 breakout rooms',
       'writing an answer', ' Writing an answer', '', null, undefined, 7, {}, ['Writing an answer'], 'toString', '__proto__', 'constructor',
     ]) {
       expect(text(step)).toBe('Arlo is thinking…');

@@ -551,7 +551,7 @@ export default function SettingsView() {
                     Act on my voice without asking first
                   </label>
                   <p className="text-sans text-sm text-muted">
-                    When Arlo knows it is you speaking, it answers you and runs simple requests (a timer, sharing the notes) without asking you first. Posting to the chat, muting, admitting, inviting and creating things always ask first.
+                    When Arlo knows it is you speaking, it answers you and runs simple requests (a timer, sharing the notes, a reaction, pausing your Arlo) without asking you first. Posting to the chat, muting, admitting, inviting and creating things always ask first.
                   </p>
                   {voice.failed && (
                     <p className="text-sans text-sm text-muted" role="alert">Could not change that. Try again.</p>

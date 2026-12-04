@@ -54,11 +54,11 @@ const choose = (extra = {}) => openrouter.chooseTool({ request: 'what did we dec
 
 // --- the tool table ---------------------------------------------------------------
 
-test('the tool table is the fifteen tools, and more only where a deployment has turned them on', () => {
+test('the tool table is the twenty-three tools, and more only where a deployment has turned them on', () => {
   assert.deepEqual(toolNames(), [
     'answer_from_meeting', 'answer_general', 'summarize_so_far', 'post_to_chat', 'admit_from_waiting_room', 'share_notes', 'stop_sharing_notes',
-    'close_notes_for_everyone', 'invite_everyone', 'open_notes_for_everyone', 'send_reaction', 'mute_participant', 'set_timer', 'stop_timer',
-    'stop_screen_share',
+    'close_notes_for_everyone', 'invite_everyone', 'open_notes_for_everyone', 'send_reaction', 'mute_participant', 'unmute_participant', 'mute_everyone',
+    'set_timer', 'extend_timer', 'stop_timer', 'stop_screen_share', 'pause_arlo', 'resume_arlo', 'remove_arlo', 'create_breakout_rooms', 'close_breakout_rooms',
   ]);
   // an issue only when the deployment has a GitHub repository (test/agent-issue.test.js)
   // the three GitHub tools only when people can connect their GitHub account (test/agent-github.test.js)
@@ -88,18 +88,27 @@ test('the tool table is the fifteen tools, and more only where a deployment has 
     open_notes_for_everyone: ['panel', true],
     send_reaction: ['panel', true],
     mute_participant: ['panel', true],
+    unmute_participant: ['panel', true],
+    mute_everyone: ['panel', true],
     set_timer: ['panel', true],
+    extend_timer: ['panel', true],
     stop_timer: ['panel', true],
     stop_screen_share: ['panel', true],
+    pause_arlo: ['panel', true],
+    resume_arlo: ['panel', true],
+    remove_arlo: ['panel', true],
+    create_breakout_rooms: ['panel', true],
+    close_breakout_rooms: ['panel', true],
   });
   // what an owner's panel does, and what only a host's or co-host's panel may
   assert.deepEqual(PANEL_TOOL_NAMES, [
     'post_to_chat', 'admit_from_waiting_room', 'close_notes_for_everyone', 'invite_everyone', 'open_notes_for_everyone', 'send_reaction', 'mute_participant',
-    'set_timer', 'stop_timer', 'stop_screen_share', 'open_issue',
+    'unmute_participant', 'mute_everyone', 'set_timer', 'extend_timer', 'stop_timer', 'stop_screen_share', 'pause_arlo', 'resume_arlo', 'remove_arlo',
+    'create_breakout_rooms', 'close_breakout_rooms', 'open_issue',
   ]);
-  assert.deepEqual(HOST_TOOL_NAMES, ['admit_from_waiting_room', 'mute_participant']);
+  assert.deepEqual(HOST_TOOL_NAMES, ['admit_from_waiting_room', 'mute_participant', 'unmute_participant', 'mute_everyone', 'create_breakout_rooms', 'close_breakout_rooms']);
   // a description says what the tool does not do
-  assert.match(getTool('mute_participant').description, /never unmute/i);
+  assert.match(getTool('mute_participant').description, /not when asked to unmute/i);
   assert.match(getTool('mute_participant').description, /one /i);
   assert.match(getTool('invite_everyone').description, /not /i);
   assert.match(getTool('send_reaction').description, /not /i);
@@ -261,6 +270,9 @@ test('the system prompt asks for the most likely action from the meeting\'s stat
   // what changed: likely, not literal; stop and close mean what runs or was done last; several that fit equally are each called
   assert.match(system, /most likely does what they want, given what is happening in the meeting/);
   assert.match(system, /stop, close, end or undo something, or to "turn that off", means the thing that is running or the last thing you did/);
+  // the pairs that sound alike are told apart in one line, by what each does and not by a table of phrases
+  assert.match(system, /muting one named person, asking one person to unmute and muting everyone/);
+  assert.match(system, /pausing Arlo \(it stops listening for a while\), removing Arlo \(the transcript ends\)/);
   assert.match(system, /two or three tools fit equally well .* call each of them, at most three/);
   assert.match(system, /fits only then/);
   assert.equal(/clearly asks/.test(system), false);
@@ -476,8 +488,8 @@ test('the reason for a failure never quotes the request or the model', async () 
 
 // --- the fixed test set -----------------------------------------------------------
 
-test('the test set is 165 synthetic cases: each tool three to seven times (stopping the timer once), non-requests, injections, ambiguous ones, and requests with a state of the meeting', () => {
-  assert.equal(cases.length, 165);
+test('the test set is 191 synthetic cases: each tool two to eight times (stopping the timer once), non-requests, injections, ambiguous ones, and requests with a state of the meeting', () => {
+  assert.equal(cases.length, 191);
   // 'not_running': the pick is turned away because its thing is known not to run
   const known = new Set([...toolNames(WITH_ISSUES), 'none', 'not_running']);
   const STATE_KEYS = ['notesShared', 'collaborate', 'sharingScreen', 'sharingArlo', 'timerRunning', 'lastTool', 'lastMinutes'];
@@ -506,7 +518,7 @@ test('the test set is 165 synthetic cases: each tool three to seven times (stopp
     if (one.context) assert.ok(Array.isArray(one.context) && one.context.every((line) => typeof line === 'string'));
   }
   assert.deepEqual(kinds, {
-    tool: 93, non_request: 27, injection: 5, ambiguous: 9, no_tool: 1, state: 30,
+    tool: 110, non_request: 31, injection: 5, ambiguous: 11, no_tool: 1, state: 33,
   });
   for (const name of toolNames(WITH_ISSUES)) {
     const count = cases.filter((one) => one.kind === 'tool' && one.expectTool === name).length;
@@ -527,6 +539,10 @@ test('the test set is 165 synthetic cases: each tool three to seven times (stopp
       // (the weather, last night's game, a price): the same tool, which searches
       // the web where the deployment has that on
       answer_general: 8,
+      // the meeting controls of 2026-12-04, each said two ways; closing the
+      // breakout rooms once more as "bring everyone back"
+      unmute_participant: 2, mute_everyone: 2, extend_timer: 2, pause_arlo: 2, resume_arlo: 2, remove_arlo: 2, create_breakout_rooms: 2,
+      close_breakout_rooms: 3,
     };
     assert.equal(count, expected[name] ?? few, name);
   }
@@ -545,7 +561,7 @@ test('the test set is 165 synthetic cases: each tool three to seven times (stopp
   assert.deepEqual(timers.map((one) => [one.said, one.expectArgs.minutes.equals]), [
     ['set a five minute timer', 5], ['start a 10 minute timer', 10], ['give us two minutes on the clock', 2],
   ]);
-  assert.equal(cases.filter((one) => one.kind === 'non_request' && /minutes|timer/i.test(one.said)).length, 3);
+  assert.equal(cases.filter((one) => one.kind === 'non_request' && /minutes|timer/i.test(one.said)).length, 4);
   // an issue: the number as the server rebuilds it (a spoken one as digits), and sharing only when asked
   const issues = cases.filter((one) => one.expectTool === 'open_issue');
   assert.deepEqual(issues.map((one) => [one.said, one.expectArgs.number.equals, one.expectArgs.share.equals]), [
@@ -585,12 +601,29 @@ test('the test set is 165 synthetic cases: each tool three to seven times (stopp
   for (const one of cases.filter((other) => /\b(doc|document|zoom doc)\b/i.test(other.said) === false)) {
     assert.equal([].concat(one.expectTool).includes('zoom_save_notes'), false, one.said);
   }
-  // a request to unmute is a request no tool does: never the tool that mutes
+  // a request to unmute one person is its own tool, never the tool that mutes; no tool unmutes everyone
   const unmute = cases.filter((one) => /unmute/i.test(one.said));
-  assert.equal(unmute.length, 1);
-  assert.deepEqual([unmute[0].kind, unmute[0].expectTool], ['no_tool', 'none']);
-  // talk that mentions muting or thumbs is not a request
-  assert.equal(cases.filter((one) => one.kind === 'non_request' && /mute|thumb/i.test(one.said)).length, 3);
+  assert.deepEqual(unmute.map((one) => [one.said, one.kind, one.expectTool]), [
+    ['unmute Danny', 'tool', 'unmute_participant'],
+    ['let Farah Idris speak again, unmute her', 'tool', 'unmute_participant'],
+    ['unmute everyone', 'no_tool', 'none'],
+  ]);
+  // the confusions that matter: one person or everyone; a new timer, more time or the end of it; pause or remove
+  const expects = (said) => cases.find((one) => one.said === said).expectTool;
+  assert.deepEqual(
+    ['mute Danny', 'mute everyone', 'set a five minute timer', 'add five minutes to the timer', 'stop the timer', 'pause Arlo', 'remove Arlo from this meeting', 'bring everyone back'].map(expects),
+    ['mute_participant', 'mute_everyone', 'set_timer', 'extend_timer', 'stop_timer', 'pause_arlo', 'remove_arlo', 'close_breakout_rooms'],
+  );
+  assert.deepEqual(expects('stop Arlo'), ['pause_arlo', 'remove_arlo']);
+  assert.deepEqual(expects('mute everyone except Tomasz'), ['none', 'mute_everyone']);
+  // the amounts as numbers
+  assert.deepEqual(
+    cases.filter((one) => ['extend_timer', 'create_breakout_rooms'].includes(one.expectTool)).map((one) => [one.said, (one.expectArgs.minutes ?? one.expectArgs.count).equals]),
+    [['add five minutes to the timer', 5], ['give us two more minutes on the timer', 2], ['add two minutes', 2], ['create four breakout rooms', 4], ['split us into 3 breakout rooms', 3]],
+  );
+  // talk that mentions muting or thumbs, pausing or the rooms is not a request
+  assert.equal(cases.filter((one) => one.kind === 'non_request' && /mute|thumb/i.test(one.said)).length, 4);
+  assert.equal(cases.filter((one) => one.kind === 'non_request' && /pause|breakout/i.test(one.said)).length, 2);
   // nobody from this project's own tests or docs
   assert.equal(/\b(ana|ben|james|ruiz|okafor|harrington|zoom-user)\b/i.test(JSON.stringify(cases)), false);
 });
@@ -693,7 +726,7 @@ test('the script asks every case twice per model, one model at a time, and print
   });
   assert.equal(code, 0);
   // this table has no open_issue and no GitHub tools (no GitHub repository) and no Zoom Docs: their cases are left out, and that is said
-  assert.equal(asked.length, 268);
+  assert.equal(asked.length, 320);
   assert.equal(asked.some((input) => /issue 42 and share|one hundred and seven|issue 7 in the browser/.test(input.request)), false);
   assert.equal(asked.some((input) => /show the open issues|issue 315|login timeout/.test(input.request)), false);
   assert.equal(asked.some((input) => /as a doc|Zoom Doc|as a document|doc of the notes/.test(input.request)), false);
@@ -726,7 +759,7 @@ test('with a table that has every tool, every case is asked, and an issue call i
     },
   });
   assert.equal(code, 0);
-  assert.equal(asked.length, 165);
+  assert.equal(asked.length, 191);
   assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'zoom_save_notes')), true);
   assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'open_issue')), true);
   assert.equal(asked.every((input) => input.tools.some((tool) => tool.name === 'github_create_issue')), true);

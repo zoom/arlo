@@ -9,6 +9,7 @@ import { parseApproval, approvalTimeLeft, approvalTexts, hasChoiceOption, AGENT_
 import { createApprovalNotifier } from '../lib/approvalNotice';
 import { handsFor, runArloAction, HAND_TOOLS } from '../lib/arloActions';
 import { indicatorTimer, endTimerStoppedElsewhere } from '../lib/indicatorTimer';
+import { ownStreamStatus } from '../lib/arloStatus';
 import { parseAction, mergeActions, spokenFailureOf, notUnderstoodOf } from '../lib/arloDid';
 import {
   readThinkingStep, readThinkingChannel, readFixedStep, readArloIndicator,
@@ -102,6 +103,15 @@ import { useServerSettings } from './ServerSettingsContext';
  *   be so", never "known not to be": a panel that reloads has forgotten.
  *   Only an owner's panel says any of it; the announcement that clears the
  *   tools carries no state.
+ *   Three of the tools are about this person's own stream and are announced
+ *   only while they can be done on this panel (pause is per stream):
+ *   `pause_arlo` while it is live and not paused, `resume_arlo` while it is
+ *   paused, `remove_arlo` while there is one, read exactly as the status
+ *   line reads it (lib/arloStatus.js). The announcement follows each change.
+ *   They run the status line's own Pause, Resume and Remove Arlo
+ *   (MeetingContext). After "Remove Arlo" the stream is gone and this person
+ *   is still an owner (the server remembers who ran a stream), so the result
+ *   is reported and retried like any other.
  *   An `arlo.action` for this meeting is run once (a repeated `actionId` is
  *   ignored) and its result reported to …/arlo/actions/<id>/result. A report
  *   that does not reach the server is sent again (RESULT_RETRY_MS) while this
@@ -277,7 +287,11 @@ export function ArloProvider({ children }) {
   const {
     ws, meetingId, verifiedMeetingId, meetingAccess, meetingEnded, leftMeeting, lastMeetingId, switchingMeeting,
     setRecordRetained, setArloThinking, setArloThinkingStep, setArloTask, setArloWaiting, reportArloDid, reportArloUnsure,
+    rtmsPhase, pauseRTMS, resumeRTMS, stopRTMS,
   } = useMeeting();
+  // The status line's own Pause, Resume and Remove Arlo, for Arlo's `pause_arlo`, `resume_arlo` and `remove_arlo`
+  const streamControlsRef = useRef(null);
+  streamControlsRef.current = { pauseRTMS, resumeRTMS, stopRTMS };
   // The id for everything asked of the server and accepted from it; none before
   // access is verified or out of the meeting
   const serverMeetingId = meetingId ? verifiedMeetingId : null;
@@ -287,7 +301,7 @@ export function ArloProvider({ children }) {
   const {
     userContext, zoomSdk, chatSupported, waitingRoomSupported, invitationSupported, reactionSupported, muteSupported, openUrlSupported,
     dynamicIndicatorSupported, collaborateSupported, endCollaborateSupported, stopShareSupported, inCollaborate, sharingScreen,
-    noteScreenShareStopped,
+    noteScreenShareStopped, muteEveryoneSupported, extendTimerSupported, createRoomsSupported, closeRoomsSupported,
   } = useZoomSdk();
   const noteScreenShareStoppedRef = useRef(noteScreenShareStopped);
   noteScreenShareStoppedRef.current = noteScreenShareStopped;
@@ -321,6 +335,13 @@ export function ArloProvider({ children }) {
   const accessVerified = meetingAccess?.status === 'verified';
 
   const [state, setState] = useState(NOT_LOADED);
+  // This person's own stream, as the status line reads it: 'live', 'paused',
+  // 'reconnecting', or null when there is none of theirs (lib/arloStatus.js)
+  const ownStream = state.role === 'owner'
+    ? ownStreamStatus({ phase: rtmsPhase, present: state.present, myStreamPaused: state.myStreamPaused, myStreamLive: state.myStreamLive })
+    : null;
+  const ownStreamRef = useRef(ownStream);
+  ownStreamRef.current = ownStream;
   const [everPresent, setEverPresent] = useState(false);
   const [notes, setNotes] = useState(null);
   // The notes route has answered for this meeting (an owner without notes is known then)
@@ -699,6 +720,14 @@ export function ArloProvider({ children }) {
         sharing: () => stopSharedViewRef.current !== null,
         stop: async () => { await stopSharedViewRef.current?.(); },
       },
+      // This person's own stream: what it does now, and the status line's own Pause, Resume and Remove Arlo
+      arloStream: {
+        status: () => ownStreamRef.current,
+        pause: () => streamControlsRef.current.pauseRTMS(),
+        // The server may know of a pause this panel was not told about: Zoom is asked all the same
+        resume: () => streamControlsRef.current.resumeRTMS({ pausedOnServer: stateRef.current.myStreamPaused === true }),
+        remove: () => streamControlsRef.current.stopRTMS(),
+      },
     })
       .then((result) => {
         // This person's screen share was just ended by this panel: known at
@@ -891,7 +920,8 @@ export function ArloProvider({ children }) {
   }, [notUnderstood]);
 
   // What this panel can do for Arlo, said to the server on a subscribed socket:
-  // by an owner, and again when the Zoom role, the abilities or what the panel
+  // by an owner, and again when the Zoom role, the abilities (what can be done
+  // with this person's own stream right now is one of them) or what the panel
   // knows about the meeting (`state`: four booleans) change. Someone who
   // announced and is no longer an owner (or whose meeting is over) clears it,
   // and says nothing about the meeting. An owner's announcement also names
@@ -901,10 +931,11 @@ export function ArloProvider({ children }) {
     () => handsFor({
       chatSupported, waitingRoomSupported, invitationSupported, reactionSupported, muteSupported, openUrlSupported, githubRepo,
       zoomDocsEnabled, indicatorSupported: dynamicIndicatorSupported, collaborateSupported, endCollaborateSupported, stopShareSupported,
-      zoomRole,
+      zoomRole, muteEveryoneSupported, extendTimerSupported, createRoomsSupported, closeRoomsSupported, ownStream,
     }),
     [chatSupported, waitingRoomSupported, invitationSupported, reactionSupported, muteSupported, openUrlSupported, githubRepo,
-      zoomDocsEnabled, dynamicIndicatorSupported, collaborateSupported, endCollaborateSupported, stopShareSupported, zoomRole],
+      zoomDocsEnabled, dynamicIndicatorSupported, collaborateSupported, endCollaborateSupported, stopShareSupported, zoomRole,
+      muteEveryoneSupported, extendTimerSupported, createRoomsSupported, closeRoomsSupported, ownStream],
   );
   // Exactly these four keys, each true or false: the server refuses anything else
   const handsState = useMemo(() => ({

@@ -68,12 +68,19 @@ const LAST_DID = Object.freeze({
   open_notes_for_everyone: 'Opened the notes for everyone',
   close_notes_for_everyone: 'Closed the notes for everyone',
   set_timer: 'Started a timer',
+  extend_timer: 'Added time to the timer',
   stop_timer: 'Stopped the timer',
   stop_screen_share: 'Stopped the screen share',
   post_to_chat: 'Posted to chat',
   send_reaction: 'Sent a reaction',
   open_issue: 'Opened an issue',
   zoom_save_notes: 'Saved the notes to Zoom Docs',
+  mute_everyone: 'Muted everyone',
+  // Pause is per stream: another owner's Arlo may still be transcribing
+  pause_arlo: 'Paused one person\'s Arlo',
+  // "Opened", not the record's "Created": what the picker needs to know is that people are in rooms
+  create_breakout_rooms: 'Opened breakout rooms',
+  close_breakout_rooms: 'Closed the breakout rooms',
 });
 
 const LAST_PREFIX = 'The last thing Arlo did: ';

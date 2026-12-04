@@ -39,9 +39,9 @@ describe('handsFor: what a panel announces', () => {
       chatSupported: true, waitingRoomSupported: true, invitationSupported: true, reactionSupported: true, muteSupported: true,
     };
     expect(handsFor({ ...all, zoomRole: 'host' }))
-      .toEqual(['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant']);
+      .toEqual(['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant', 'unmute_participant']);
     expect(handsFor({ ...all, zoomRole: 'coHost' }))
-      .toEqual(['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant']);
+      .toEqual(['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant', 'unmute_participant']);
     expect(handsFor({ ...all, zoomRole: 'attendee' })).toEqual(['post_to_chat', 'invite_everyone', 'send_reaction']);
     expect(handsFor({ ...all, muteSupported: false, zoomRole: 'host' }))
       .toEqual(['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction']);
@@ -49,7 +49,8 @@ describe('handsFor: what a panel announces', () => {
     expect(handsFor({ ...all, reactionSupported: false, zoomRole: 'attendee' })).toEqual(['post_to_chat', 'invite_everyone']);
     expect(handsFor({ invitationSupported: true, zoomRole: 'attendee' })).toEqual(['invite_everyone']);
     expect(handsFor({ reactionSupported: true, zoomRole: null })).toEqual(['send_reaction']);
-    expect(handsFor({ muteSupported: true, zoomRole: 'host' })).toEqual(['mute_participant']);
+    // Asking someone to unmute goes with muting: the same two APIs
+    expect(handsFor({ muteSupported: true, zoomRole: 'host' })).toEqual(['mute_participant', 'unmute_participant']);
     // Only exactly `true` counts
     expect(handsFor({ invitationSupported: 'yes', reactionSupported: 1, muteSupported: {}, zoomRole: 'host' })).toEqual([]);
   });
@@ -78,7 +79,7 @@ describe('handsFor: what a panel announces', () => {
     }
   });
 
-  test('never more names than the server takes: a host whose client has everything announces twelve', () => {
+  test('a host whose client has everything of before the meeting controls: these, in this order, and asking to unmute with muting', () => {
     const all = {
       chatSupported: true, waitingRoomSupported: true, invitationSupported: true, reactionSupported: true, muteSupported: true,
       openUrlSupported: true, githubRepo: 'acme/arlo-app', zoomDocsEnabled: true, indicatorSupported: true, collaborateSupported: true,
@@ -86,13 +87,13 @@ describe('handsFor: what a panel announces', () => {
     };
     expect(handsFor({ ...all, zoomRole: 'host' })).toEqual([
       'post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant', 'open_issue', 'open_doc',
-      'set_timer', 'stop_timer', 'open_notes_for_everyone', 'close_notes_for_everyone', 'stop_screen_share',
+      'set_timer', 'stop_timer', 'open_notes_for_everyone', 'close_notes_for_everyone', 'stop_screen_share', 'unmute_participant',
     ]);
-    expect(handsFor({ ...all, zoomRole: 'host' })).toHaveLength(12);
+    // The meeting controls and the most a panel announces: lib/meetingControls.test.js
     // Without Zoom Docs on the deployment: eleven
     expect(handsFor({ ...all, zoomDocsEnabled: false, zoomRole: 'host' })).toEqual([
       'post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'send_reaction', 'mute_participant', 'open_issue', 'set_timer', 'stop_timer',
-      'open_notes_for_everyone', 'close_notes_for_everyone', 'stop_screen_share',
+      'open_notes_for_everyone', 'close_notes_for_everyone', 'stop_screen_share', 'unmute_participant',
     ]);
   });
 });
@@ -893,7 +894,7 @@ describe('open_issue', () => {
       chatSupported: true, waitingRoomSupported: true, invitationSupported: true, reactionSupported: true, muteSupported: true,
       openUrlSupported: true, githubRepo: REPO,
     };
-    expect(handsFor({ ...all, zoomRole: 'host' })).toHaveLength(6);
+    expect(handsFor({ ...all, zoomRole: 'host' })).toHaveLength(7);
   });
 });
 

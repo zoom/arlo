@@ -381,13 +381,15 @@ test('Zoom answers with something that is not a Zoom link: not confirmed, and no
   closeAll(m);
 });
 
-test('a panel that announces open_doc is taken; the twelve names of a host\'s panel fit in one announcement', async () => {
+test('a panel that announces open_doc is taken; the twenty names of a host\'s panel fit in one announcement', async () => {
   const m = await meeting('ZD-HANDS==');
   const { handsPanels } = require('../src/services/websocket');
   const ten = [
     'post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'open_notes_for_everyone', 'close_notes_for_everyone', 'send_reaction',
-    'mute_participant', 'open_issue', 'set_timer', 'stop_timer', 'stop_screen_share', 'open_doc',
+    'mute_participant', 'unmute_participant', 'mute_everyone', 'open_issue', 'set_timer', 'extend_timer', 'stop_timer', 'stop_screen_share',
+    'pause_arlo', 'resume_arlo', 'remove_arlo', 'create_breakout_rooms', 'close_breakout_rooms', 'open_doc',
   ];
+  assert.equal(ten.length, 20);
   m.panels.ana2.socket.send(JSON.stringify({ type: 'arlo.hands', payload: { zoomRole: 'host', can: ten } }));
   // a guest has no hands, whatever it announces
   m.panels.guest.socket.send(JSON.stringify({ type: 'arlo.hands', payload: { zoomRole: 'host', can: ten } }));

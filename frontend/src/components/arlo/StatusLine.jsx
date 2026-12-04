@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useMeeting } from '../../contexts/MeetingContext';
 import { useZoomSdk } from '../../contexts/ZoomSdkContext';
 import { getTransportView } from '../../lib/transportView';
+import { arloStatus, hasOwnStream, ownStreamLive } from '../../lib/arloStatus';
 import Button from '../ui/Button';
 
 const LABELS = {
@@ -18,41 +19,12 @@ const THINKING = 'Arlo is thinking…';
 // Arlo is in the meeting: the statuses in which it can be handling a request
 const CAN_THINK = new Set(['live', 'paused', 'reconnecting', 'others']);
 const OTHERS_LINE = 'Your own Arlo has stopped. Notes continue from another person\'s.';
-// A stream that exists: the only statuses with Pause, Resume or Remove
-const IN_MEETING = new Set(['live', 'paused', 'reconnecting']);
-// This panel's phases of a stream that runs
-const RUNNING_PHASES = new Set(['active', 'paused', 'interrupted']);
 // How long "Remove Arlo?" waits for the second click
 const CONFIRM_MS = 5000;
 
 /**
- * A request first (it is not a state, and says so), then the confirmed stream
- * phase; what the server says about Arlo otherwise.
- */
-function arloStatus({ phase, present, paused, myStreamPaused, ownLive, canControl, waitingOnHost }) {
-  if (phase === 'requested') return waitingOnHost ? 'asking' : 'returning';
-  if (phase === 'starting') return 'returning';
-  // An owner whose own stream has stopped while another person's keeps Arlo in
-  // the meeting: nothing here is theirs to pause or remove. Whatever that
-  // other stream does (a pause, a reconnect), their one action is the same.
-  if (canControl && present && !ownLive) return 'others';
-  if (phase === 'interrupted') return 'reconnecting';
-  // Several people can each run a stream in one meeting. An owner's line is
-  // about their OWN stream (`myStreamPaused`), because Resume acts on it:
-  // another owner's pause, or the meeting-level `paused`, must not offer it.
-  // Someone who controls nothing reads the meeting-level `paused`, for the
-  // wording only.
-  // The server and this panel can disagree for a while (a pause this client
-  // was never told about, or one the server has not reported yet): paused
-  // when either says so, so Resume is always within reach.
-  const pausedOnServer = canControl ? myStreamPaused : paused;
-  if (phase === 'paused' || (pausedOnServer && (present || phase === 'active'))) return 'paused';
-  if (phase === 'active' || present) return 'live';
-  return 'left';
-}
-
-/**
- * Where Arlo is, and the few things that can be done about it. The actions
+ * Where Arlo is (lib/arloStatus.js, which an owner's panel also reads to tell
+ * the server what Arlo can do with their stream), and the few things that can be done about it. The actions
  * are for an owner only (lib/arloScreen.js canControlArlo): they act on the
  * caller's own stream. Each action is a request: the label
  * changes when Zoom confirms it.
@@ -83,11 +55,11 @@ export default function StatusLine({
 
   // The host's own request needs nobody's permission
   const waitingOnHost = userContext?.role !== 'host';
-  const ownLive = typeof myStreamLive === 'boolean' ? myStreamLive : RUNNING_PHASES.has(rtmsPhase);
+  const ownLive = ownStreamLive(myStreamLive, rtmsPhase);
   const status = arloStatus({
     phase: rtmsPhase, present, paused, myStreamPaused, ownLive, canControl, waitingOnHost,
   });
-  const inMeeting = IN_MEETING.has(status);
+  const inMeeting = hasOwnStream(status);
   // While Arlo handles a request the line says so; the actions stay those of the status
   const showThinking = thinking === true && CAN_THINK.has(status);
   const thinkingLabel = typeof thinkingStep === 'string' && thinkingStep.length > 0 ? thinkingStep : THINKING;

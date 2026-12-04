@@ -124,6 +124,12 @@ export function createZoomSdk({
     // Dynamic Indicator: Arlo's status in Zoom's own meeting window
     setDynamicIndicator: vi.fn(async () => ({ message: 'Success' })),
     removeDynamicIndicator: vi.fn(async () => ({ message: 'Success' })),
+    // More time for a countdown on the indicator ({ extendDuration })
+    extendDynamicIndicator: vi.fn(async () => ({ message: 'Success' })),
+    // Breakout rooms: host and co-host only in Zoom
+    createBreakoutRooms: vi.fn(async () => ({ rooms: [], state: 'closed' })),
+    openBreakoutRooms: vi.fn(async () => ({ message: 'Success' })),
+    closeBreakoutRooms: vi.fn(async () => ({ message: 'Success' })),
     // The waiting room: host and co-host only in Zoom
     ...(waitingRoomApis ? {
       getWaitingRoomParticipants: vi.fn(async () => ({ participants: waitingRoom })),

@@ -208,18 +208,22 @@ test('appliesWhen, per tool: yes when its thing is known to run, no when known n
     ['stop_timer', { timerRunning: true }, 'yes'],
     ['stop_timer', { timerRunning: false }, 'maybe'],
     ['stop_timer', {}, 'maybe'],
+    // adding time to it: the same
+    ['extend_timer', { timerRunning: true }, 'yes'],
+    ['extend_timer', { timerRunning: false }, 'maybe'],
+    ['extend_timer', {}, 'maybe'],
   ];
   for (const [name, facts, answer] of TABLE) {
     assert.equal(applies(tool(name), { ...none, ...facts }), answer, `${name} ${JSON.stringify(facts)}`);
   }
   // facts that are not facts are not known: never a yes, never a no
   for (const facts of [null, undefined, 'yes', 5, [], { notesShared: 'true', collaborate: 1, sharingScreen: 'yes', sharingArlo: {}, timerRunning: 'on' }]) {
-    for (const name of ['stop_sharing_notes', 'close_notes_for_everyone', 'stop_screen_share', 'stop_timer']) {
+    for (const name of ['stop_sharing_notes', 'close_notes_for_everyone', 'stop_screen_share', 'stop_timer', 'extend_timer']) {
       assert.equal(applies(tool(name), facts), 'maybe', `${name} ${JSON.stringify(facts)}`);
     }
   }
   // every other tool has no state to fit: 'open', whatever the facts
-  const stateful = ['stop_sharing_notes', 'close_notes_for_everyone', 'stop_screen_share', 'stop_timer'];
+  const stateful = ['stop_sharing_notes', 'close_notes_for_everyone', 'stop_screen_share', 'stop_timer', 'extend_timer'];
   assert.deepEqual(listTools(EVERYTHING).filter((one) => typeof one.appliesWhen === 'function').map((one) => one.name).sort(), [...stateful].sort());
   for (const one of listTools(EVERYTHING).filter((each) => !stateful.includes(each.name))) {
     assert.equal(applies(one, { ...none, notesShared: false, collaborate: false }), 'open', one.name);
@@ -289,11 +293,15 @@ test('what the record, the sheet and the asker\'s panel say about the two tools'
   }
 });
 
-test('a choice sheet\'s buttons: six tools have one, each a sentence of the server of at most 60 characters', () => {
+test('a choice sheet\'s buttons: nine tools have one, each a sentence of the server of at most 60 characters', () => {
   const offered = Object.keys(TOOL_TEXTS).filter((name) => typeof TOOL_TEXTS[name].choice === 'function');
-  assert.deepEqual(offered.sort(), ['close_notes_for_everyone', 'open_notes_for_everyone', 'share_notes', 'stop_screen_share', 'stop_sharing_notes', 'stop_timer']);
+  assert.deepEqual(offered.sort(), [
+    'close_breakout_rooms', 'close_notes_for_everyone', 'mute_everyone', 'open_notes_for_everyone', 'pause_arlo', 'share_notes', 'stop_screen_share',
+    'stop_sharing_notes', 'stop_timer',
+  ]);
   assert.deepEqual(offered.map(choiceLabel), [
-    'Close the notes for everyone', 'Open the notes for everyone', 'Share the notes with everyone', 'Stop the screen share', 'Stop sharing the notes', 'Stop the timer',
+    'Close the breakout rooms', 'Close the notes for everyone', 'Mute everyone', 'Open the notes for everyone', 'Pause Arlo', 'Share the notes with everyone',
+    'Stop the screen share', 'Stop sharing the notes', 'Stop the timer',
   ]);
   assert.equal(MAX_CHOICE_LABEL_CHARS, 60);
   for (const name of offered) {
@@ -303,7 +311,7 @@ test('a choice sheet\'s buttons: six tools have one, each a sentence of the serv
   }
   // a tool that posts text or takes a name is never offered, and neither is anything that is not a tool
   for (const name of ['post_to_chat', 'answer_from_meeting', 'summarize_so_far', 'mute_participant', 'admit_from_waiting_room', 'set_timer', 'invite_everyone',
-    'github_create_issue', 'zoom_save_notes', 'none', 'toString', '__proto__', '', null, 5]) {
+    'unmute_participant', 'extend_timer', 'resume_arlo', 'remove_arlo', 'create_breakout_rooms', 'github_create_issue', 'zoom_save_notes', 'none', 'toString', '__proto__', '', null, 5]) {
     assert.equal(choiceLabel(name), null, String(name));
   }
   assert.equal(CHOICE_QUESTION, 'What should Arlo do?');

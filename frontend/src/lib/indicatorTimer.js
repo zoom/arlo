@@ -27,6 +27,16 @@ import { INDICATOR_GUESSES } from './dynamicIndicator';
  *                     'closed'   the panel is closing
  *                   Told also when none runs here: after a "stop the timer"
  *                   the indicator is gone whoever's timer it was
+ *   extend(minutes) its end moves that many whole minutes later (1 to 60:
+ *                   "Arlo, add five minutes to the timer"), and with it the
+ *                   time that is left. Answers with a token for that
+ *                   extension, or false when none runs here, or for a
+ *                   length that is not one: nothing changes then
+ *   takeBack(token) the opposite, for an extension Zoom then refused: the
+ *                   token extend() gave. Only its own extension is undone,
+ *                   once, and only while the timer it was added to still
+ *                   runs: a timer started since (or after a stop) is another
+ *                   one and is left alone. true when the end was moved back
  *   running()       whether a timer of this panel runs now
  *   remainingSeconds()  the whole seconds left of its countdown, 0 when none
  *   onEnd(fn)       → a function that stops listening
@@ -50,12 +60,22 @@ const MAX_MINUTES = 120;
 /** Whether this is a timer's length: whole minutes, from one to two hours (the server's rule too). */
 export const isTimerMinutes = (value) => Number.isInteger(value) && value >= MIN_MINUTES && value <= MAX_MINUTES;
 
+const MAX_EXTENSION_MINUTES = 60;
+
+/** Whether this is a length to add to a running timer: whole minutes, from one to sixty (the server's rule too). */
+export const isTimerExtensionMinutes = (value) => Number.isInteger(value) && value >= MIN_MINUTES && value <= MAX_EXTENSION_MINUTES;
+
 export function createIndicatorTimer() {
   let handle = null;
   // When Zoom's countdown reaches zero, by this panel's clock
   let endsAt = null;
   const listeners = new Set();
   const startListeners = new Set();
+  // Which timer this is: another number after every start and every end, so
+  // an extension knows whether the timer it was added to is still the one that runs
+  let generation = 0;
+  // The extensions that can still be taken back: token → { minutes, generation }
+  const extensions = new WeakMap();
 
   // When end('stopped') was last told, by this record's own clock
   let stoppedAt = null;
@@ -63,6 +83,7 @@ export function createIndicatorTimer() {
     if (handle !== null) clearTimeout(handle);
     handle = null;
     endsAt = null;
+    generation += 1;
     stoppedAt = reason === 'stopped' ? Date.now() : null;
     [...listeners].forEach((listener) => {
       try {
@@ -73,16 +94,29 @@ export function createIndicatorTimer() {
     });
   };
 
+  // Over when the end time is reached, and a moment more
+  const arm = () => {
+    if (handle !== null) clearTimeout(handle);
+    handle = setTimeout(() => {
+      handle = null;
+      end('expired');
+    }, Math.max(0, endsAt - Date.now()) + INDICATOR_GUESSES.timerEndGraceMs);
+  };
+  // The end of a timer that runs, moved by whole minutes either way
+  const move = (minutes, direction) => {
+    if (handle === null || endsAt === null || !isTimerExtensionMinutes(minutes)) return false;
+    endsAt += direction * minutes * 60 * 1000;
+    arm();
+    return true;
+  };
+
   return {
     start(minutes) {
       if (!isTimerMinutes(minutes)) return false;
-      if (handle !== null) clearTimeout(handle);
       stoppedAt = null;
+      generation += 1;
       endsAt = Date.now() + minutes * 60 * 1000;
-      handle = setTimeout(() => {
-        handle = null;
-        end('expired');
-      }, minutes * 60 * 1000 + INDICATOR_GUESSES.timerEndGraceMs);
+      arm();
       [...startListeners].forEach((listener) => {
         try {
           listener();
@@ -93,6 +127,19 @@ export function createIndicatorTimer() {
       return true;
     },
     end,
+    extend(minutes) {
+      if (!move(minutes, 1)) return false;
+      const token = Object.freeze({});
+      extensions.set(token, { minutes, generation });
+      return token;
+    },
+    takeBack(token) {
+      const extension = token !== null && typeof token === 'object' ? extensions.get(token) : undefined;
+      if (extension === undefined) return false;
+      extensions.delete(token);
+      // Another timer runs now, or none: there is nothing of this extension in it
+      return extension.generation === generation && move(extension.minutes, -1);
+    },
     running: () => handle !== null,
     /** The whole seconds left of the countdown; 0 when none runs or it is at its end. */
     remainingSeconds: () => (handle === null || endsAt === null ? 0 : Math.max(0, Math.ceil((endsAt - Date.now()) / 1000))),
