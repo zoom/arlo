@@ -738,10 +738,11 @@ describe('Arlo is thinking', () => {
       await send(serverMessage.thinking(true, undefined, { step: 'Heard a request', channel: 'voice' }));
       await waitFor(() => expect(lastIndicator(sdk)).toBe('Heard a request'));
       await send(serverMessage.thinking(true, undefined, { step: 'Writing an answer', channel: 'voice' }));
-      await waitFor(() => expect(lastIndicator(sdk)).toBe('Writing an answer'));
+      // each step stays long enough to read (MIN_TASK_MS) before the next one takes its place
+      await waitFor(() => expect(lastIndicator(sdk)).toBe('Writing an answer'), { timeout: 3000 });
       // Without a step, or with one that is not a fixed sentence of the indicator's own: "Arlo is thinking…"
       await send(serverMessage.thinking(true, undefined, { channel: 'voice' }));
-      await waitFor(() => expect(lastIndicator(sdk)).toBe(THINKING));
+      await waitFor(() => expect(lastIndicator(sdk)).toBe(THINKING), { timeout: 3000 });
       await send(serverMessage.thinking(false));
       await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo is transcribing'));
     });
@@ -768,6 +769,60 @@ describe('Arlo is thinking', () => {
       await waitFor(() => expect(statusLine()).toHaveTextContent('Admitting James from the waiting room'));
       const texts = sdk.setDynamicIndicator.mock.calls.map((call) => String(call[0]?.text));
       expect(texts.some((text) => /James|Admitting/.test(text))).toBe(false);
+    });
+
+    test('a spoken step with a name in it: the indicator says the step without the name, the owner\'s status line the step as it is', async () => {
+      const { sdk } = await broughtInHere();
+      await send(serverMessage.thinking(true, undefined, { step: 'Muting Ben', publicStep: 'Muting someone', channel: 'voice' }));
+      await waitFor(() => expect(lastIndicator(sdk)).toBe('Muting someone'));
+      expect(sdk.setDynamicIndicator).toHaveBeenLastCalledWith({ text: 'Muting someone', ...INDICATOR_STYLES.thinking });
+      await waitFor(() => expect(statusLine()).toHaveTextContent('Muting Ben'));
+      expect(statusLine()).not.toHaveTextContent('Muting someone');
+      // a public step that is not a fixed sentence is not shown, whatever it says
+      await send(serverMessage.thinking(true, undefined, { step: 'Admitting James from the waiting room', publicStep: 'Admitting James', channel: 'voice' }));
+      await waitFor(() => expect(lastIndicator(sdk)).toBe(THINKING), { timeout: 3000 });
+      await send(serverMessage.thinking(false));
+      await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo is transcribing'));
+      const texts = sdk.setDynamicIndicator.mock.calls.map((call) => call[0]?.text);
+      expect(texts.filter((text) => !INDICATOR_STRINGS.has(text))).toEqual([]);
+      expect(JSON.stringify(sdk.setDynamicIndicator.mock.calls)).not.toMatch(/Ben|James/);
+    });
+
+    test('a typed request that changes the meeting: its task is on the indicator and nowhere on the panel, and stays long enough to read', async () => {
+      const { sdk, container } = await broughtInHere();
+      const before = container.textContent;
+      await send(serverMessage.indicator(true, 'Sharing the notes with everyone', undefined, { label: 'Asked by Danny Reyes', channel: 'panel' }));
+      await waitFor(() => expect(lastIndicator(sdk)).toBe('Sharing the notes with everyone'));
+      expect(sdk.setDynamicIndicator).toHaveBeenLastCalledWith({ text: 'Sharing the notes with everyone', ...INDICATOR_STYLES.thinking });
+      // the status line and everything else on the panel are as they were
+      expect(statusLine()).toHaveTextContent('Arlo is in the meeting');
+      expect(screen.getByRole('region', { name: 'Arlo' })).not.toHaveAttribute('data-thinking');
+      expect(container.textContent).toBe(before);
+      await send(serverMessage.indicator(false));
+      await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo is transcribing'), { timeout: 3000 });
+      expect(container.textContent).toBe(before);
+      expect(JSON.stringify(sdk.setDynamicIndicator.mock.calls)).not.toMatch(/Danny|Asked/);
+    });
+
+    test('a task that is not this meeting\'s, not a fixed sentence, or not plainly on: the indicator is left as it is', async () => {
+      const { sdk } = await broughtInHere();
+      const before = sdk.setDynamicIndicator.mock.calls.length;
+      await send(OTHER.indicator(true, 'Muting someone'));
+      await send(serverMessage.indicator(true, 'Muting Danny Reyes'));
+      await send(serverMessage.indicator(true));
+      await send(serverMessage.indicator('true', 'Muting someone'));
+      await send(serverMessage.indicator(1, 'Muting someone'));
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 400); }); });
+      expect(sdk.setDynamicIndicator).toHaveBeenCalledTimes(before);
+      expect(lastIndicator(sdk)).toBe('Arlo is transcribing');
+    });
+
+    test('a sheet that waits is said at once, over a task', async () => {
+      const { sdk } = await broughtInHere();
+      await send(serverMessage.indicator(true, 'Muting someone'));
+      await waitFor(() => expect(lastIndicator(sdk)).toBe('Muting someone'));
+      await send(serverMessage.approval(ADMIT));
+      await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo needs confirmation'));
     });
 
     test('paused wins over thinking', async () => {
@@ -834,6 +889,16 @@ describe('Arlo is thinking', () => {
       await send(serverMessage.thinking(true));
       await waitFor(() => expect(statusLine()).toHaveTextContent(THINKING));
       expect(sdk.setDynamicIndicator).not.toHaveBeenCalled();
+    });
+
+    test('nor for a task, and its panel shows nothing of it', async () => {
+      const { sdk, container } = await openAsOwner({ state: { ...OWNER, myStreamLive: false } });
+      const before = container.textContent;
+      await send(serverMessage.indicator(true, 'Muting someone'));
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 400); }); });
+      expect(sdk.setDynamicIndicator).not.toHaveBeenCalled();
+      expect(container.textContent).toBe(before);
+      expect(statusLine()).toHaveTextContent('Arlo is in the meeting');
     });
   });
 });

@@ -413,8 +413,8 @@ test('show: the document is created as the owner who agreed, they get the link f
   // the order: created, the owner told, the panel asked, then how it ended
   assert.deepEqual(s.t.events, ['save', 'result', 'hand:open_doc', 'did:done']);
   assert.deepEqual(record(s), [[NAME, 'done', 'Saved the notes to Zoom Docs and opened the share dialog', true]]);
-  // the owners were told what Arlo is doing, in the server's words
-  assert.deepEqual(s.t.thinking.filter((one) => one.on).map((one) => one.step).at(-1), 'Saving the notes to Zoom Docs');
+  // the owners were told what Arlo is doing, in the server's words: the two halves
+  assert.deepEqual(s.t.thinking.filter((one) => one.on).map((one) => one.step).slice(-2), ['Saving the notes to Zoom Docs', 'Opening the Zoom Doc']);
   assert.equal(s.t.logged.at(-1), 'Arlo agent: zoom_save_notes done (voice)');
   assert.equal(OF_THE_DOC.test(everyoneSees(s)), false);
 });

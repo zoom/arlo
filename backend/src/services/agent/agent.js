@@ -224,6 +224,21 @@
  * written by a model) and how it was asked (`channel`); when the step
  * changes they are told again. While a sheet waits for an owner Arlo is not
  * thinking: the approved run is a turn of its own, and says what it does.
+ * Beside the step goes what everyone in the meeting may read of it
+ * (`publicStep`, for Zoom's Dynamic Indicator): the step without the name,
+ * number or length that came with the request, always one of the table's
+ * fixed sentences.
+ *
+ * A typed request is private, so of its steps the indicator gets nothing,
+ * with one exception (owner's decision 2026-12-02): while a tool that changes
+ * the meeting runs for it (run at once for an owner, or after a sheet's OK),
+ * every owner's panels are told which fixed sentence to show (`indicator`:
+ * on with the tool's public step, off when the run ends, however it ends, and
+ * when the meeting's data goes). Every owner, since the indicator is set by
+ * the panel that runs the stream, which may not be the asker's. Not while a
+ * tool is picked or a sheet waits, never for a reaction or a timer, and
+ * nothing of the request goes with it: no asker, channel, label or argument.
+ * A spoken request sends none: every owner has its `thinking` already.
  *
  * At most 5 sheets of the agent are open per meeting, choices included (services/approvals.js);
  * a request that would need one more is dropped and recorded as failed, "Too
@@ -282,7 +297,7 @@ const {
   failedReply, INVITE_NOT_SENT, NOTES_NOT_OPENED, ISSUE_SHARE_FAILED_LABEL,
   issueSheetBody, createNotConfirmed, GITHUB_NOT_CONFIRMED, nobodyConnected,
   MAX_CHAT_ANSWER_CHARS, MAX_CHAT_MESSAGE_CHARS, MAX_SHEET_REQUEST_CHARS, MAX_SHEET_NAME_CHARS,
-  STEPS, toolStep, DOC_LINK_LINE, zoomFailure, choiceLabel, notRunning, CHOICE_QUESTION, CHOICE_ASKED_LABEL,
+  STEPS, toolStep, isFixedStep, publicToolStep, indicatorToolStep, DOC_LINK_LINE, zoomFailure, choiceLabel, notRunning, CHOICE_QUESTION, CHOICE_ASKED_LABEL,
   plainAnswer, generalChatBody, MAX_GENERAL_ANSWER_CHARS,
 } = require('./texts');
 
@@ -484,7 +499,9 @@ function createAgent({
   // (the fourth only with `on` true; `step` is a sentence of texts.js or null),
   // `did(meetingId, action, { everyone, userIds })`, `approval(meetingId, userIds, data)`,
   // `result(meetingId, userId, { actionId, result })`: what GitHub answered, or the
-  // Zoom Doc that was created, for that one owner
+  // Zoom Doc that was created, for that one owner.
+  // `thinking`'s fourth also has `publicStep`: a fixed sentence of texts.js, or null.
+  // `indicator(meetingId, userIds, on, step)`: `step` only with `on` true, a fixed sentence
   send = {},
   // Passed to the tool table: { githubRepo, githubConnect, zoomDocs } (tests)
   toolOptions,
@@ -509,7 +526,9 @@ function createAgent({
   //   typed: Map(user id -> times of that person's typed requests in the last window),
   //   aborts: the AbortControllers of model calls that are running,
   //   thinkingFor: the user ids told "thinking" is on, or null,
-  //   thinkingStep, thinkingChannel: what they were told last, while it is on,
+  //   thinkingStep, thinkingPublicStep, thinkingChannel: what they were told last, while it is on,
+  //   indicatorFor: the owners told to show a step on the indicator, or null,
+  //   indicatorStep: the fixed sentence they were told last, while it is on,
   //   privateAskers: Map(action id -> user id) for private answers,
   //   searchedAnswers: how many general answers of this meeting searched the web,
   //   idle: resolvers waiting for the queue to drain }
@@ -667,21 +686,66 @@ function createAgent({
     return owners.includes(req.userId) ? [req.userId] : [];
   }
 
-  /** `step`: what Arlo does first, a sentence of services/agent/texts.js or null. */
-  function setThinking(meetingId, state, on, req, step = null) {
+  /** What everyone may read of a step: the step itself when it is one of the fixed sentences, else nothing. */
+  const fixedOrNull = (step) => (isFixedStep(step) ? step : null);
+
+  /**
+   * `step`: what Arlo does first, a sentence of services/agent/texts.js or
+   * null. `publicStep`: the same without its variable part, a fixed sentence
+   * or null.
+   */
+  function setThinking(meetingId, state, on, req, step = null, publicStep = fixedOrNull(step)) {
     if (on) {
       const told = thinkingAudience(meetingId, req);
       state.thinkingFor = told;
       state.thinkingStep = step;
+      state.thinkingPublicStep = fixedOrNull(publicStep);
       state.thinkingChannel = req.channel;
-      if (told.length > 0) tellPanels('thinking', meetingId, told, true, { step, channel: req.channel });
+      if (told.length > 0) {
+        tellPanels('thinking', meetingId, told, true, { step, publicStep: state.thinkingPublicStep, channel: req.channel });
+      }
     } else if (state.thinkingFor) {
       const told = state.thinkingFor;
       state.thinkingFor = null;
       state.thinkingStep = null;
+      state.thinkingPublicStep = null;
       state.thinkingChannel = null;
       if (told.length > 0) tellPanels('thinking', meetingId, told, false);
     }
+  }
+
+  /**
+   * The owners' panels are told to show this step on Zoom's Dynamic
+   * Indicator, or (off) to stop showing one. `step`: a fixed sentence; with
+   * anything else nothing is shown. "Off" goes to the people who were told
+   * "on", whoever is an owner by then. Nothing else is sent with it.
+   */
+  function setIndicator(meetingId, state, on, step = null) {
+    if (on) {
+      // Never for a meeting whose data is gone: nobody would be told "off"
+      if (!isFixedStep(step) || meetings.get(meetingId) !== state) return;
+      // Already on: the same people are told the next sentence
+      const told = state.indicatorFor || ownersOf(meetingId);
+      if (told.length === 0 || (state.indicatorFor && state.indicatorStep === step)) return;
+      state.indicatorFor = told;
+      state.indicatorStep = step;
+      tellPanels('indicator', meetingId, told, true, step);
+    } else if (state.indicatorFor) {
+      const told = state.indicatorFor;
+      state.indicatorFor = null;
+      state.indicatorStep = null;
+      tellPanels('indicator', meetingId, told, false);
+    }
+  }
+
+  /**
+   * The step this run puts on the indicator, or null: only a typed request,
+   * only a tool that changes the meeting, and not a reaction or a timer
+   * (services/agent/texts.js). A spoken request's step is in its `thinking`.
+   */
+  function indicatorStepFor(req, tool) {
+    if (req.channel !== 'panel' || tool === null || tool.changesMeeting !== true) return null;
+    return indicatorToolStep(tool.name);
   }
 
   /**
@@ -689,12 +753,15 @@ function createAgent({
    * are told what. Nothing when thinking is off, the step is the one they
    * have, or there is none (null). The step is never logged.
    */
-  function setStep(meetingId, state, step) {
+  function setStep(meetingId, state, step, publicStep = fixedOrNull(step)) {
     if (typeof step !== 'string' || meetings.get(meetingId) !== state) return;
+    // A run that is on the indicator says there what it does next
+    if (state.indicatorFor) setIndicator(meetingId, state, true, publicStep);
     if (!state.thinkingFor || state.thinkingStep === step) return;
     state.thinkingStep = step;
+    state.thinkingPublicStep = fixedOrNull(publicStep);
     if (state.thinkingFor.length > 0) {
-      tellPanels('thinking', meetingId, state.thinkingFor, true, { step, channel: state.thinkingChannel });
+      tellPanels('thinking', meetingId, state.thinkingFor, true, { step, publicStep: state.thinkingPublicStep, channel: state.thinkingChannel });
     }
   }
 
@@ -705,6 +772,8 @@ function createAgent({
     meetings.delete(meetingId);
     // The panels that were told Arlo is thinking are told it stopped
     setThinking(meetingId, state, false);
+    // And the owners' panels that show a step on the indicator stop showing it
+    setIndicator(meetingId, state, false);
     // A model still working on this meeting's text is stopped
     for (const controller of [...state.aborts]) controller.abort();
     state.aborts.clear();
@@ -729,7 +798,10 @@ function createAgent({
         aborts: new Set(),
         thinkingFor: null,
         thinkingStep: null,
+        thinkingPublicStep: null,
         thinkingChannel: null,
+        indicatorFor: null,
+        indicatorStep: null,
         privateAskers: new Map(),
         searchedAnswers: 0,
         idle: [],
@@ -951,6 +1023,8 @@ function createAgent({
     const doc = { kind: 'zoom_doc_created', title: result.title, url: result.url };
     // The owner has the document on their panel before anything else is done with the link
     if (action) tellResult(meetingId, actorUserId, action.id, doc);
+    // The second half is a step of its own: the share dialog, or the link in the chat
+    setStep(meetingId, ctx.state, args.then === 'show' ? STEPS.openingZoomDoc : STEPS.postingZoomDocLink);
     const second = args.then === 'show'
       ? await viaHands(meetingId, { tool: 'open_doc', args: { url: doc.url, share: true } }, actorUserId)
       // The one fixed sentence and the link, through the way everything is
@@ -1132,7 +1206,7 @@ function createAgent({
       meetingId, state, tool, args, req, asker,
     } = ctx;
     try {
-      setStep(meetingId, state, toolStep(tool.name, args));
+      setStep(meetingId, state, toolStep(tool.name, args), publicToolStep(tool.name));
       // GitHub, as the owner who typed it or agreed to it, with their own connection
       if (viaConnector(tool)) {
         const found = await viaGithub(meetingId, tool, args, actorUserId);
@@ -1306,7 +1380,17 @@ function createAgent({
    * an owner approved that posts nothing a model wrote.
    */
   async function runAndFinish(ctx, action, actorUserId, { approved = false } = {}) {
-    const result = await runTool(ctx, actorUserId, action);
+    const { meetingId, state } = ctx;
+    // A typed request that changes the meeting: on the indicator while the
+    // tool runs, and off whatever happens (runTool never throws)
+    setIndicator(meetingId, state, true, indicatorStepFor(ctx.req, ctx.tool));
+    let result;
+    try {
+      result = await runTool(ctx, actorUserId, action);
+    } finally {
+      // After a flush forget() switched it off already
+      if (meetings.get(meetingId) === state) setIndicator(meetingId, state, false);
+    }
     if (!ctx.alive()) return GONE;
     // Only someone at a panel is handed a text; nothing spoken gets here with one
     const text = result.ok && typeof result.text === 'string' && ctx.req.channel === 'panel' ? result.text : undefined;
@@ -1327,16 +1411,21 @@ function createAgent({
 
   /**
    * One turn in the meeting's queue with "thinking" on, and off again whatever
-   * happens. `step`: what Arlo does first in this turn.
+   * happens. `step`: what Arlo does first in this turn; `publicStep`: what
+   * everyone may read of it. The indicator of a typed request goes off with
+   * it at the latest: no turn ends with one left on.
    */
-  async function thinkingWhile(meetingId, state, req, step, work) {
+  async function thinkingWhile(meetingId, state, req, step, work, publicStep = fixedOrNull(step)) {
     if (meetings.get(meetingId) !== state || !store.has(meetingId)) return GONE;
-    setThinking(meetingId, state, true, req, step);
+    setThinking(meetingId, state, true, req, step, publicStep);
     try {
       return await work();
     } finally {
-      // After a flush forget() switched it off already
-      if (meetings.get(meetingId) === state) setThinking(meetingId, state, false);
+      // After a flush forget() switched both off already
+      if (meetings.get(meetingId) === state) {
+        setIndicator(meetingId, state, false);
+        setThinking(meetingId, state, false);
+      }
     }
   }
 
@@ -1352,16 +1441,20 @@ function createAgent({
     if (outcome === 'approved') {
       // What the approved run does: posts the text the sheet showed, or runs the tool
       const step = body === null ? toolStep(tool.name, args) : STEPS.posting;
+      const publicStep = body === null ? publicToolStep(tool.name) : STEPS.posting;
       // A turn of its own: other requests were handled while the owners decided
       enqueue(meetingId, state, () => thinkingWhile(meetingId, state, req, step, async () => {
         store.updateAction(meetingId, action.id, { status: 'pending' });
         // The owner who pressed the button: it runs on their panel, as them
         const approver = isId(byUserId) ? byUserId : null;
         if (body === null) return runAndFinish(ctx, action, approver, { approved: true });
-        // The answer the owner saw, as it is: no model is asked again
+        // The answer the owner saw, as it is: no model is asked again.
+        // A typed request that now posts to the chat changes the meeting:
+        // every owner's indicator says so (off when this turn ends, in thinkingWhile)
+        if (req.channel === 'panel') setIndicator(meetingId, state, true, STEPS.posting);
         const posted = await postLine(meetingId, body, MAX_CHAT_ANSWER_CHARS, approver);
         return alive() ? ended(ctx, action, posted) : GONE;
-      })).catch(() => {});
+      }, publicStep)).catch(() => {});
       return;
     }
     // Declined or ran out: recorded, and nothing is said in the chat about it
@@ -1498,7 +1591,7 @@ function createAgent({
         // Nothing the meeting sees is done without a record of it
         if (!mine) return refused('busy');
         return runAndFinish(chosen, mine, approver, { approved: true });
-      })).catch(() => {});
+      }, publicToolStep(picked.tool.name))).catch(() => {});
       return;
     }
     // "None of these", no answer, or an answer that names nothing offered: recorded, and nothing is done

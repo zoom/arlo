@@ -1,12 +1,21 @@
 import {
   useCallback, useEffect, useRef, useState,
 } from 'react';
-import { indicatorState, hasDidText, countdownFrom, INDICATOR_GUESSES } from '../lib/dynamicIndicator';
+import {
+  indicatorState, hasDidText, countdownFrom, INDICATOR_GUESSES, INDICATOR_TEXT,
+} from '../lib/dynamicIndicator';
 
 /** Changes of state within this time are one call to Zoom: the last one. */
 export const COALESCE_MS = 250;
 /** How long "Arlo posted to the chat" and the like, and "Arlo isn't sure what to do", are shown. */
 export const DID_MS = 4000;
+/** How long a task sentence ("Muting someone") stays before another state takes its place: long enough to read. */
+export const MIN_TASK_MS = 1500;
+
+// A task sentence: what Arlo is doing, in the thinking slot, and not the plain "Arlo is thinking…"
+const isTask = (state) => state !== null && state.key === 'thinking' && state.text !== INDICATOR_TEXT.thinking;
+// Never held back: the room is told at once that Arlo is paused or waits for an OK
+const goesAtOnce = (state) => state.key === 'paused' || state.key === 'waiting';
 
 // What Zoom was last asked to show, as text: the sentence and its style
 const signatureOf = (state, textOnly) => (
@@ -41,6 +50,14 @@ const UNKNOWN = Symbol('unknown');
  * the last change, so a state that comes and goes within that time is never
  * sent.
  *
+ * A task sentence is shown long enough to read: once one has been sent, the
+ * next state is not sent before MIN_TASK_MS after that send. "Arlo is
+ * paused" and "Arlo needs confirmation" are not held and go at once, and so
+ * does taking the indicator down. When the hold ends the state of that
+ * moment is sent, once, and not the ones in between (a change younger than
+ * COALESCE_MS still waits out that time). A plain "Arlo is thinking…" holds
+ * nothing.
+ *
  * A style Zoom refuses: the same text is sent again without one, and this
  * panel sends text only from then on. A refused text is logged and left.
  *
@@ -64,6 +81,8 @@ export function useDynamicIndicator({
   const shownRef = useRef(null); // what this client last asked Zoom to show (signatureOf)
   const textOnlyRef = useRef(false); // Zoom refused a style: none is sent any more
   const flushRef = useRef(null);
+  const holdRef = useRef(null); // the timer of a task sentence's MIN_TASK_MS, while it runs
+  const applyRef = useRef(null);
   const didTimerRef = useRef(null);
   const seenDidRef = useRef(null);
   const seenUnsureRef = useRef(null);
@@ -78,7 +97,13 @@ export function useDynamicIndicator({
 
   const timed = () => timerRef.current?.running() === true;
 
+  const endHold = () => {
+    clearTimeout(holdRef.current);
+    holdRef.current = null;
+  };
+
   const remove = useCallback(() => {
+    endHold();
     shownRef.current = null;
     new Promise((resolve) => { resolve(sdkRef.current.removeDynamicIndicator()); })
       .then((result) => console.log('[indicator] remove: Zoom answered', result?.message ?? result))
@@ -98,6 +123,16 @@ export function useDynamicIndicator({
     if (now === null) {
       remove();
       return;
+    }
+    // A task sentence was sent less than MIN_TASK_MS ago: this one waits for the hold's end
+    if (holdRef.current !== null && !goesAtOnce(now)) return;
+    endHold();
+    if (isTask(now)) {
+      holdRef.current = setTimeout(() => {
+        holdRef.current = null;
+        // The state of this moment, once; a change that still waits out its coalescing time is sent then
+        if (flushRef.current === null) applyRef.current?.();
+      }, MIN_TASK_MS);
     }
     shownRef.current = signature;
     // Beside a countdown, "Arlo is transcribing" is said as "Timer"
@@ -127,6 +162,7 @@ export function useDynamicIndicator({
         return send(withCountdown({ text })).then(answered).catch(failed);
       });
   }, [remove]);
+  applyRef.current = apply;
 
   // The panel is closing: an indicator this client set would otherwise stay.
   // Declared first, so on unmount it runs before the effects below clean up
@@ -135,6 +171,7 @@ export function useDynamicIndicator({
     const clear = () => {
       clearTimeout(flushRef.current);
       flushRef.current = null;
+      endHold();
       const hadTimer = timed();
       if (hadTimer) timerRef.current.end('closed');
       if (!shownRef.current && !hadTimer) return;
@@ -196,7 +233,10 @@ export function useDynamicIndicator({
     }, COALESCE_MS);
     return undefined;
   }, [zoomSdk, supported, wanted, apply]);
-  useEffect(() => () => clearTimeout(flushRef.current), []);
+  useEffect(() => () => {
+    clearTimeout(flushRef.current);
+    clearTimeout(holdRef.current);
+  }, []);
 
   // A timer of this panel is over: Zoom shows the countdown's end, or nothing
   useEffect(() => {

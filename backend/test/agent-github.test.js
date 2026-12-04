@@ -525,7 +525,7 @@ test('a spoken read: nothing is asked of GitHub before an owner agrees; then as 
   assert.deepEqual(s.t.handed, []);
   assert.deepEqual(s.store.listActions(M).map((action) => [action.label, action.status, action.public, action.askedBy]), [['Listed GitHub issues', 'done', true, 'Ben']]);
   // every owner is told the step of a spoken request: it says nothing of what is looked up
-  assert.deepEqual(s.t.thinking.filter((told) => told.on).at(-1), { meetingId: M, userIds: ['user-ana', 'user-cy'], on: true, step: 'Looking at GitHub issues', channel: 'voice' });
+  assert.deepEqual(s.t.thinking.filter((told) => told.on).at(-1), { meetingId: M, userIds: ['user-ana', 'user-cy'], on: true, step: 'Looking at GitHub issues', publicStep: 'Looking at GitHub issues', channel: 'voice' });
   assert.equal(OF_GITHUB.test(everyoneSees(s)), false);
   // no model saw what GitHub answered
   assert.deepEqual(s.t.chosen, [{ request: 'Arlo, show the open bugs', state: ['The notes are not shared.', 'Not known: whether the notes are open as a document, a screen is shared or a timer runs.'] }]);

@@ -739,6 +739,11 @@ const REPLIES = Object.freeze({
  * What an owner's panel is told Arlo is doing right now (`step` of
  * `arlo.thinking`). A fixed table: where the run is picks the sentence, never
  * a model, and no request, answer or transcript text is in one.
+ *
+ * These sentences are also all that everyone in the meeting may read of a
+ * step (`publicStep` of `arlo.thinking`, `step` of `arlo.indicator`: Zoom's
+ * Dynamic Indicator). The panel holds the same list (`STEP_TEXT`,
+ * frontend/src/lib/dynamicIndicator.js): add one here and there.
  */
 const MAX_STEP_CHARS = 120;
 const MAX_STEP_NAME_CHARS = 60;
@@ -760,9 +765,14 @@ const STEPS = Object.freeze({
   // Nothing of what is looked up or created: every owner is told the step of a spoken request
   lookingAtGithub: 'Looking at GitHub issues',
   creatingGithubIssue: 'Creating a GitHub issue',
+  // Without its length: what everyone may read of "Starting a 5 minute timer"
+  startingTimer: 'Starting a timer',
   stoppingTimer: 'Stopping the timer',
   // Neither the title nor what happens with the document
   savingToZoomDocs: 'Saving the notes to Zoom Docs',
+  // The second half of saving to Zoom Docs: the share dialog, or the link in the chat
+  openingZoomDoc: 'Opening the Zoom Doc',
+  postingZoomDocLink: 'Posting the notes link to the chat',
   // Nothing of what is looked up, and not whose: every owner is told the step of a spoken request
   lookingAtPastMeetings: 'Looking at past meetings',
   endingSharing: 'Ending note sharing',
@@ -810,6 +820,60 @@ function toolStep(toolName, args) {
   if (typeof toolName !== 'string' || !Object.prototype.hasOwnProperty.call(TOOL_STEPS, toolName)) return null;
   const step = TOOL_STEPS[toolName](args);
   return step.length <= MAX_STEP_CHARS ? step : null;
+}
+
+/** Every sentence of the table, and so every step that may be shown to everyone. */
+const FIXED_STEPS = Object.freeze(Object.values(STEPS));
+const FIXED_STEP_SET = new Set(FIXED_STEPS);
+/** Whether this is one of the table's sentences, exactly. Anything with a name, a number or a length in it is not. */
+const isFixedStep = (step) => typeof step === 'string' && FIXED_STEP_SET.has(step);
+
+// The step of each tool without its variable part. By the tool's name alone:
+// what came with the request has no way into it
+const PUBLIC_TOOL_STEPS = Object.freeze({
+  answer_from_meeting: STEPS.answering,
+  answer_general: STEPS.answering,
+  summarize_so_far: STEPS.summarizing,
+  post_to_chat: STEPS.posting,
+  share_notes: STEPS.sharing,
+  stop_sharing_notes: STEPS.endingSharing,
+  admit_from_waiting_room: STEPS.admittingSomeone,
+  invite_everyone: STEPS.inviting,
+  open_notes_for_everyone: STEPS.openingNotes,
+  send_reaction: STEPS.reacting,
+  mute_participant: STEPS.mutingSomeone,
+  set_timer: STEPS.startingTimer,
+  stop_timer: STEPS.stoppingTimer,
+  stop_screen_share: STEPS.stoppingScreenShare,
+  close_notes_for_everyone: STEPS.closingNotes,
+  github_list_issues: STEPS.lookingAtGithub,
+  github_get_issue: STEPS.lookingAtGithub,
+  github_create_issue: STEPS.creatingGithubIssue,
+  zoom_save_notes: STEPS.savingToZoomDocs,
+  zoom_find_meetings: STEPS.lookingAtPastMeetings,
+  zoom_meeting_summary: STEPS.lookingAtPastMeetings,
+  open_issue: STEPS.openingIssue,
+});
+
+/**
+ * What everyone may read of the step while this tool runs: one of the fixed
+ * sentences (no name, number or length), or null for something that is not a tool.
+ */
+function publicToolStep(toolName) {
+  if (typeof toolName !== 'string' || !Object.prototype.hasOwnProperty.call(PUBLIC_TOOL_STEPS, toolName)) return null;
+  return PUBLIC_TOOL_STEPS[toolName];
+}
+
+// Over at once, and a timer is on the indicator itself: nothing is said there while one of these runs
+const NO_INDICATOR_STEP = new Set(['send_reaction', 'set_timer', 'stop_timer']);
+
+/**
+ * The step a typed request puts on Zoom's Dynamic Indicator while this tool
+ * runs (`arlo.indicator`), or null when it puts none. Whether the tool
+ * changes the meeting is the tool table's to say (services/agent/agent.js asks both).
+ */
+function indicatorToolStep(toolName) {
+  return typeof toolName === 'string' && NO_INDICATOR_STEP.has(toolName) ? null : publicToolStep(toolName);
 }
 
 // What is posted to the meeting chat is this, then the text an owner approved or typed
@@ -871,5 +935,9 @@ module.exports = {
   MAX_SHEET_NAME_CHARS,
   STEPS,
   toolStep,
+  FIXED_STEPS,
+  isFixedStep,
+  publicToolStep,
+  indicatorToolStep,
   MAX_STEP_CHARS,
 };

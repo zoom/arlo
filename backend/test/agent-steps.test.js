@@ -2,7 +2,10 @@
 // variable part (the name of someone to admit) cleaned and bounded.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { STEPS, toolStep, MAX_STEP_CHARS } = require('../src/services/agent/texts');
+const {
+  STEPS, toolStep, MAX_STEP_CHARS, FIXED_STEPS, isFixedStep, publicToolStep, indicatorToolStep,
+} = require('../src/services/agent/texts');
+const { ALL_TOOL_NAMES, getTool } = require('../src/services/agent/tools');
 
 test('the steps are a fixed table of short sentences', () => {
   assert.deepEqual({ ...STEPS }, {
@@ -20,8 +23,11 @@ test('the steps are a fixed table of short sentences', () => {
     openingIssue: 'Opening an issue',
     lookingAtGithub: 'Looking at GitHub issues',
     creatingGithubIssue: 'Creating a GitHub issue',
+    startingTimer: 'Starting a timer',
     stoppingTimer: 'Stopping the timer',
     savingToZoomDocs: 'Saving the notes to Zoom Docs',
+    openingZoomDoc: 'Opening the Zoom Doc',
+    postingZoomDocLink: 'Posting the notes link to the chat',
     lookingAtPastMeetings: 'Looking at past meetings',
     endingSharing: 'Ending note sharing',
     stoppingScreenShare: 'Stopping the screen share',
@@ -29,6 +35,89 @@ test('the steps are a fixed table of short sentences', () => {
   });
   assert.equal(Object.isFrozen(STEPS), true);
   assert.equal(MAX_STEP_CHARS, 120);
+});
+
+// What everyone may read of a step (Zoom's Dynamic Indicator): which of the
+// fixed sentences it is, and never the name, number or length that came with
+// the request.
+
+test('the fixed steps are the table\'s sentences and nothing else: 23, each under 40 characters', () => {
+  assert.deepEqual([...FIXED_STEPS].sort(), Object.values(STEPS).sort());
+  assert.equal(FIXED_STEPS.length, 23);
+  assert.equal(Object.isFrozen(FIXED_STEPS), true);
+  for (const step of FIXED_STEPS) {
+    assert.equal(step.length < 40, true, step);
+    assert.equal(/[\d#:/@]|https?/.test(step), false, step);
+    assert.equal(isFixedStep(step), true, step);
+  }
+  for (const not of [
+    'Muting Ben', 'Opening issue #42', 'Starting a 5 minute timer', 'Admitting Ana from the waiting room', 'Arlo is thinking\u2026',
+    'heard', 'writing an answer', 'Writing an answer ', '', null, undefined, 7, {}, ['Writing an answer'], { toString: () => 'Writing an answer' },
+  ]) assert.equal(isFixedStep(not), false, String(not));
+});
+
+test('the public step of every tool in the table is one fixed sentence, whatever came with the request', () => {
+  const expected = {
+    answer_from_meeting: 'Writing an answer',
+    answer_general: 'Writing an answer',
+    summarize_so_far: 'Writing a summary',
+    post_to_chat: 'Posting to the meeting chat',
+    share_notes: 'Sharing the notes with everyone',
+    stop_sharing_notes: 'Ending note sharing',
+    admit_from_waiting_room: 'Admitting someone from the waiting room',
+    invite_everyone: 'Inviting everyone to open Arlo',
+    open_notes_for_everyone: 'Opening the notes for everyone',
+    send_reaction: 'Sending a reaction',
+    mute_participant: 'Muting someone',
+    set_timer: 'Starting a timer',
+    stop_timer: 'Stopping the timer',
+    stop_screen_share: 'Stopping the screen share',
+    close_notes_for_everyone: 'Closing the notes for everyone',
+    open_issue: 'Opening an issue',
+    github_list_issues: 'Looking at GitHub issues',
+    github_get_issue: 'Looking at GitHub issues',
+    github_create_issue: 'Creating a GitHub issue',
+    zoom_save_notes: 'Saving the notes to Zoom Docs',
+    zoom_find_meetings: 'Looking at past meetings',
+    zoom_meeting_summary: 'Looking at past meetings',
+  };
+  // every tool there is, switched on or not, and no other
+  assert.deepEqual(Object.keys(expected).sort(), [...ALL_TOOL_NAMES].sort());
+  const hostile = [
+    undefined, null, {}, { name: 'Ben Okafor' }, { number: 42, share: true }, { minutes: 5 }, { message: 'Lunch at noon', title: 'Roadmap sync', query: 'checkout' },
+    'Ben Okafor', 42, ['Ben Okafor'],
+  ];
+  for (const name of ALL_TOOL_NAMES) {
+    // it takes a tool's name and nothing else: an argument has no way in
+    assert.equal(publicToolStep.length, 1);
+    for (const args of hostile) {
+      const step = publicToolStep(name, args);
+      assert.equal(step, expected[name], name);
+      assert.equal(isFixedStep(step), true, name);
+      assert.equal(/Ben|Okafor|42|5|Lunch|Roadmap|checkout/.test(step), false, name);
+    }
+    // where the status line's step has no variable part, the two are the same sentence
+    const plain = toolStep(name, {});
+    if (isFixedStep(plain)) assert.equal(plain, expected[name], name);
+  }
+  // the steps with a variable part, and what everyone may read of them
+  assert.deepEqual(
+    [toolStep('mute_participant', { name: 'Ben' }), toolStep('open_issue', { number: 42, share: false }), toolStep('set_timer', { minutes: 5 }), toolStep('admit_from_waiting_room', { name: 'Ana' })],
+    ['Muting Ben', 'Opening issue #42', 'Starting a 5 minute timer', 'Admitting Ana from the waiting room'],
+  );
+  for (const name of ['look_it_up', 'none', 'web_search', 'constructor', '__proto__', 'toString', '', null, undefined, 7, {}, ['share_notes']]) {
+    assert.equal(publicToolStep(name), null, String(name));
+    assert.equal(indicatorToolStep(name), null, String(name));
+  }
+});
+
+test('the step a typed request puts on the indicator: the tool\'s public step, and none for a reaction or a timer', () => {
+  for (const name of ALL_TOOL_NAMES) {
+    const none = ['send_reaction', 'set_timer', 'stop_timer'].includes(name);
+    assert.equal(indicatorToolStep(name), none ? null : publicToolStep(name), name);
+  }
+  // the three are tools that change the meeting: they are left out by name, not by the table's flag
+  for (const name of ['send_reaction', 'set_timer', 'stop_timer']) assert.equal(getTool(name).changesMeeting, true, name);
 });
 
 test('each tool has its step; a tool without one, or something that is not a tool, has none', () => {

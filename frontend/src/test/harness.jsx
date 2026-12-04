@@ -287,6 +287,11 @@ export const serverMessagesFor = (ofMeeting) => ({
   }),
   // Arlo is handling a request (owners only), or stopped. `detail`: { step, channel } with "on"
   thinking: (on, meetingId = ofMeeting, detail = {}) => ({ type: 'arlo.thinking', data: { meetingId, on, ...detail } }),
+  // The task of a typed request that changes the meeting, for Zoom's indicator (owners only): on with one
+  // of the server's fixed steps, or off. `extra`: fields the server does not send, to try the panel with
+  indicator: (on, step, meetingId = ofMeeting, extra = {}) => ({
+    type: 'arlo.indicator', data: { meetingId, on, ...(step === undefined ? {} : { step }), ...extra },
+  }),
   // How something Arlo was asked stands: see arloAction below
   did: (action, meetingId = ofMeeting) => ({ type: 'arlo.did', data: { meetingId, action } }),
   timelineEvent: (event) => ({ type: 'participant.event', data: { meetingId: ofMeeting, event } }),

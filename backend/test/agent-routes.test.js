@@ -273,7 +273,8 @@ test('thinking for a typed request goes on and off on the asker\'s own panel onl
 
   // with "on": what Arlo is doing and how it was asked; "off" carries neither
   const thinking = (channel, ...steps) => [
-    ...steps.map((step) => ({ type: 'arlo.thinking', data: { meetingId: m.meetingId, on: true, step, channel } })),
+    // these steps have no variable part: what everyone may read of them is the same sentence
+    ...steps.map((step) => ({ type: 'arlo.thinking', data: { meetingId: m.meetingId, on: true, step, publicStep: step, channel } })),
     { type: 'arlo.thinking', data: { meetingId: m.meetingId, on: false } },
   ];
   const typedQuestion = thinking('panel', 'Working out what was asked', 'Writing an answer');
@@ -727,4 +728,103 @@ test('sendArloThinking sends a step and a channel only as what they are, and nev
     { meetingId: m.meetingId, on: false },
   ]);
   closeAll(ownerPanel);
+});
+
+test('sendArloThinking sends `publicStep` only when it is one of the fixed sentences, beside the full step', async () => {
+  const { sendArloThinking } = require('../src/services/websocket');
+  const { FIXED_STEPS } = require('../src/services/agent/texts');
+  const m = await meetingWith('AG-THINKING-PUBLIC==');
+  const ownerPanel = await panel(m.meetingId, m.owner);
+  await h.wait(50);
+  const owners = [m.ana.user.id];
+  const before = of(ownerPanel, 'arlo.thinking').length;
+  sendArloThinking(m.meetingId, owners, true, { step: 'Muting Ben', publicStep: 'Muting someone', channel: 'voice' });
+  for (const publicStep of [
+    'Muting Ben', 'Opening issue #42', 'Starting a 5 minute timer', 'muting someone', 'Muting someone ', 'Arlo is thinking\u2026', '', null, undefined, 7,
+    ['Muting someone'], { toString: () => 'Muting someone' },
+  ]) sendArloThinking(m.meetingId, owners, true, { step: 'Muting Ben', publicStep, channel: 'voice' });
+  // without a step of its own, and never with "off"
+  sendArloThinking(m.meetingId, owners, true, { publicStep: 'Starting a timer' });
+  sendArloThinking(m.meetingId, owners, false, { step: 'Muting Ben', publicStep: 'Muting someone', channel: 'voice' });
+  for (const step of FIXED_STEPS) sendArloThinking(m.meetingId, owners, true, { step, publicStep: step, channel: 'panel' });
+  await h.wait(150);
+  assert.deepEqual(of(ownerPanel, 'arlo.thinking').slice(before).map((msg) => msg.data), [
+    { meetingId: m.meetingId, on: true, step: 'Muting Ben', publicStep: 'Muting someone', channel: 'voice' },
+    ...Array(12).fill({ meetingId: m.meetingId, on: true, step: 'Muting Ben', channel: 'voice' }),
+    { meetingId: m.meetingId, on: true, publicStep: 'Starting a timer' },
+    { meetingId: m.meetingId, on: false },
+    ...FIXED_STEPS.map((step) => ({ meetingId: m.meetingId, on: true, step, publicStep: step, channel: 'panel' })),
+  ]);
+  closeAll(ownerPanel);
+});
+
+test('sendArloIndicator: a fixed sentence or nothing, to the owners\' panels of that meeting and nobody else', async () => {
+  const { sendArloIndicator } = require('../src/services/websocket');
+  const { FIXED_STEPS } = require('../src/services/agent/texts');
+  const m = await meetingWith('AG-INDICATOR==', { secondOwner: true });
+  const other = await meetingWith('AG-INDICATOR-OTHER==');
+  const anaPanel = await panel(m.meetingId, m.owner);
+  const cyPanel = await panel(m.meetingId, m.owner2);
+  const benPanel = await panel(m.meetingId, m.participant);
+  const guestPanel = await panel(m.meetingId, m.guest);
+  // an owner of this meeting with a panel in another one, and that meeting's own owner
+  const anaElsewhere = await panel(other.meetingId, cookies(other.pass, m.ana.session));
+  const otherOwner = await panel(other.meetingId, other.owner);
+  await h.wait(50);
+  const owners = [m.ana.user.id, m.cy.user.id];
+  const got = (ws) => of(ws, 'arlo.indicator').map((msg) => msg.data);
+
+  assert.equal(sendArloIndicator(m.meetingId, owners, true, 'Muting someone'), 2);
+  assert.equal(sendArloIndicator(m.meetingId, owners, false), 2);
+  // a step that is not one of the fixed sentences: nothing is sent at all
+  for (const step of [
+    'Muting Ben', 'Opening issue #42', 'Starting a 5 minute timer', 'Admitting Ana from the waiting room', 'muting someone', 'Muting someone\n', 'Arlo is thinking\u2026',
+    '', null, undefined, 7, {}, ['Muting someone'], { toString: () => 'Muting someone' }, { step: 'Muting someone' },
+  ]) assert.equal(sendArloIndicator(m.meetingId, owners, true, step), 0, String(step));
+  // "on" must be exactly that; "off" carries no step whatever was given
+  for (const on of ['true', 1, {}, null, undefined]) assert.equal(sendArloIndicator(m.meetingId, owners, on, 'Muting Ben'), 2);
+  assert.equal(sendArloIndicator(m.meetingId, owners, false, 'Muting someone'), 2);
+  // nobody to tell, people who are not there, another meeting
+  for (const ids of [[], null, undefined, 'everyone', [null, 7, ''], ['nobody']]) assert.equal(sendArloIndicator(m.meetingId, ids, true, 'Muting someone'), 0);
+  assert.equal(sendArloIndicator('AG-INDICATOR-NOWHERE==', owners, true, 'Muting someone'), 0);
+  // only the people named, though the caller names whom it likes: one owner
+  assert.equal(sendArloIndicator(m.meetingId, [m.cy.user.id], true, 'Sharing the notes with everyone'), 1);
+  for (const step of FIXED_STEPS) assert.equal(sendArloIndicator(m.meetingId, [m.ana.user.id], true, step), 1, step);
+  await h.wait(150);
+
+  const off = { meetingId: m.meetingId, on: false };
+  const shared = [{ meetingId: m.meetingId, on: true, step: 'Muting someone' }, off, off, off, off, off, off, off];
+  assert.deepEqual(got(anaPanel), [...shared, ...FIXED_STEPS.map((step) => ({ meetingId: m.meetingId, on: true, step }))]);
+  assert.deepEqual(got(cyPanel), [...shared, { meetingId: m.meetingId, on: true, step: 'Sharing the notes with everyone' }]);
+  // exactly these keys: no asker, channel, label or argument
+  for (const data of [...got(anaPanel), ...got(cyPanel)]) assert.deepEqual(Object.keys(data), data.on ? ['meetingId', 'on', 'step'] : ['meetingId', 'on']);
+  // not a participant, not a guest, not an owner's panel in another meeting, not another meeting's owner
+  for (const ws of [benPanel, guestPanel, anaElsewhere, otherOwner]) assert.deepEqual(got(ws), []);
+  closeAll(anaPanel, cyPanel, benPanel, guestPanel, anaElsewhere, otherOwner);
+});
+
+test('a typed request that changes the meeting reaches every owner\'s panel as arlo.indicator, on then off; a typed question reaches none', async () => {
+  const m = await meetingWith('AG-INDICATOR-LIVE==', { secondOwner: true });
+  const anaPanel = await panel(m.meetingId, m.owner);
+  const cyPanel = await panel(m.meetingId, m.owner2);
+  const benPanel = await panel(m.meetingId, m.participant);
+  await h.wait(50);
+  assert.equal((await ask(m, 'When do we ship?')).status, 200);
+  await h.wait(100);
+  for (const ws of [anaPanel, cyPanel, benPanel]) assert.deepEqual(of(ws, 'arlo.indicator'), []);
+
+  pick = async () => ({ tool: 'share_notes', args: {} });
+  assert.equal((await ask(m, 'share the notes')).status, 200);
+  await h.wait(100);
+  const expected = [{ meetingId: m.meetingId, on: true, step: 'Sharing the notes with everyone' }, { meetingId: m.meetingId, on: false }];
+  assert.deepEqual(of(anaPanel, 'arlo.indicator').map((msg) => msg.data), expected);
+  // the other owner's panel may be the one that holds the indicator: told the same, and nothing of who asked
+  assert.deepEqual(of(cyPanel, 'arlo.indicator').map((msg) => msg.data), expected);
+  assert.deepEqual(of(cyPanel, 'arlo.thinking'), []);
+  assert.deepEqual(of(benPanel, 'arlo.indicator'), []);
+  // the typer's status line has both steps
+  assert.deepEqual(of(anaPanel, 'arlo.thinking').filter((msg) => msg.data.on).at(-1).data, {
+    meetingId: m.meetingId, on: true, step: 'Sharing the notes with everyone', publicStep: 'Sharing the notes with everyone', channel: 'panel',
+  });
+  closeAll(anaPanel, cyPanel, benPanel);
 });

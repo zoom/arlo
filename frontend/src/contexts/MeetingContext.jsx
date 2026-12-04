@@ -134,6 +134,9 @@ export function MeetingProvider({ children }) {
   const [arloThinking, setArloThinking] = useState(false);
   // What Arlo is doing for a request said aloud: the server's step, or null (lib/dynamicIndicator.js STEP_TEXT)
   const [arloThinkingStep, setArloThinkingStep] = useState(null);
+  // The task of a typed request that changes the meeting, as the server told this owner's
+  // panel (`arlo.indicator`, ArloContext reports it): a key of STEP_TEXT, or null. For Zoom's indicator only
+  const [arloTask, setArloTask] = useState(null);
   // This owner has a sheet of Arlo's open: something waits for their OK (ArloContext reports it)
   const [arloWaiting, setArloWaiting] = useState(false);
   // The newest action Arlo finished while this panel was open: { id, tool } and
@@ -863,6 +866,7 @@ export function MeetingProvider({ children }) {
       voiceProcessing: voiceState.processing,
       thinking: arloThinking,
       thinkingStep: arloThinkingStep,
+      task: arloTask,
       waiting: arloWaiting,
     },
     did: arloDid,
@@ -1277,6 +1281,7 @@ export function MeetingProvider({ children }) {
     setRecordRetained,
     setArloThinking,
     setArloThinkingStep,
+    setArloTask,
     setArloWaiting,
     reportArloDid,
     reportArloUnsure,

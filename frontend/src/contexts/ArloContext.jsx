@@ -10,7 +10,9 @@ import { createApprovalNotifier } from '../lib/approvalNotice';
 import { handsFor, runArloAction, HAND_TOOLS } from '../lib/arloActions';
 import { indicatorTimer, endTimerStoppedElsewhere } from '../lib/indicatorTimer';
 import { parseAction, mergeActions, spokenFailureOf, notUnderstoodOf } from '../lib/arloDid';
-import { readThinkingStep, readThinkingChannel } from '../lib/thinkingStep';
+import {
+  readThinkingStep, readThinkingChannel, readFixedStep, readArloIndicator,
+} from '../lib/thinkingStep';
 import { parseGithubResult } from '../lib/githubResult';
 import { parseZoomResult } from '../lib/zoomResult';
 import { parseZoomMeetingsResult, generalAnswerOrigin } from '../lib/zoomMeetingsResult';
@@ -132,7 +134,15 @@ import { useServerSettings } from './ServerSettingsContext';
  *   `thinkingChannel`: 'voice' when the request was said in the meeting,
  *   'panel' when typed, or null. Both read as untrusted input
  *   (lib/thinkingStep.js), replaced by every "on" and gone with "off". Zoom's
- *   indicator never gets the step: everyone in the meeting sees it.
+ *   indicator, which everyone in the meeting sees, gets a step only for a
+ *   request said aloud, and only as one of its own fixed sentences: the
+ *   server's `publicStep` (the step without its name, number or length) when
+ *   it is one, else the step when it is one. The status line keeps the step.
+ * - Not in the value: the task of a typed request that changes the meeting
+ *   (`arlo.indicator` { on, step }, to owners). It is for Zoom's indicator
+ *   alone: MeetingContext is told which fixed sentence, and nothing on a
+ *   screen changes with it. Off when the server says so, when the socket is
+ *   replaced or the meeting changes, and by itself TASK_MS after the last "on".
  * - `ask` answers { answer } or { answer, action: { id, tool, status } } when
  *   the request was something to do: status 'done', 'failed' or
  *   'waiting_approval'. `id` is the action's, as in `actions`. With
@@ -227,6 +237,13 @@ const MAX_ACTIONS_REMEMBERED = 200;
 const SOCKET_OPEN = 1;
 // "Arlo is thinking…" ends by itself this long after the last "on"
 const THINKING_MS = 30 * 1000;
+// A task on Zoom's indicator ends by itself this long after the last "on": an "off" that was lost must not leave it standing
+const TASK_MS = 30 * 1000;
+// A task is kept at least this long after its "on". Sharing the notes or
+// posting to the chat is over at once: "off" comes with "on", and Zoom's
+// indicator is given a state only when it has lasted (COALESCE_MS in
+// hooks/useDynamicIndicator.js), so the task would never show
+export const TASK_MIN_MS = 500;
 // How long the notes screen says that a spoken request could not be done
 const SPOKEN_FAILURE_MS = 10 * 1000;
 // How long a request that was not understood is held for the notice (as long as Zoom's indicator says it)
@@ -259,7 +276,7 @@ const arloUrl = (meetingId, name) => `/api/meetings/by-zoom-id/${encodeURICompon
 export function ArloProvider({ children }) {
   const {
     ws, meetingId, verifiedMeetingId, meetingAccess, meetingEnded, leftMeeting, lastMeetingId, switchingMeeting,
-    setRecordRetained, setArloThinking, setArloThinkingStep, setArloWaiting, reportArloDid, reportArloUnsure,
+    setRecordRetained, setArloThinking, setArloThinkingStep, setArloTask, setArloWaiting, reportArloDid, reportArloUnsure,
   } = useMeeting();
   // The id for everything asked of the server and accepted from it; none before
   // access is verified or out of the meeting
@@ -327,9 +344,18 @@ export function ArloProvider({ children }) {
   const [zoomDocResult, setZoomDocResult] = useState(null);
   // What Zoom last answered about this owner's past meetings (lib/zoomMeetingsResult.js), or null
   const [zoomMeetingsResult, setZoomMeetingsResult] = useState(null);
-  // Arlo is handling a request: null, or { step, channel } as the last "on"
-  // said. A new object per "on", so each restarts the wait
+  // Arlo is handling a request: null, or { step, channel, publicStep } as the
+  // last "on" said. A new object per "on", so each restarts the wait
   const [thinkingNow, setThinkingNow] = useState(null);
+  // The task of a typed request that changes the meeting, for Zoom's indicator
+  // only: null, or { step } with one of its fixed sentences. A new object per "on"
+  const [taskNow, setTaskNow] = useState(null);
+  // The same task, readable where a message is handled: an "off" needs to know which "on" it ends
+  const taskRef = useRef(null);
+  const showTask = useCallback((task) => {
+    taskRef.current = task;
+    setTaskNow(task);
+  }, []);
   // A request said aloud that just failed, told live by `arlo.did` (never one
   // read from GET …/arlo/actions): null, or { id, label, heard }. A new object
   // per message, so each one restarts the wait and takes the last one's place
@@ -405,6 +431,7 @@ export function ArloProvider({ children }) {
     setAwaitingState(false);
     setActions(NO_ACTIONS);
     setThinkingNow(null);
+    showTask(null);
     setSpokenFailure(null);
     setNotUnderstood(null);
     setGithubResult(null);
@@ -412,7 +439,7 @@ export function ArloProvider({ children }) {
     setZoomMeetingsResult(null);
     ranActionsRef.current = new Set();
     dropApprovals();
-  }, [meetingId, dropApprovals]);
+  }, [meetingId, dropApprovals, showTask]);
 
   // The person signed out, lost the session, was deauthorized, or someone else
   // is signed in: nothing held for the person before may show any more. With
@@ -430,13 +457,14 @@ export function ArloProvider({ children }) {
     setAwaitingState(false);
     setActions(NO_ACTIONS);
     setThinkingNow(null);
+    showTask(null);
     setSpokenFailure(null);
     setNotUnderstood(null);
     setGithubResult(null);
     setZoomDocResult(null);
     setZoomMeetingsResult(null);
     dropApprovals();
-  }, [identity, dropApprovals]);
+  }, [identity, dropApprovals, showTask]);
 
   useEffect(() => {
     if (!awaitingState) return undefined;
@@ -777,11 +805,29 @@ export function ArloProvider({ children }) {
         case 'arlo.thinking':
           // For owners; anything but `true` is "off"
           if (data.on === true && stateRef.current.role === 'owner' && signedInRef.current && !endedRef.current) {
-            setThinkingNow({ step: readThinkingStep(data.step), channel: readThinkingChannel(data.channel) });
+            setThinkingNow({
+              step: readThinkingStep(data.step), channel: readThinkingChannel(data.channel), publicStep: readFixedStep(data.publicStep),
+            });
           } else if (data.on === false) {
             setThinkingNow(null);
           }
           break;
+        case 'arlo.indicator': {
+          // For owners, and for Zoom's indicator only. A message that is not
+          // exactly "on" with a fixed sentence, or "off", is ignored
+          const told = readArloIndicator(data);
+          if (told === null) break;
+          if (!told.on) {
+            // Off: at once when the task was on long enough, else when it has been
+            const task = taskRef.current;
+            const wait = task === null ? 0 : TASK_MIN_MS - (Date.now() - task.since);
+            if (wait <= 0) showTask(null);
+            else setTimeout(() => { if (taskRef.current === task) showTask(null); }, wait);
+          } else if (stateRef.current.role === 'owner' && signedInRef.current && !endedRef.current) {
+            showTask({ step: told.step, since: Date.now() });
+          }
+          break;
+        }
         default:
           break;
       }
@@ -791,7 +837,7 @@ export function ArloProvider({ children }) {
       ws.removeEventListener('message', onMessage);
       setAwaitingState(false);
     };
-  }, [ws, serverMeetingId, applyState, applyNotes, addApprovals, closeApproval, runAction, addActions, reportArloDid, reportArloUnsure, takeResult]);
+  }, [ws, serverMeetingId, applyState, applyNotes, addApprovals, closeApproval, runAction, addActions, reportArloDid, reportArloUnsure, takeResult, showTask]);
 
   // What Arlo did so far, once the server lets this panel ask and its state is
   // known. Again when the role changes (an owner gets their private ones),
@@ -822,6 +868,13 @@ export function ArloProvider({ children }) {
     return () => clearTimeout(timer);
   }, [thinkingNow]);
   useEffect(() => () => setThinkingNow(null), [ws]);
+  // The same for a task on Zoom's indicator
+  useEffect(() => {
+    if (taskNow === null) return undefined;
+    const timer = setTimeout(() => showTask(null), TASK_MS);
+    return () => clearTimeout(timer);
+  }, [taskNow, showTask]);
+  useEffect(() => () => showTask(null), [ws, showTask]);
 
   // What is said about a spoken request that failed goes by itself
   useEffect(() => {
@@ -1246,11 +1299,19 @@ export function ArloProvider({ children }) {
     setArloThinking(thinkingAloud);
   }, [thinkingAloud, setArloThinking]);
   // The step of a request said aloud goes with it; the indicator shows it only
-  // when it is one of its own fixed sentences (never a name or a number)
-  const stepAloud = thinkingAloud ? thinkingStep : null;
+  // when it is one of its own fixed sentences (never a name or a number). The
+  // server's step without its variable part comes first: "Muting someone"
+  // where the status line says who
+  const stepAloud = thinkingAloud ? (thinkingNow.publicStep ?? thinkingStep) : null;
   useEffect(() => {
     setArloThinkingStep?.(stepAloud);
   }, [stepAloud, setArloThinkingStep]);
+  // The task of a typed request that changes the meeting: to Zoom's indicator
+  // and nowhere else. Only an owner's, and not about a meeting that is over
+  const task = taskNow !== null && role === 'owner' && isAuthenticated && !meetingOver && !switchingMeeting ? taskNow.step : null;
+  useEffect(() => {
+    setArloTask?.(task);
+  }, [task, setArloTask]);
   const shownActions = switchingMeeting ? NO_ACTIONS : actions;
   // Only for an owner, and not about a meeting that is over
   const resultsHidden = switchingMeeting || role !== 'owner' || !isAuthenticated || meetingOver;

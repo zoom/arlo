@@ -4,6 +4,8 @@
  * server wrote; one part of it (the name of someone to admit) came from a
  * request, so it is cleaned here again and only ever rendered as text.
  */
+import { fixedStepText } from './dynamicIndicator';
+
 export const MAX_STEP_CHARS = 120;
 
 // Never shown: control characters, invisible format characters (a direction
@@ -23,4 +25,27 @@ export function readThinkingStep(value) {
 /** 'voice' (said in the meeting) or 'panel' (typed), or null. */
 export function readThinkingChannel(value) {
   return typeof value === 'string' && CHANNELS.has(value) ? value : null;
+}
+
+/**
+ * A step for Zoom's indicator, which everyone in the meeting reads
+ * (`publicStep` of `arlo.thinking`, `step` of `arlo.indicator`): exactly one
+ * of the indicator's own fixed sentences (lib/dynamicIndicator.js STEP_TEXT),
+ * or null. Nothing is cleaned or trimmed into one: it is one, or it is not.
+ */
+export function readFixedStep(value) {
+  return fixedStepText(value);
+}
+
+/**
+ * What `arlo.indicator` says, read as untrusted input: { on: true, step }
+ * with one of the fixed sentences, { on: false }, or null for anything else
+ * (the message is ignored then). Nothing else of the message is read.
+ */
+export function readArloIndicator(data) {
+  if (data === null || typeof data !== 'object') return null;
+  if (data.on === false) return { on: false };
+  if (data.on !== true) return null;
+  const step = readFixedStep(data.step);
+  return step === null ? null : { on: true, step };
 }

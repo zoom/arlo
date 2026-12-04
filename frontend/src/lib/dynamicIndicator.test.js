@@ -152,7 +152,7 @@ describe('indicatorState: the state table', () => {
             phase, startedHere: true, guest: false, pausedOnServer: !flag && value, voiceEnabled: flag, voiceProcessing: value,
             thinking: flag ? true : value, waiting: flag ? value : false, didTool: value, unsure: flag ? false : value,
             // things the table does not take
-            thinkingStep: value,
+            thinkingStep: value, task: value,
             label: value, askedBy: value, step: value, text: value, name: value, style: { textColor: value },
           });
           if (got !== null) {
@@ -214,10 +214,13 @@ describe('what Arlo is doing right now, for a request said aloud', () => {
       expect(INDICATOR_STRINGS.has(said)).toBe(true);
       expect(said.length).toBeLessThanOrEqual(40);
     }
-    expect(Object.keys(STEP_TEXT)).toHaveLength(20);
+    expect(Object.keys(STEP_TEXT)).toHaveLength(23);
     expect(STEP_TEXT).toMatchObject({
       'Stopping the screen share': 'Stopping the screen share', 'Closing the notes for everyone': 'Closing the notes for everyone',
+      'Starting a timer': 'Starting a timer', 'Opening the Zoom Doc': 'Opening the Zoom Doc',
+      'Posting the notes link to the chat': 'Posting the notes link to the chat',
     });
+    expect(Object.isFrozen(STEP_TEXT)).toBe(true);
   });
 
   test('a step with a name, a number or anything else in it is never shown: everyone reads the indicator', () => {
@@ -235,5 +238,44 @@ describe('what Arlo is doing right now, for a request said aloud', () => {
     expect(text('Writing an answer', { waiting: true })).toBe('Arlo needs confirmation');
     expect(text('Writing an answer', { startedHere: false })).toBeNull();
     expect(text('Writing an answer', { guest: true })).toBeNull();
+  });
+});
+
+describe('a typed request that changes the meeting: its task', () => {
+  const base = { phase: 'active', startedHere: true, guest: false, voiceEnabled: false, voiceProcessing: false, thinking: false };
+  const state = (overrides = {}) => indicatorState({ ...base, ...overrides });
+
+  test('a task that is one of the fixed sentences is shown in the thinking slot, in the thinking look', () => {
+    expect(state({ task: 'Muting someone' })).toEqual({ key: 'thinking', text: 'Muting someone', style: INDICATOR_STYLES.thinking });
+    for (const step of Object.keys(STEP_TEXT)) expect(state({ task: step })?.text).toBe(step);
+  });
+
+  test('only when thinking is not on: a spoken request\'s own step, or "Arlo is thinking…", is said first', () => {
+    expect(state({ task: 'Muting someone', thinking: true, thinkingStep: 'Writing an answer' }).text).toBe('Writing an answer');
+    expect(state({ task: 'Muting someone', thinking: true }).text).toBe('Arlo is thinking…');
+    expect(state({ task: 'Muting someone', voiceEnabled: true, voiceProcessing: true }).text).toBe('Arlo is thinking…');
+  });
+
+  test('the order of the states is as it was: paused, waiting, the task, not sure, did, transcribing', () => {
+    const task = 'Sharing the notes with everyone';
+    expect(state({ task, phase: 'paused' }).key).toBe('paused');
+    expect(state({ task, pausedOnServer: true }).key).toBe('paused');
+    expect(state({ task, waiting: true }).key).toBe('waiting');
+    expect(state({ task, unsure: true, didTool: 'share_notes' }).text).toBe(task);
+    expect(state({ unsure: true, didTool: 'share_notes' }).key).toBe('unsure');
+    expect(state({ task: null, didTool: 'share_notes' }).key).toBe('did');
+    expect(state({ task: null }).key).toBe('transcribing');
+    expect(state({ task, startedHere: false })).toBeNull();
+    expect(state({ task, guest: true })).toBeNull();
+    expect(state({ task, phase: 'stopped' })).toBeNull();
+  });
+
+  test('anything that is not one of the fixed sentences is no task: never text that was given', () => {
+    for (const task of [
+      'Muting Ben', 'Opening issue #42', 'Starting a 5 minute timer', 'muting someone', ' Muting someone', '', undefined, true, 7, {},
+      ['Muting someone'], 'toString', '__proto__', 'constructor', 'Arlo is paused',
+    ]) {
+      expect(state({ task })).toEqual({ key: 'transcribing', text: 'Arlo is transcribing', style: null });
+    }
   });
 });

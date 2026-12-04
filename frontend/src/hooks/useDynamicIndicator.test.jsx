@@ -1,7 +1,9 @@
 import { vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { useDynamicIndicator, COALESCE_MS, DID_MS } from './useDynamicIndicator';
-import { INDICATOR_STYLES, INDICATOR_STRINGS } from '../lib/dynamicIndicator';
+import {
+  useDynamicIndicator, COALESCE_MS, DID_MS, MIN_TASK_MS,
+} from './useDynamicIndicator';
+import { INDICATOR_STYLES, INDICATOR_STRINGS, STEP_TEXT } from '../lib/dynamicIndicator';
 import { createIndicatorTimer, endTimerStoppedElsewhere } from '../lib/indicatorTimer';
 
 const ACTIVE = { phase: 'active', startedHere: true, guest: false, voiceEnabled: false, voiceProcessing: false, thinking: false, waiting: false };
@@ -481,5 +483,176 @@ describe('useDynamicIndicator', () => {
       expect(INDICATOR_STRINGS.has(options.text)).toBe(true);
       expect(JSON.stringify(options)).not.toMatch(/Danny|Priya|PROJ|Buy|Admit/);
     }
+  });
+  describe('a task is shown long enough to read', () => {
+    const TASK = 'Muting someone';
+    const texts = (sdk) => sets(sdk).map((options) => options.text);
+    /** The indicator is on, and a task sentence was just sent to Zoom: the hold starts now. */
+    async function taskSent(inputs = { ...ACTIVE, task: TASK }) {
+      const zoomSdk = fakeSdk();
+      const props = { zoomSdk, supported: true, inputs: ACTIVE, did: null, timer: null, meetingKey: 'm-1' };
+      const { rerender, unmount } = mount({ zoomSdk });
+      await settle();
+      rerender({ ...props, inputs });
+      await settle();
+      expect(texts(zoomSdk)).toEqual(['Arlo is transcribing', inputs.task ?? inputs.thinkingStep]);
+      return { zoomSdk, props, rerender, unmount };
+    }
+
+    test('the time is a second and a half', () => {
+      expect(MIN_TASK_MS).toBe(1500);
+    });
+
+    test('a task, then "did" 100 ms later: "did" is sent a second and a half after the task was, not before', async () => {
+      const { zoomSdk, props, rerender } = await taskSent();
+      await settle(100);
+      rerender({ ...props, inputs: ACTIVE, did: { id: 'a-1', tool: 'mute_participant' } });
+      await settle(MIN_TASK_MS - 100 - 1);
+      expect(texts(zoomSdk)).toEqual(['Arlo is transcribing', TASK]);
+      await settle(1);
+      expect(sets(zoomSdk).at(-1)).toEqual({ text: 'Arlo muted a participant', ...INDICATOR_STYLES.did });
+      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(3);
+      // and it is sent once: nothing more when the times have passed
+      await settle(COALESCE_MS);
+      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(3);
+    });
+
+    test('a task, then paused or a sheet that waits: at once (after the usual coalescing)', async () => {
+      for (const [inputs, said] of [
+        [{ ...ACTIVE, phase: 'paused' }, 'Arlo is paused'],
+        [{ ...ACTIVE, pausedOnServer: true, task: TASK }, 'Arlo is paused'],
+        [{ ...ACTIVE, waiting: true, task: TASK }, 'Arlo needs confirmation'],
+      ]) {
+        const { zoomSdk, props, rerender, unmount } = await taskSent();
+        await settle(100);
+        rerender({ ...props, inputs });
+        await settle(COALESCE_MS);
+        expect(texts(zoomSdk)).toEqual(['Arlo is transcribing', TASK, said]);
+        // what comes after it is not held for the task that is no longer shown
+        rerender({ ...props, inputs: ACTIVE });
+        await settle(COALESCE_MS);
+        expect(texts(zoomSdk)).toEqual(['Arlo is transcribing', TASK, said, 'Arlo is transcribing']);
+        await settle(MIN_TASK_MS);
+        expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(4);
+        unmount();
+      }
+    });
+
+    test('a task, then two changes inside the hold: only the last one is sent, when the hold ends', async () => {
+      const { zoomSdk, props, rerender } = await taskSent();
+      await settle(200);
+      rerender({ ...props, inputs: { ...ACTIVE, task: 'Opening an issue' } });
+      await settle(400);
+      rerender({ ...props, inputs: ACTIVE });
+      await settle(MIN_TASK_MS - 600 - 1);
+      expect(texts(zoomSdk)).toEqual(['Arlo is transcribing', TASK]);
+      await settle(1);
+      expect(texts(zoomSdk)).toEqual(['Arlo is transcribing', TASK, 'Arlo is transcribing']);
+      await settle(MIN_TASK_MS);
+      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(3);
+    });
+
+    test('back to the same task before the hold ends: nothing is sent again', async () => {
+      const { zoomSdk, props, rerender } = await taskSent();
+      await settle(100);
+      rerender({ ...props, inputs: ACTIVE });
+      await settle(500);
+      rerender({ ...props, inputs: { ...ACTIVE, task: TASK } });
+      await settle(MIN_TASK_MS * 2);
+      expect(texts(zoomSdk)).toEqual(['Arlo is transcribing', TASK]);
+    });
+
+    test('a change in the hold\'s last moments still waits the coalescing time, and one that comes and goes is never sent', async () => {
+      const { zoomSdk, props, rerender } = await taskSent();
+      await settle(MIN_TASK_MS - 100);
+      rerender({ ...props, inputs: ACTIVE });
+      await settle(100);
+      // the hold is over, the change is 100 ms old
+      expect(texts(zoomSdk)).toEqual(['Arlo is transcribing', TASK]);
+      rerender({ ...props, inputs: { ...ACTIVE, task: TASK } });
+      await settle(COALESCE_MS * 2);
+      expect(texts(zoomSdk)).toEqual(['Arlo is transcribing', TASK]);
+    });
+
+    test('a task that follows a task is held like any other state, and holds what follows it in turn', async () => {
+      const { zoomSdk, props, rerender } = await taskSent();
+      rerender({ ...props, inputs: { ...ACTIVE, task: 'Opening an issue' } });
+      await settle(MIN_TASK_MS - 1);
+      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(2);
+      await settle(1);
+      expect(texts(zoomSdk).at(-1)).toBe('Opening an issue');
+      rerender({ ...props, inputs: ACTIVE });
+      await settle(MIN_TASK_MS - 1);
+      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(3);
+      await settle(1);
+      expect(texts(zoomSdk).at(-1)).toBe('Arlo is transcribing');
+    });
+
+    test('the step of a spoken request is a task sentence too', async () => {
+      const { zoomSdk, props, rerender } = await taskSent({ ...ACTIVE, thinking: true, thinkingStep: 'Writing an answer' });
+      rerender({ ...props, inputs: ACTIVE });
+      await settle(MIN_TASK_MS - 1);
+      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(2);
+      await settle(1);
+      expect(texts(zoomSdk).at(-1)).toBe('Arlo is transcribing');
+    });
+
+    test('a plain "Arlo is thinking…" is not held', async () => {
+      const zoomSdk = fakeSdk();
+      const props = { zoomSdk, supported: true, inputs: ACTIVE, did: null, timer: null, meetingKey: 'm-1' };
+      const { rerender } = mount({ zoomSdk });
+      await settle();
+      for (const inputs of [{ ...ACTIVE, thinking: true }, { ...ACTIVE, thinking: true, thinkingStep: 'Muting Ben' }]) {
+        rerender({ ...props, inputs });
+        await settle();
+        expect(texts(zoomSdk).at(-1)).toBe('Arlo is thinking…');
+        rerender({ ...props, inputs: ACTIVE });
+        await settle(COALESCE_MS);
+        expect(texts(zoomSdk).at(-1)).toBe('Arlo is transcribing');
+      }
+      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(5);
+    });
+
+    test('the stream stops inside the hold: the indicator is taken down at once, and nothing is sent when the hold would have ended', async () => {
+      const { zoomSdk, props, rerender } = await taskSent();
+      await settle(100);
+      rerender({ ...props, inputs: { ...ACTIVE, phase: 'stopped' } });
+      await settle(COALESCE_MS);
+      expect(zoomSdk.removeDynamicIndicator).toHaveBeenCalledTimes(1);
+      await settle(MIN_TASK_MS * 2);
+      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(2);
+    });
+
+    test('the panel goes inside the hold: nothing is sent afterwards', async () => {
+      const { zoomSdk, props, rerender, unmount } = await taskSent();
+      rerender({ ...props, inputs: ACTIVE });
+      await settle(100);
+      unmount();
+      await settle(MIN_TASK_MS * 2);
+      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(2);
+      expect(zoomSdk.removeDynamicIndicator).toHaveBeenCalledTimes(1);
+    });
+
+    test('whatever is given as a task or a step, only the fixed sentences are sent', async () => {
+      const zoomSdk = fakeSdk();
+      const props = { zoomSdk, supported: true, did: null, timer: null, meetingKey: 'm-1' };
+      const { rerender } = mount({ zoomSdk });
+      await settle();
+      const given = [
+        'Muting Danny Reyes', 'Opening issue #42', 'Buy now', { text: 'Danny' }, ['Muting someone'], 7, true, '__proto__',
+        ...Object.keys(STEP_TEXT),
+      ];
+      for (const value of given) {
+        rerender({ ...props, inputs: { ...ACTIVE, task: value, label: value, text: value } });
+        await settle(MIN_TASK_MS + COALESCE_MS);
+        rerender({ ...props, inputs: { ...ACTIVE, thinking: true, thinkingStep: value, task: value } });
+        await settle(MIN_TASK_MS + COALESCE_MS);
+      }
+      expect(new Set(texts(zoomSdk))).toEqual(new Set(['Arlo is transcribing', 'Arlo is thinking…', ...Object.keys(STEP_TEXT)]));
+      for (const options of sets(zoomSdk)) {
+        expect(INDICATOR_STRINGS.has(options.text)).toBe(true);
+        expect(JSON.stringify(options)).not.toMatch(/Danny|#42|Buy/);
+      }
+    });
   });
 });

@@ -18,7 +18,10 @@
  *                 two or three things was meant. One sentence for both: the
  *                 room does not need to tell them apart
  *   thinking      the server says Arlo is handling a request (`arlo.thinking`,
- *                 to owners), or a voice command of the classic dashboard runs
+ *                 to owners), or a voice command of the classic dashboard runs.
+ *                 In the same place and look, when neither is on: the task
+ *                 of a typed request that changes the meeting (`task`, from
+ *                 `arlo.indicator`), one of the fixed sentences of STEP_TEXT
  *   unsure        for a few seconds after a request that was said aloud
  *                 and that Arlo could do nothing with (`unsure`): the person
  *                 who spoke may have no panel, and is told they were heard
@@ -28,9 +31,10 @@
  *   transcribing  otherwise, in Zoom's own look
  *
  * Everyone in the meeting reads this, so no state carries anything of the
- * meeting: not who asked, not what was asked, not the step Arlo is at, not a
- * name. The table takes flags and a tool name and gives one of the sentences
- * below (INDICATOR_STRINGS); nothing else can be shown.
+ * meeting: not who asked, not what was asked, not a name, and of the step
+ * Arlo is at only which of the fixed sentences it is. The table takes flags,
+ * a tool name and keys of STEP_TEXT and gives one of the sentences below
+ * (INDICATOR_STRINGS); nothing else can be shown.
  *
  * Who sets the indicator and when it is removed do not depend on the state.
  */
@@ -128,10 +132,16 @@ export const DID_TEXT = Object.freeze({
  * that are one fixed sentence are here, and what is shown is this table's
  * own text, never the server's. A step that carries a name, a number or a
  * length ("Muting Ben", "Opening issue #42", "Starting a 5 minute timer") is
- * not here, and neither is anything else the server might send: then the
- * indicator says "Arlo is thinking…". Everyone reads the indicator, so
- * nothing of a request ever reaches it; what was said aloud everyone heard,
- * and these sentences say no more than which kind of thing it was.
+ * not here, and neither is anything else the server might send. For such a
+ * step the server also names the one without its variable part
+ * (`publicStep`: "Muting someone", "Opening an issue", "Starting a timer"),
+ * which is here; with neither, the indicator says "Arlo is thinking…".
+ * Everyone reads the indicator, so nothing of a request ever reaches it;
+ * what was said aloud everyone heard, and these sentences say no more than
+ * which kind of thing it was.
+ *
+ * The same sentences are the task of a typed request that changes the
+ * meeting (`step` of `arlo.indicator`).
  */
 export const STEP_TEXT = Object.freeze(Object.fromEntries([
   'Heard a request',
@@ -154,9 +164,14 @@ export const STEP_TEXT = Object.freeze(Object.fromEntries([
   'Closing the notes for everyone',
   'Saving the notes to Zoom Docs',
   'Looking at past meetings',
+  'Starting a timer',
+  'Opening the Zoom Doc',
+  'Posting the notes link to the chat',
 ].map((step) => [step, step])));
 
 const stepText = (step) => (typeof step === 'string' && Object.prototype.hasOwnProperty.call(STEP_TEXT, step) ? STEP_TEXT[step] : null);
+/** The table's own sentence for a step when the step is exactly one of them, or null: the only way a step becomes text for the indicator. */
+export const fixedStepText = stepText;
 
 const muted = { textColor: COLORS.mutedText, borderColor: COLORS.mutedBorder, backgroundColor: COLORS.mutedBackground };
 const accent = { textColor: COLORS.accentText, borderColor: COLORS.accentBorder, backgroundColor: COLORS.accentBackground };
@@ -184,7 +199,7 @@ export const hasDidText = (tool) => didText(tool) !== null;
 /** The state to show: { key, text, style } (style null: Zoom's own look), or null for no indicator. */
 export function indicatorState({
   phase, pausedOnServer = false, startedHere, guest, voiceEnabled, voiceProcessing, thinking = false, thinkingStep = null, waiting = false, didTool = null,
-  unsure = false,
+  unsure = false, task = null,
 } = {}) {
   if (startedHere !== true || guest === true) return null;
   if (phase === 'paused' || (phase === 'active' && pausedOnServer === true)) {
@@ -197,6 +212,9 @@ export function indicatorState({
     const doing = thinking === true ? stepText(thinkingStep) : null;
     return { key: 'thinking', text: doing ?? INDICATOR_TEXT.thinking, style: INDICATOR_STYLES.thinking };
   }
+  // The task of a typed request that changes the meeting: the same place and look
+  const taskText = stepText(task);
+  if (taskText !== null) return { key: 'thinking', text: taskText, style: INDICATOR_STYLES.thinking };
   if (unsure === true) return { key: 'unsure', text: INDICATOR_TEXT.unsure, style: INDICATOR_STYLES.unsure };
   const did = didText(didTool);
   if (did !== null) return { key: 'did', text: did, style: INDICATOR_STYLES.did };

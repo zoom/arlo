@@ -6,6 +6,7 @@ const deauthorized = require('../lib/deauthorized');
 const { verifyMeetingAccessToken } = require('./zoomAppContext');
 const { getMeetingLifecycle } = require('./meetingLifecycle');
 const { getArloPresence } = require('./arloPresence');
+const { isFixedStep } = require('./agent/texts');
 
 /** Read a cookie from the upgrade request, if present. */
 function getCookie(req, name) {
@@ -577,8 +578,8 @@ const CONTROL_CHARACTER = /\p{Cc}/u;
  * is handling a request, or that it stopped. Who they are is the agent's
  * decision (services/agent/agent.js): the owners for a request spoken in the
  * meeting; for a typed one only the owner who typed it, so another owner does
- * not learn that someone asked something in private. `detail`: { step, channel }
- * with "on". Nothing of it is logged.
+ * not learn that someone asked something in private. `detail`: { step,
+ * publicStep, channel } with "on". Nothing of it is logged.
  */
 function sendArloThinking(meetingId, userIds, on, detail) {
   const told = userIdSet(userIds);
@@ -587,14 +588,40 @@ function sendArloThinking(meetingId, userIds, on, detail) {
   // With "on" only: what Arlo is doing right now, a sentence the server wrote
   // (services/agent/texts.js), and how it was asked. Anything else is left out.
   if (data.on && detail !== null && typeof detail === 'object') {
-    const { step, channel } = detail;
+    const { step, publicStep, channel } = detail;
     if (typeof step === 'string' && step.length > 0 && step.length <= MAX_THINKING_STEP_CHARS && !CONTROL_CHARACTER.test(step)) {
       data.step = step;
     }
+    // What everyone in the meeting may read of the step (Zoom's Dynamic
+    // Indicator): one of the server's fixed sentences, exactly, or left out
+    if (isFixedStep(publicStep)) data.publicStep = publicStep;
     if (channel === 'voice' || channel === 'panel') data.channel = channel;
   }
   return sendToMeetingSockets(meetingId, (ws) => (
     isOwnerPanel(ws, meetingId, told) ? { type: 'arlo.thinking', data } : null
+  ));
+}
+
+/**
+ * Tell the owners' panels, each verified to be in this meeting, to show a
+ * step on Zoom's Dynamic Indicator, or to stop showing one: for a typed
+ * request while it changes the meeting (services/agent/agent.js decides
+ * when). Every owner, since the indicator is set by the panel that runs the
+ * stream. Everyone in the meeting reads the indicator, so the message holds
+ * `meetingId`, `on` and, with "on", `step`: one of the server's fixed
+ * sentences (services/agent/texts.js). With any other step nothing is sent.
+ * Who asked, how, and what for are not in it.
+ */
+function sendArloIndicator(meetingId, ownerUserIds, on, step) {
+  const owners = userIdSet(ownerUserIds);
+  if (owners.size === 0) return 0;
+  const data = { meetingId, on: on === true };
+  if (data.on) {
+    if (!isFixedStep(step)) return 0;
+    data.step = step;
+  }
+  return sendToMeetingSockets(meetingId, (ws) => (
+    isOwnerPanel(ws, meetingId, owners) ? { type: 'arlo.indicator', data } : null
   ));
 }
 
@@ -977,6 +1004,7 @@ module.exports = {
   sendApprovalOpened,
   sendApprovalClosed,
   sendArloThinking,
+  sendArloIndicator,
   sendArloDid,
   sendArloResult,
   handsPanels,

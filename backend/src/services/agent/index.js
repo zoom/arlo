@@ -29,7 +29,7 @@ function getAgentRuntime() {
     const { getArloPresence } = require('../arloPresence');
     const { getApprovals } = require('../approvals');
     const {
-      sendApprovalOpened, sendArloThinking, sendArloDid, sendArloResult, hasOwnerPanel, handsPanels,
+      sendApprovalOpened, sendArloThinking, sendArloIndicator, sendArloDid, sendArloResult, hasOwnerPanel, handsPanels,
     } = require('../websocket');
     const { getGithubConnector, getZoomConnector } = require('../connectors');
     const { getGithubConnections } = require('../connectors/githubConnections');
@@ -123,7 +123,7 @@ function getAgentRuntime() {
         },
       },
       send: {
-        thinking: sendArloThinking, did: sendArloDid, approval: sendApprovalOpened, result: sendArloResult,
+        thinking: sendArloThinking, indicator: sendArloIndicator, did: sendArloDid, approval: sendApprovalOpened, result: sendArloResult,
       },
     });
 
