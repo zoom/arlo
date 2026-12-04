@@ -265,9 +265,21 @@ describe('`arlo.thinking` with `publicStep`: a spoken request whose step has a n
     }
   });
 
+  test('a request written in the meeting chat is given like a spoken one: thinking, and its public step', async () => {
+    await open();
+    await send(serverMessage.thinking(true, undefined, { step: 'Muting Ben', publicStep: MUTING, channel: 'chat' }));
+    await waitFor(() => expect(step()).toBe(MUTING));
+    expect(inputs().thinking).toBe(true);
+    expect(arlo.thinkingStep).toBe('Muting Ben');
+    expect(arlo.thinkingChannel).toBe('chat');
+    await send(serverMessage.thinking(false));
+    await waitFor(() => expect(step()).toBeNull());
+    expect(inputs().thinking).toBe(false);
+  });
+
   test('a typed request\'s public step is not for the indicator: still only what was said aloud', async () => {
     await open();
-    for (const channel of ['panel', 'chat', undefined, 7]) {
+    for (const channel of ['panel', 'radio', 'Chat', undefined, 7]) {
       await send(serverMessage.thinking(true, undefined, { step: 'Muting Ben', publicStep: MUTING, channel }));
       await waitFor(() => expect(arlo.thinkingStep).toBe('Muting Ben'));
       expect(inputs().thinking).toBe(false);

@@ -5,6 +5,7 @@
  * request, so it is cleaned here again and only ever rendered as text.
  */
 import { fixedStepText } from './dynamicIndicator';
+import { readChannel } from './channel';
 
 export const MAX_STEP_CHARS = 120;
 
@@ -13,7 +14,6 @@ export const MAX_STEP_CHARS = 120;
 // lone surrogates, line and paragraph separators. The two joiners that names
 // and emoji sequences need stay.
 const NOT_SHOWN = /(?![\u200C\u200D])[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}\p{Zl}\p{Zp}]/gu;
-const CHANNELS = new Set(['voice', 'panel']);
 
 /** The step as it can be shown, or null: a string of 1 to 120 characters once cleaned and trimmed. */
 export function readThinkingStep(value) {
@@ -22,9 +22,9 @@ export function readThinkingStep(value) {
   return step.length > 0 && step.length <= MAX_STEP_CHARS ? step : null;
 }
 
-/** 'voice' (said in the meeting) or 'panel' (typed), or null. */
+/** 'voice' (said in the meeting), 'chat' (written in the meeting chat) or 'panel' (typed), or null. */
 export function readThinkingChannel(value) {
-  return typeof value === 'string' && CHANNELS.has(value) ? value : null;
+  return readChannel(value);
 }
 
 /**

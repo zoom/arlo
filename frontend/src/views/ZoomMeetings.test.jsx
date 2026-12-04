@@ -318,7 +318,7 @@ describe('Settings: "Act on my voice without asking first"', () => {
     const puts = await openSettings();
     const toggle = await screen.findByRole('checkbox', { name: SWITCH });
     expect(toggle).toBeChecked();
-    expect(screen.getByText('When Arlo knows it is you speaking, it answers you and runs simple requests (a timer, sharing the notes, a reaction, pausing your Arlo) without asking you first. Posting to the chat, muting, admitting, inviting and creating things always ask first.')).toBeInTheDocument();
+    expect(screen.getByText('When Arlo knows it is you speaking, or you writing “Arlo, …” in the meeting chat, it answers you and runs simple requests (a timer, sharing the notes, a reaction, pausing your Arlo) without asking you first. Posting to the chat, muting, admitting, inviting and creating things always ask first.')).toBeInTheDocument();
     await act(async () => { toggle.click(); });
     await waitFor(() => expect(puts).toEqual([{ actOnVoice: false }]));
     await waitFor(() => expect(screen.getByRole('checkbox', { name: SWITCH })).not.toBeChecked());

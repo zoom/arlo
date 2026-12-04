@@ -24,12 +24,26 @@
  *   - Arlo posts no line of its own ("busy", "the host declined"): how a
  *     request ended is in the record only.
  *
+ * A request comes one of three ways (`channel`): typed in someone's panel
+ * ('panel'), said aloud ('voice'), or written in the meeting chat as
+ * "Arlo, …" ('chat', services/agent/chatDetector.js). Voice and chat are
+ * public (isPublicChannel, services/agent/policy.js): everyone could hear or
+ * read the request. Everything below that says "spoken" holds for a chat
+ * request too, with the sender of the message where the speaker is: the same
+ * sheets, the same budget, and the same way round the sheet for an owner the
+ * server knows by their participant id (the sender's id, as a speaker's).
+ * Chat text is used for that one request and nothing else.
+ *
  * handle(meetingId, { text, channel, askedBy }) goes through these steps:
  *   1. Refused at once: a meeting without an owner, someone who may not type
  *      requests here, too many requests in `rateWindowMs` (spoken ones have a
  *      budget per meeting, `spokenRateLimit`; typed ones a budget per person
  *      per meeting, `typedRateLimit`: what people say can never use up what
- *      someone may type), or the queue is full. One request is handled at a
+ *      someone may type; of the spoken budget, one chat sender gets
+ *      `chatSenderRateLimit` and chat from everyone who is not an owner the
+ *      server knows `chatOthersRateLimit` together: what anyone can write
+ *      can never use up what people say and what the owners ask), or the
+ *      queue is full. One request is handled at a
  *      time per meeting and
  *      `queueLimit` wait. A typed request waits ahead of the spoken ones that
  *      wait (someone sits at a panel for it), behind typed ones that came
@@ -290,7 +304,7 @@ const { issueUrl } = require('../../lib/github');
 const { hasNotes, notesToText, cutText } = require('../../lib/notesText');
 const { isDocTitle, isZoomDocUrl, defaultTitle } = require('../connectors/zoom');
 const {
-  decide, panelMayAsk, voiceIsHeard, typedRequestCovers, spokenOpensNotes, spokenSendsReaction,
+  decide, isPublicChannel, panelMayAsk, voiceIsHeard, typedRequestCovers, spokenOpensNotes, spokenSendsReaction,
 } = require('./policy');
 const { approvalMessageData, CHOICE_OPTION_IDS } = require('../approvals');
 const {
@@ -316,6 +330,8 @@ const MAX_TRANSCRIPT_CHARS = 12000;
 const MAX_MEETINGS = 5000;
 // People whose typed requests are counted per meeting, and private answers remembered
 const MAX_TYPED_ASKERS = 200;
+// Chat senders whose requests are counted per meeting
+const MAX_CHAT_SENDERS = 200;
 const MAX_PRIVATE_ANSWERS = 500;
 // Notes this many lines behind the transcript are too old to be the summary
 const NOTES_FRESH_WITHIN_LINES = 10;
@@ -403,7 +419,9 @@ const defaultSchedule = (fn, ms) => {
  * sent with the request (lib/timeZone.js; anything that is not a zone name
  * counts as none). Spoken: askedBy { speakerId?, speakerLabel? }, and
  * `closedBy` (what ended the hearing, services/agent/commandDetector.js); a
- * spoken request has no zone of its own.
+ * spoken request has no zone of its own. Written in the chat: as spoken, with
+ * the sender's participant id and name as `speakerId` and `speakerLabel`
+ * (the id null when Zoom named nobody), and no `closedBy`: nothing was heard.
  */
 function readRequest(raw) {
   if (!isPlainObject(raw) || typeof raw.text !== 'string' || raw.text.length > MAX_REQUEST_CHARS) return null;
@@ -421,17 +439,17 @@ function readRequest(raw) {
       timeZone: isTimeZone(raw.timeZone) ? raw.timeZone : null,
     };
   }
-  if (raw.channel === 'voice') {
+  if (isPublicChannel(raw.channel)) {
     const speakerLabel = stringOrNull(raw.askedBy.speakerLabel);
     return {
       text,
-      channel: 'voice',
+      channel: raw.channel,
       userId: null,
       name: speakerLabel === NO_SPEAKER_NAME ? null : cleanName(speakerLabel) || null,
       speaker: { speakerId: stringOrNull(raw.askedBy.speakerId), speakerLabel },
       timeZone: null,
-      // What ended the hearing: one of six words, for the log only
-      closedBy: CLOSED_BY.has(raw.closedBy) ? raw.closedBy : null,
+      // What ended the hearing: one of six words, for the log only. Speech alone has one
+      closedBy: raw.channel === 'voice' && CLOSED_BY.has(raw.closedBy) ? raw.closedBy : null,
     };
   }
   return null;
@@ -535,6 +553,10 @@ function createAgent({
   // Spoken requests per meeting, and typed requests per person per meeting, in `rateWindowMs`
   spokenRateLimit = 20,
   typedRateLimit = 30,
+  // Inside the spoken budget: chat requests of one sender, and of all senders
+  // together who are not an owner the server knows by their participant id
+  chatSenderRateLimit = 5,
+  chatOthersRateLimit = 10,
   rateWindowMs = 10 * 60 * 1000,
   chooseLimitMs = 20000,
   runLimitMs = 20000,
@@ -545,8 +567,10 @@ function createAgent({
 } = {}) {
   // meetingId -> {
   //   busy: a request is being handled, queue: [{ job, resolve }] waiting,
-  //   spoken: times of the spoken requests taken in the last window,
+  //   spoken: times of the spoken and chat requests taken in the last window,
   //   typed: Map(user id -> times of that person's typed requests in the last window),
+  //   chatSenders: Map(sender -> times of that sender's chat requests in the last window),
+  //   chatOthers: times of the chat requests in the last window whose sender was not a known owner,
   //   aborts: the AbortControllers of model calls that are running,
   //   thinkingFor: the user ids told "thinking" is on, or null,
   //   thinkingStep, thinkingPublicStep, thinkingChannel: what they were told last, while it is on,
@@ -699,13 +723,13 @@ function createAgent({
   }
 
   /**
-   * Who is told Arlo is thinking about this request. Spoken: the owners (it
-   * was said in front of everyone). Typed: the owner who typed it and nobody
+   * Who is told Arlo is thinking about this request. Spoken or written in the
+   * chat: the owners (it was said in front of everyone). Typed: the owner who typed it and nobody
    * else, since what they ask is private; nobody when they are not an owner.
    */
   function thinkingAudience(meetingId, req) {
     const owners = ownersOf(meetingId);
-    if (req.channel === 'voice') return owners;
+    if (isPublicChannel(req.channel)) return owners;
     return owners.includes(req.userId) ? [req.userId] : [];
   }
 
@@ -804,6 +828,8 @@ function createAgent({
     state.privateAskers.clear();
     state.spoken.length = 0;
     state.typed.clear();
+    state.chatSenders.clear();
+    state.chatOthers.length = 0;
     state.searchedAnswers = 0;
     for (const done of state.idle.splice(0)) done();
   }
@@ -818,6 +844,8 @@ function createAgent({
         queue: [],
         spoken: [],
         typed: new Map(),
+        chatSenders: new Map(),
+        chatOthers: [],
         aborts: new Set(),
         thinkingFor: null,
         thinkingStep: null,
@@ -924,7 +952,7 @@ function createAgent({
       tellPanels('did', meetingId, withoutHeard(action), { everyone: true, userIds: owners });
       return;
     }
-    if (action.channel === 'voice') {
+    if (isPublicChannel(action.channel)) {
       tellPanels('did', meetingId, action, { everyone: false, userIds: owners });
       return;
     }
@@ -1731,7 +1759,7 @@ function createAgent({
     const {
       meetingId, state, req, tool, args,
     } = ctx;
-    const isPublic = req.channel === 'voice';
+    const isPublic = isPublicChannel(req.channel);
     const action = store.appendAction(meetingId, {
       tool: tool.name, label: TOOL_TEXTS[tool.name].asked(args), askedBy: req.name, channel: req.channel, status: 'pending', public: isPublic,
     });
@@ -1802,12 +1830,13 @@ function createAgent({
   }
 
   /**
-   * The owner who spoke this request, by the participant id their panel
-   * reported, or null: for a typed request, for a speaker nobody reported,
-   * and for someone who is not an owner of this meeting (any more).
+   * The owner who spoke this request, or wrote it in the chat, by the
+   * participant id their panel reported, or null: for a typed request, for a
+   * speaker or sender nobody reported, and for someone who is not an owner of
+   * this meeting (any more).
    */
   function speakingOwner(meetingId, req) {
-    if (req.channel !== 'voice') return null;
+    if (!isPublicChannel(req.channel)) return null;
     try {
       const userId = speakerOwnerId(meetingId, req.speaker);
       return isId(userId) && ownersOf(meetingId).includes(userId) ? userId : null;
@@ -1883,8 +1912,9 @@ function createAgent({
     // said cannot steer the pick
     const request = cleanLine(req.text, MAX_REQUEST_CHARS);
     // What the owners are shown of a spoken request nothing could be done
-    // with: the same text an approval sheet would show as what was asked
-    const heardText = req.channel === 'voice' ? cleanLine(req.text, MAX_SHEET_REQUEST_CHARS) : null;
+    // with (of a chat request: what was written): the same text an approval
+    // sheet would show as what was asked
+    const heardText = isPublicChannel(req.channel) ? cleanLine(req.text, MAX_SHEET_REQUEST_CHARS) : null;
     try {
       if (request !== null) {
         setStep(meetingId, state, STEPS.choosing);
@@ -1899,8 +1929,8 @@ function createAgent({
     }
     if (!alive()) return GONE;
     // The owner's panel closed while the model was asked: nobody could see what follows
-    const heard = req.channel === 'voice' ? ownerPanelOpen(meetingId) : null;
-    if (req.channel === 'voice' && !voiceIsHeard({ ownerPanelOpen: heard })) return { status: 'none' };
+    const heard = isPublicChannel(req.channel) ? ownerPanelOpen(meetingId) : null;
+    if (isPublicChannel(req.channel) && !voiceIsHeard({ ownerPanelOpen: heard })) return { status: 'none' };
 
     let tool = null;
     let args = null;
@@ -1909,10 +1939,10 @@ function createAgent({
     // The one thing picked is known not to be running: said, not done
     let notRunningNow = false;
     if (pickFailed) {
-      if (req.channel === 'voice') {
+      if (isPublicChannel(req.channel)) {
         // Dropped without a word in the meeting; the owners can see that it happened
         const stored = store.appendAction(meetingId, {
-          tool: NO_TOOL_NAME, label: NOT_UNDERSTOOD_LABEL, askedBy: req.name, channel: 'voice', status: 'failed', public: false, heard: heardText,
+          tool: NO_TOOL_NAME, label: NOT_UNDERSTOOD_LABEL, askedBy: req.name, channel: req.channel, status: 'failed', public: false, heard: heardText,
         });
         if (stored) tellDid(meetingId, state, stored);
         return {
@@ -1954,7 +1984,7 @@ function createAgent({
         }
       }
     }
-    if (tool === null && !pickFailed && request !== null && req.channel === 'voice') {
+    if (tool === null && !pickFailed && request !== null && isPublicChannel(req.channel)) {
       // Heard, and nothing can be done with it. Not silent for the owners:
       // their panel said "thinking", so it also says how that ended. Nothing
       // in the meeting. The log gets the reason and a tool's name only when
@@ -1963,10 +1993,13 @@ function createAgent({
       // Why, without a word of the request: a code for what the model's
       // answer was, how many words were heard, and what ended the hearing
       const why = isPlainObject(picked) && NO_TOOL_WHYS.has(picked.why) ? picked.why : 'unknown';
-      const tail = `${request.match(HEARD_WORD)?.length ?? 0} words, closed by ${req.closedBy ?? 'unknown'}`;
-      log.log(`Arlo agent: nothing to do for a spoken request (${named ? `invalid call of ${picked.tool}` : `no tool fits: ${why}`}; ${tail})`);
+      // (a chat request was not heard: nothing ended a hearing)
+      const count = `${request.match(HEARD_WORD)?.length ?? 0} words`;
+      const tail = req.channel === 'voice' ? `${count}, closed by ${req.closedBy ?? 'unknown'}` : count;
+      const how = req.channel === 'voice' ? 'spoken' : 'chat';
+      log.log(`Arlo agent: nothing to do for a ${how} request (${named ? `invalid call of ${picked.tool}` : `no tool fits: ${why}`}; ${tail})`);
       const stored = store.appendAction(meetingId, {
-        tool: NO_TOOL_NAME, label: NOT_UNDERSTOOD_LABEL, askedBy: req.name, channel: 'voice', status: 'failed', public: false, heard: heardText,
+        tool: NO_TOOL_NAME, label: NOT_UNDERSTOOD_LABEL, askedBy: req.name, channel: req.channel, status: 'failed', public: false, heard: heardText,
       });
       if (stored) tellDid(meetingId, state, stored);
       return {
@@ -2054,8 +2087,8 @@ function createAgent({
     // Nothing else spoken runs without the sheet, whatever was decided above
     // A question about past meetings, spoken by an owner the server knows: answered
     // first as them, then one sheet to post it. Anyone else's: the sheet first
-    if (req.channel === 'voice' && tool.connector === 'zoom_meetings' && speaker !== null) return pastAnswerThenAsk(ctx, speaker);
-    if (req.channel === 'voice') return changes(tool) || asksFirst ? askOwners(ctx) : answerThenAsk(ctx);
+    if (isPublicChannel(req.channel) && tool.connector === 'zoom_meetings' && speaker !== null) return pastAnswerThenAsk(ctx, speaker);
+    if (isPublicChannel(req.channel)) return changes(tool) || asksFirst ? askOwners(ctx) : answerThenAsk(ctx);
     if (outcome === 'sheet' || asksFirst) return askOwners(ctx);
 
     const isPublic = tool.changesMeeting;
@@ -2073,29 +2106,65 @@ function createAgent({
   }
 
   /**
-   * The budget this request counts against, with the times still inside the
-   * window: { times, limit }. Spoken requests share one per meeting; typed
+   * Who wrote a chat request, for counting: their participant id; the name
+   * when Zoom gave no id; one sender for everyone with neither. Kept with the
+   * meeting's counts and nowhere else.
+   */
+  function chatSenderKey(speaker) {
+    if (speaker.speakerId !== null) return JSON.stringify(['id', speaker.speakerId]);
+    if (speaker.speakerLabel !== null) return JSON.stringify(['name', speaker.speakerLabel]);
+    return 'nobody';
+  }
+
+  /** The times still inside the window per key, without the keys that have none. */
+  function pruneCounts(counts, recent) {
+    for (const [key, times] of counts) {
+      const kept = recent(times);
+      if (kept.length === 0) counts.delete(key);
+      else counts.set(key, kept);
+    }
+  }
+
+  /**
+   * The budgets this request counts against, each with the times still inside
+   * the window: [{ times, limit }]. It is taken only when none of them is
+   * full, and then counts in all of them. Spoken requests, and those written
+   * in the chat with them, share one per meeting; typed
    * ones have one per person, so nothing said in the meeting can use up what
-   * someone may type. null when the meeting already counts as many people as
+   * someone may type. A chat request counts twice more inside the spoken
+   * budget: against its sender's own, and, unless the sender is an owner the
+   * server knows by their participant id, against the one for chat from
+   * everyone else. Anyone in the meeting can write in the chat: this is what
+   * keeps one person, or all of them, from using up what people say and what
+   * the owners ask. null when the meeting already counts as many people as
    * it takes (then the request is turned away).
    */
-  function budgetFor(state, req) {
+  function budgetsFor(meetingId, state, req) {
     const at = now();
     const recent = (times) => times.filter((time) => at - time < rateWindowMs);
-    if (req.channel === 'voice') {
+    if (isPublicChannel(req.channel)) {
       state.spoken = recent(state.spoken);
-      return { times: state.spoken, limit: spokenRateLimit };
+      const budgets = [{ times: state.spoken, limit: spokenRateLimit }];
+      if (req.channel !== 'chat') return budgets;
+      pruneCounts(state.chatSenders, recent);
+      const sender = chatSenderKey(req.speaker);
+      if (!state.chatSenders.has(sender)) {
+        if (state.chatSenders.size >= MAX_CHAT_SENDERS) return null;
+        state.chatSenders.set(sender, []);
+      }
+      budgets.push({ times: state.chatSenders.get(sender), limit: chatSenderRateLimit });
+      if (speakingOwner(meetingId, req) === null) {
+        state.chatOthers = recent(state.chatOthers);
+        budgets.push({ times: state.chatOthers, limit: chatOthersRateLimit });
+      }
+      return budgets;
     }
-    for (const [userId, times] of state.typed) {
-      const kept = recent(times);
-      if (kept.length === 0) state.typed.delete(userId);
-      else state.typed.set(userId, kept);
-    }
+    pruneCounts(state.typed, recent);
     if (!state.typed.has(req.userId)) {
       if (state.typed.size >= MAX_TYPED_ASKERS) return null;
       state.typed.set(req.userId, []);
     }
-    return { times: state.typed.get(req.userId), limit: typedRateLimit };
+    return [{ times: state.typed.get(req.userId), limit: typedRateLimit }];
   }
 
   async function handle(meetingId, request) {
@@ -2104,20 +2173,22 @@ function createAgent({
       if (!isId(meetingId) || req === null) return refused('invalid');
       if (!store.has(meetingId) || ownersOf(meetingId).length === 0) return refused('no_owner');
       // Spoken while no owner has Arlo open: dropped before any model call, recorded as nothing
-      if (req.channel === 'voice' && !voiceIsHeard({ ownerPanelOpen: ownerPanelOpen(meetingId) })) return { status: 'none' };
+      if (isPublicChannel(req.channel) && !voiceIsHeard({ ownerPanelOpen: ownerPanelOpen(meetingId) })) return { status: 'none' };
       if (req.channel === 'panel'
           && !panelMayAsk({ asker: askerOf(meetingId, req), whoCanAsk: store.getMeta(meetingId).whoCanAsk })) {
         return refused('not_allowed');
       }
       const state = stateFor(meetingId);
-      const budget = budgetFor(state, req);
+      const budgets = budgetsFor(meetingId, state, req);
       // Turned away without a word in the chat: nobody approved one
-      if (budget === null || budget.times.length >= budget.limit) return refused('rate_limited');
+      if (budgets === null || budgets.some((budget) => budget.times.length >= budget.limit)) return refused('rate_limited');
       if (state.busy && state.queue.length >= queueLimit) return refused('busy');
-      budget.times.push(now());
+      const taken = now();
+      for (const budget of budgets) budget.times.push(taken);
       // Someone waits at a panel for a typed request: it goes ahead of the spoken ones
       // A spoken request was heard; a typed one goes straight to the model that picks a tool
-      const step = req.channel === 'voice' ? STEPS.heard : STEPS.choosing;
+      // (so was one written in the chat: the step is the same fixed sentence)
+      const step = isPublicChannel(req.channel) ? STEPS.heard : STEPS.choosing;
       return await enqueue(
         meetingId, state, () => thinkingWhile(meetingId, state, req, step, () => work(meetingId, state, req)), { first: req.channel === 'panel' },
       );
@@ -2142,9 +2213,9 @@ function createAgent({
     return store.listActions(meetingId).filter((action) => {
       if (action.public === true) return true;
       if (!owner) return false;
-      // A spoken request that was not understood is for the owners; a private
-      // answer is for the owner who asked
-      if (action.channel === 'voice') return true;
+      // A spoken or chat request that was not understood is for the owners; a
+      // private answer is for the owner who asked
+      if (isPublicChannel(action.channel)) return true;
       return state !== undefined && state.privateAskers.get(action.id) === userId;
     // What Arlo heard is for owners, on an action that is not public. The
     // store keeps it nowhere else; this holds whatever a store hands out

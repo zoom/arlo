@@ -282,7 +282,7 @@ export default function ApprovalSheet({
         </div>
       )}
       <p className="arlo-sheet-detail" id={detailId}>{kind.detail}</p>
-      {kind.request !== null && <p className="arlo-sheet-request">{`They asked: \u201c${kind.request}\u201d`}</p>}
+      {kind.requestLine !== null && <p className="arlo-sheet-request">{kind.requestLine}</p>}
       {!bodySeen && <p className="arlo-sheet-hint">Scroll to the end of the message to continue.</p>}
       <div className="arlo-sheet-buttons">
         {options !== null

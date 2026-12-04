@@ -9,7 +9,8 @@ import { canControlArlo } from '../../lib/arloScreen';
 export const UNSURE_NOTICE = 'Arlo isn\'t sure what was asked.';
 
 /**
- * A request that was said aloud and that Arlo could do nothing with: the
+ * A request that was said aloud, or written in the meeting chat, and that
+ * Arlo could do nothing with (lib/arloDid.js `notUnderstoodOf`): the
  * owner is told in a short notice, on whatever screen they are on, once per
  * request (ArloContext `notUnderstood`, which only an owner in a meeting
  * that is not over holds). The app shell renders it once; it draws nothing

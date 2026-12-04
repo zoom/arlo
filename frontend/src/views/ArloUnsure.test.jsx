@@ -78,6 +78,17 @@ describe('Zoom\'s indicator', () => {
     expect(JSON.stringify(sdk.setDynamicIndicator.mock.calls)).not.toMatch(/nodes|Ben|understand/);
   }, 10000);
 
+  test('a request written in the meeting chat that Arlo could do nothing with: the same sentence, and the same notice', async () => {
+    const { sdk } = await openAsOwner();
+    await send(serverMessage.did(notUnderstood('act-chat', { channel: 'chat' })));
+    await waitFor(() => expect(lastIndicator(sdk)).toBe(UNSURE));
+    expect(sdk.setDynamicIndicator).toHaveBeenLastCalledWith({ text: UNSURE, ...INDICATOR_STYLES.unsure });
+    expect(notices()).toHaveLength(1);
+    expect(screen.getByText(NOTICE).closest('.toast').textContent).not.toContain(HEARD);
+    indicatorTexts(sdk).forEach((text) => expect(INDICATOR_STRINGS).toContain(text));
+    expect(JSON.stringify(sdk.setDynamicIndicator.mock.calls)).not.toMatch(/nodes|Ben|understand|chat/);
+  });
+
   test('once per request: the same one told again says nothing again', async () => {
     const { sdk } = await openAsOwner();
     await send(serverMessage.did(notUnderstood()));
@@ -93,6 +104,7 @@ describe('Zoom\'s indicator', () => {
     ['a request Arlo understood and could not do', { tool: 'mute_participant' }],
     ['a public action', { public: true }],
     ['a typed request', { channel: 'panel' }],
+    ['a channel that is not one', { channel: 'radio' }],
     ['one that was declined', { status: 'declined' }],
     ['one that ran out', { status: 'expired' }],
     ['one that was done', { status: 'done' }],

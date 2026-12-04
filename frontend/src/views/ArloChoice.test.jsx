@@ -113,6 +113,15 @@ describe('the sheet', () => {
     expect(within(dialog).getByText('They asked: “stop the notes”')).toBeInTheDocument();
   });
 
+  test('a request written in the chat says so, in both lines', async () => {
+    await openAsOwner();
+    await send(serverMessage.approval({ ...CHOICE, askerVerified: false, channel: 'chat', request: 'stop the notes' }));
+    const dialog = await screen.findByRole('dialog', { name: QUESTION });
+    expect(within(dialog).getByText('Someone shown as “Ben” wrote in the chat. Arlo can\'t confirm who wrote it.')).toBeInTheDocument();
+    expect(within(dialog).getByText('They wrote in the chat: “stop the notes”')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/^They asked:/)).not.toBeInTheDocument();
+  });
+
   test('a label is shown exactly as given, as text', async () => {
     await openAsOwner();
     const markup = '<img src=x onerror="window.pwned=1"> Close';

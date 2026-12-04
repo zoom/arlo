@@ -1160,7 +1160,7 @@ test('the queue limit holds exactly: one handled, `queueLimit` waiting, the next
 test('refused before anything else: no owner, a meeting not held, a request that is not one', async () => {
   const s = setup();
   for (const request of [
-    undefined, null, 'when?', {}, { text: 'x' }, { text: 'x', channel: 'chat', askedBy: ANA },
+    undefined, null, 'when?', {}, { text: 'x' }, { text: 'x', channel: 'email', askedBy: ANA },
     { text: '', channel: 'panel', askedBy: ANA }, { text: '   ', channel: 'voice', askedBy: BEN_SPEAKING },
     { text: 5, channel: 'panel', askedBy: ANA }, { text: 'x'.repeat(1001), channel: 'panel', askedBy: ANA },
     { text: 'x', channel: 'panel', askedBy: null }, { text: 'x', channel: 'panel', askedBy: { name: 'Ana' } },

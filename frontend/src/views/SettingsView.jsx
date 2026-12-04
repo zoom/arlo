@@ -539,7 +539,7 @@ export default function SettingsView() {
         </section>
       )}
 
-      {/* Voice: what Arlo does when it knows this person is the one speaking */}
+      {/* Voice: what Arlo does when it knows this person is the one speaking, or writing in the meeting chat */}
       {isAuthenticated && voice.known && (
         <section className="settings-section">
           <h2 className="text-serif text-xl">Voice</h2>
@@ -551,7 +551,7 @@ export default function SettingsView() {
                     Act on my voice without asking first
                   </label>
                   <p className="text-sans text-sm text-muted">
-                    When Arlo knows it is you speaking, it answers you and runs simple requests (a timer, sharing the notes, a reaction, pausing your Arlo) without asking you first. Posting to the chat, muting, admitting, inviting and creating things always ask first.
+                    When Arlo knows it is you speaking, or you writing “Arlo, …” in the meeting chat, it answers you and runs simple requests (a timer, sharing the notes, a reaction, pausing your Arlo) without asking you first. Posting to the chat, muting, admitting, inviting and creating things always ask first.
                   </p>
                   {voice.failed && (
                     <p className="text-sans text-sm text-muted" role="alert">Could not change that. Try again.</p>

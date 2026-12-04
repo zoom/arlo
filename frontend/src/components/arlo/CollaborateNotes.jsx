@@ -3,6 +3,7 @@ import { useZoomSdk } from '../../contexts/ZoomSdkContext';
 import { useToast } from '../../contexts/ToastContext';
 import Button from '../ui/Button';
 import StatusLine from './StatusLine';
+import { isPublicChannel } from '../../lib/channel';
 import NotesDocument from './NotesDocument';
 
 const NO_NOTES_YET = 'Notes appear after the first minute or so.';
@@ -21,7 +22,8 @@ const NO_NOTES_YET = 'Notes appear after the first minute or so.';
  * gives them). The one bar has the status line, with the stream's own
  * controls, and "Close for everyone": it ends Collaborate for the meeting and
  * leaves sharing the notes as it is. The status line is told that Arlo is
- * thinking only for a request said aloud in the meeting, and never the step
+ * thinking only for a request said aloud in the meeting or written in its
+ * chat (one everyone could hear or read), and never the step
  * it is at (a step can name who is admitted or which issue is opened).
  * (A request for the owner's approval rises over this view as a reduced
  * sheet that says nothing of the request: see ApprovalHost.)
@@ -75,7 +77,7 @@ export default function CollaborateNotes({
         {owner && status && (
           <StatusLine
             {...status}
-            thinking={status.thinking === true && status.thinkingChannel === 'voice'}
+            thinking={status.thinking === true && isPublicChannel(status.thinkingChannel)}
             // The step can name a person or an issue: not on everyone's screen
             thinkingStep={null}
           />

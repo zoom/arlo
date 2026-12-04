@@ -395,7 +395,7 @@ test('a spoken request is heard only while an owner has a panel open', () => {
 test('anything the policy does not know is refused (typed) or silent (spoken), never run', () => {
   const good = { channel: 'panel', asker: 'owner', whoCanAsk: 'anyone', toolKind: 'change' };
   for (const bad of [
-    { channel: 'chat' }, { channel: undefined }, { asker: 'host' }, { asker: true }, { asker: undefined },
+    { channel: 'email' }, { channel: undefined }, { asker: 'host' }, { asker: true }, { asker: undefined },
     { whoCanAsk: 'everyone' }, { whoCanAsk: undefined }, { toolKind: 'write' }, { toolKind: undefined },
   ]) {
     assert.equal(decide({ ...good, ...bad }), 'refuse', JSON.stringify(bad));

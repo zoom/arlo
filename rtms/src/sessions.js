@@ -23,11 +23,26 @@
  * A closed connection is never rejoined on its own: Zoom's signal decides,
  * which avoids a duplicate connection to a stream Zoom has already ended.
  *
+ * Meeting chat (where the SDK delivers it: `chatSupported`, from
+ * rtms.SdkFeatures.CHAT; Linux only) is read by ./chatPayload.js and each new
+ * message to everyone is sent to the backend once, whichever of the meeting's
+ * streams deliver it: the rule the backend has for transcript lines
+ * (docs/reference/streams.md), applied here, so a message's text crosses to
+ * the backend once. Of a message only a hash is remembered. A hash older
+ * than 10 seconds no longer counts; it is taken out when the meeting's next
+ * chat message arrives, not by a timer. At most 100 are held per meeting, and
+ * all of them go with the meeting's last stream.
+ * Chat is never why a stream cannot be joined: a join that asked for it and
+ * was refused, threw, was closed or was never confirmed is tried again
+ * without it, and after two streams in a row that got in only that way no
+ * stream of this process asks for chat any more.
+ *
  * Nothing here is stored beyond the life of a stream, and nothing a person
- * said, their name, or a meeting or stream id is ever written to the logs.
+ * said or wrote, their name, or a meeting or stream id is ever written to the logs.
  */
 
 const crypto = require('node:crypto');
+const { readChatPayload, chatPayloadShape } = require('./chatPayload');
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_ID_CHARS = 256;
 const MAX_URL_CHARS = 2048;
@@ -36,7 +51,8 @@ const MAX_URL_CHARS = 2048;
 const RECONNECT_BASE_DELAY_MS = 3000;
 const RECONNECT_MAX_DELAY_MS = 30000;
 const MAX_RECONNECT_ATTEMPTS = 5;
-// A rejoin Zoom neither confirms nor refuses counts as a failed attempt
+// A rejoin Zoom neither confirms nor refuses counts as a failed attempt. A
+// first join that asked for meeting chat is given the same time
 const JOIN_CONFIRM_TIMEOUT_MS = 15000;
 // After the connection closed: how long to wait for Zoom to say what happened
 // (its reconnection window is ~60s) before reporting the stream as lost
@@ -47,6 +63,15 @@ const STABLE_CONNECTION_MS = 60000;
 // again after these delays, then given up: nothing else would correct it
 // before the next pause or resume.
 const PAUSE_REPORT_RETRY_DELAYS_MS = Object.freeze([2000, 5000, 10000]);
+// A chat message another stream of the meeting delivered within this time is a copy
+const CHAT_COPY_WINDOW_MS = 10000;
+// The chat messages of one meeting remembered at a time (as hashes)
+const MAX_CHAT_REMEMBERED = 100;
+// RTMS_STATUS_CODE 16, STATUS_DUPLICATE_MEDIA_DATA_CONNECTION: a refusal that is not about what was asked for
+const DUPLICATE_CONNECTION = 16;
+// After this many streams in a row that could only be joined without chat,
+// no stream of this process asks for chat any more
+const CHAT_DROPS_BEFORE_OFF = 2;
 
 const isId = (value) => typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_CHARS;
 const isServerUrls = (value) => typeof value === 'string' && value.length > 0 && value.length <= MAX_URL_CHARS;
@@ -125,8 +150,22 @@ function createSessionManager({
   defer = setImmediate,
   schedule = defaultSchedule, // (fn, ms) => cancel
   chaosDropAfterMs = 0, // testing only: drop the connection this long after each join
+  // Whether the SDK delivers meeting chat on this platform (rtms.SdkFeatures.CHAT === 1).
+  // Only `true` asks for chat; with anything else no client is asked anything new
+  chatSupported = false,
 }) {
   const sessions = new Map(); // rtms_stream_id -> session
+  // meeting uuid -> [{ key, at, streams }]: the chat messages sent on, as a
+  // hash each, with the streams that have delivered them. Those older than
+  // CHAT_COPY_WINDOW_MS are taken out when the meeting's next message
+  // arrives; the entry goes with the meeting's last stream (forgetSession)
+  const chatSeen = new Map();
+  // How many streams in a row had to give up chat and were then joined without
+  // it. A stream joined with chat starts the count again. Kept for the life
+  // of this manager, which is the life of the process (index.js makes one)
+  let chatDropsInARow = 0;
+  // True from the second such stream on: chat is not asked for until a restart
+  let chatOff = false;
 
   // The backend being unreachable must never break a stream.
   const send = (label, promise) => Promise.resolve(promise).catch((error) => {
@@ -153,6 +192,12 @@ function createSessionManager({
   });
 
   const sessionsOf = (meetingUuid) => [...sessions.values()].filter((s) => s.meetingUuid === meetingUuid);
+
+  /** The session is no longer held. With a meeting's last one, what was remembered of its chat goes. */
+  function forgetSession(streamId, session) {
+    sessions.delete(streamId);
+    if (sessionsOf(session.meetingUuid).length === 0) chatSeen.delete(session.meetingUuid);
+  }
 
   /**
    * The session a stopped or interrupted webhook is about. A webhook that names
@@ -237,7 +282,7 @@ function createSessionManager({
     session.stopping = true;
     clearTimers(session);
     dropPauseReport(session);
-    sessions.delete(streamId);
+    forgetSession(streamId, session);
     dropClient(session);
   }
 
@@ -260,6 +305,51 @@ function createSessionManager({
       tEndMs: tStartMs,
       seqNo: session.seqCounter,
     }, whose(session)));
+  }
+
+  /**
+   * Whether this stream delivers a chat message another stream of the meeting
+   * delivered a moment ago: the same message id, or without one the same
+   * sender and text, from a stream that has not delivered it yet, within 10
+   * seconds. With several candidates the oldest is taken, so the same words
+   * written twice are two messages on every stream. A message that is not a
+   * copy is remembered, as a hash.
+   */
+  function chatIsCopy(session, message) {
+    const at = now();
+    const what = message.messageId !== null
+      ? ['id', message.messageId]
+      : ['from', message.senderId, message.senderName, message.text];
+    const key = crypto.createHmac('sha256', LOG_TAG_SALT).update(JSON.stringify(what)).digest('hex');
+    const seen = (chatSeen.get(session.meetingUuid) || []).filter((one) => at - one.at <= CHAT_COPY_WINDOW_MS);
+    chatSeen.set(session.meetingUuid, seen);
+    const earlier = seen.find((one) => one.key === key && !one.streams.has(session.streamId));
+    if (earlier) {
+      earlier.streams.add(session.streamId);
+      return true;
+    }
+    seen.push({ key, at, streams: new Set([session.streamId]) });
+    if (seen.length > MAX_CHAT_REMEMBERED) seen.shift();
+    return false;
+  }
+
+  function onChat(session, data, metadata) {
+    // What the SDK puts in the buffer is not documented (./chatPayload.js):
+    // the first payload of a stream says its shape, without any value of it.
+    // Nothing else of chat is ever logged
+    if (!session.chatShapeLogged) {
+      session.chatShapeLogged = true;
+      log.log(`First chat payload of this stream (${chatPayloadShape(data, metadata)})`);
+    }
+    const message = readChatPayload(data, metadata);
+    if (message === null || chatIsCopy(session, message)) return;
+    send('a chat message', backend.chat(session.meetingUuid, {
+      senderId: message.senderId,
+      senderName: message.senderName,
+      text: message.text,
+      messageId: message.messageId,
+      timestamp: message.timestamp ?? now(),
+    }));
   }
 
   function onParticipants(session, event, participants) {
@@ -321,6 +411,16 @@ function createSessionManager({
       // The stream of the meeting's original host. Only the boolean counts.
       originalHost: originalHost === true,
       seqCounter: 0,
+      // Whether this stream's first chat payload has been described in the log
+      chatShapeLogged: false,
+      // A join that asked for chat was refused, threw, was closed or was never
+      // confirmed: this stream is joined without it
+      chatRefused: false,
+      // A first join that asked for chat threw, was closed or was never
+      // confirmed, and the one join without chat is being tried
+      chatDropRetry: false,
+      // Whether this stream was counted in chatDropsInARow
+      chatDropCounted: false,
     };
   }
 
@@ -330,10 +430,26 @@ function createSessionManager({
     release(session.streamId, session);
   }
 
-  /** A join was refused, threw or was never confirmed. */
+  /** A join threw or was never confirmed. */
   function joinFailed(session) {
-    if (session.reconnecting) scheduleReconnect(session);
+    // The one join without chat after a first join with it: the start failed
+    if (session.chatDropRetry && !session.everJoined) failStart(session);
+    else if (session.reconnecting) scheduleReconnect(session);
     else failStart(session);
+  }
+
+  /**
+   * A first join that asked for chat threw, was closed or was never confirmed.
+   * Whether chat was why is not known, and chat must never be why Arlo cannot
+   * join: the stream is joined once more, without chat, after the reconnect
+   * backoff. When that join throws, is closed or is not confirmed either, the
+   * start has failed. (A refusal there is retried as every refusal is.)
+   */
+  function retryWithoutChat(session) {
+    session.chatRefused = true;
+    session.chatDropRetry = true;
+    log.warn('RTMS join did not succeed while meeting chat was asked for: joining this stream once more without chat');
+    scheduleReconnect(session);
   }
 
   /** Rejoin after the backoff delay, or give up when the attempts are used up. */
@@ -372,7 +488,7 @@ function createSessionManager({
       if (sessions.get(session.streamId) !== session) return;
       log.warn('No word from Zoom after the RTMS connection closed: reporting the stream as lost');
       dropPauseReport(session);
-      sessions.delete(session.streamId);
+      forgetSession(session.streamId, session);
       reportFor(session, 'rtms_stopped', { fault: true });
     }, AWAIT_ZOOM_SIGNAL_MS);
   }
@@ -406,6 +522,30 @@ function createSessionManager({
       }
     });
 
+    // Meeting chat, where the SDK delivers it. Its types say of each call only
+    // what it returns ("false when chat is not supported by this platform's
+    // SDK"), not which of the two is needed, so both are made, before the
+    // join like the callbacks above. A stream is joined all the same when
+    // chat cannot be had.
+    let chatAsked = false;
+    if (chatSupported === true && !chatOff && !session.chatRefused) {
+      try {
+        chatAsked = true;
+        client.onChatData((data, size, timestamp, metadata) => {
+          if (!isCurrent()) return;
+          try {
+            onChat(session, data, metadata);
+          } catch {
+            // Never the error's message: it could quote what someone wrote
+            log.error('Error processing chat data');
+          }
+        });
+        client.enableChat(true);
+      } catch (error) {
+        log.warn('Meeting chat could not be asked for:', error.message);
+      }
+    }
+
     // 0 = joined. Anything else is an RTMS_STATUS_CODE and no media will flow
     // (16 = STATUS_DUPLICATE_MEDIA_DATA_CONNECTION). "Started" is only reported here.
     client.onJoinConfirm((reason) => {
@@ -418,7 +558,21 @@ function createSessionManager({
         session.reconnecting = false;
         session.everJoined = true;
         session.joinedAt = now();
+        session.chatDropRetry = false;
         log.log(rejoined ? 'Rejoined RTMS session' : 'Joined RTMS session');
+        // Joined with chat: whatever kept earlier streams from it is over.
+        // Joined only after giving chat up: counted once per stream, and the
+        // second such stream in a row turns chat off for this process
+        if (chatAsked) {
+          chatDropsInARow = 0;
+        } else if (session.chatRefused && !session.chatDropCounted) {
+          session.chatDropCounted = true;
+          chatDropsInARow += 1;
+          if (chatDropsInARow >= CHAT_DROPS_BEFORE_OFF && !chatOff) {
+            chatOff = true;
+            log.warn('Meeting chat is off until this service restarts: two streams in a row could only be joined without it');
+          }
+        }
         // Who runs this stream goes with both, so a backend that restarted
         // mid-meeting learns it from the next rejoin
         reportFor(session, rejoined ? 'rtms_reconnected' : 'rtms_started', {
@@ -436,6 +590,15 @@ function createSessionManager({
         return;
       }
       log.error(`RTMS join refused by Zoom, status code ${reason}. See RTMS_STATUS_CODE in the Zoom RTMS docs.`);
+      // Whether Zoom refuses a join because chat was asked for (an app without
+      // the grant for it) is not known. Chat must never be why Arlo cannot
+      // join: after a refusal that could be about it, the stream is joined
+      // without chat (the retry below). A first join that throws, is closed
+      // or is never confirmed: retryWithoutChat().
+      if (chatAsked && reason !== DUPLICATE_CONNECTION) {
+        session.chatRefused = true;
+        log.warn('RTMS join refused while meeting chat was asked for: this stream is joined without chat from here on');
+      }
       // Zoom announced the stream, so it keeps it open for about a minute: a
       // refusal is retried with the reconnect backoff, on a first join too
       // (seen 2026-11-23: status 16 on a start a few seconds after a stop, and
@@ -451,7 +614,7 @@ function createSessionManager({
       if (isDeliberateStop(reason)) {
         clearTimers(session);
         dropPauseReport(session);
-        sessions.delete(streamId);
+        forgetSession(streamId, session);
         // The connection is closed, but the SDK client keeps polling and holds
         // its native handle until leave(). Released outside the SDK callback.
         session.stopping = true;
@@ -459,6 +622,19 @@ function createSessionManager({
         // Tell the meeting now instead of waiting for the stopped webhook
         reportFor(session, 'rtms_stopped', reason === MEETING_ENDED ? { meetingEnded: true } : undefined);
         return;
+      }
+      // Closed before a first join was ever confirmed
+      if (!session.everJoined && session.state === 'connecting') {
+        if (chatAsked) {
+          session.client = null; // already closed
+          retryWithoutChat(session);
+          return;
+        }
+        if (session.chatDropRetry) {
+          session.client = null;
+          failStart(session);
+          return;
+        }
       }
       if (session.reconnecting) {
         session.client = null; // already closed
@@ -514,10 +690,18 @@ function createSessionManager({
     } catch (error) {
       log.error('Failed to join RTMS:', error.message);
       session.client = null;
-      joinFailed(session);
+      if (chatAsked && !session.everJoined) retryWithoutChat(session);
+      else joinFailed(session);
       return;
     }
-    if (session.reconnecting) {
+    if (chatAsked && !session.everJoined) {
+      session.cancelTimer = schedule(() => {
+        session.cancelTimer = null;
+        if (!isCurrent()) return;
+        log.warn('RTMS join was not confirmed in time');
+        retryWithoutChat(session);
+      }, JOIN_CONFIRM_TIMEOUT_MS);
+    } else if (session.reconnecting) {
       session.cancelTimer = schedule(() => {
         session.cancelTimer = null;
         if (!isCurrent()) return;
@@ -674,7 +858,11 @@ function createSessionManager({
     for (const [streamId, session] of sessions) release(streamId, session);
   }
 
-  return { started, stopped, interrupted, sweep, closeAll, size: () => sessions.size };
+  return {
+    started, stopped, interrupted, sweep, closeAll, size: () => sessions.size,
+    // How many meetings have chat messages remembered (as hashes): for tests
+    chatRemembered: () => chatSeen.size,
+  };
 }
 
 module.exports = {

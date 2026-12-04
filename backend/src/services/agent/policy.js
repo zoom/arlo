@@ -4,6 +4,10 @@
  * an input.
  *
  *   channel    'panel' (typed in someone's Arlo panel) | 'voice' (heard in the transcript)
+ *              | 'chat' (written in the meeting chat, "Arlo, …"). Voice and chat
+ *              are public (isPublicChannel): everyone could hear or read the
+ *              request, so one rule holds for both, and wherever this file or
+ *              the agent says "spoken" a chat request is meant too
  *   asker      'owner': an owner typing in their own panel, or a speaker
  *              verified to be an owner (services/agent/speakerMatch.js)
  *              'other': anyone else
@@ -12,7 +16,7 @@
  *              'read' (answers from what the server holds; changes nothing)
  *              'change' (people in the meeting see an effect)
  *   ownerPanelOpen  true when an owner has Arlo open in the meeting right now
- *              (a spoken request only: a typed one has its own panel)
+ *              (a spoken or chat request only: a typed one has its own panel)
  *
  * Outcomes:
  *   'run'     do it now. For a tool that changes the meeting this still
@@ -30,6 +34,7 @@
  *   panel, other, only owners    refuse
  *   voice, no owner's panel open silent (whoever spoke, whatever was asked)
  *   voice, an owner's panel open read, change: sheet        none: silent
+ *   chat                         as voice, in both lines
  *
  * One way round the sheet is not decided here but by the agent, before this
  * outcome is used (services/agent/agent.js, runSpoken): an owner the server
@@ -65,7 +70,20 @@ const WHO_CAN_ASK = new Set(['owner', 'anyone']);
 const DOES_SOMETHING = new Set(['read', 'change']);
 const TOOL_KINDS = new Set(['none', 'read', 'change']);
 
-/** Whether a spoken request is looked at at all: only while an owner has a panel open. */
+const PUBLIC_CHANNELS = new Set(['voice', 'chat']);
+
+/**
+ * Whether a request came a way everyone in the meeting could hear or read:
+ * said aloud, or written in the meeting chat. The one place that says so.
+ * Such a request is never private, gets the sheet for everything, and shares
+ * the meeting's budget. What is about hearing alone (what ended the hearing
+ * of a request) stays with 'voice'.
+ */
+function isPublicChannel(channel) {
+  return typeof channel === 'string' && PUBLIC_CHANNELS.has(channel);
+}
+
+/** Whether a spoken or chat request is looked at at all: only while an owner has a panel open. */
 function voiceIsHeard(input) {
   return input !== null && typeof input === 'object' && input.ownerPanelOpen === true;
 }
@@ -81,7 +99,7 @@ function decide(input) {
     channel, asker, whoCanAsk, toolKind, ownerPanelOpen,
   } = input !== null && typeof input === 'object' ? input : {};
 
-  if (channel === 'voice') {
+  if (isPublicChannel(channel)) {
     if (!voiceIsHeard({ ownerPanelOpen })) return 'silent';
     if (!ASKERS.has(asker) || !DOES_SOMETHING.has(toolKind)) return 'silent';
     return 'sheet';
@@ -595,5 +613,5 @@ function typedRequestCovers(typed, toolName, args) {
 }
 
 module.exports = {
-  decide, panelMayAsk, voiceIsHeard, typedRequestCovers, spokenOpensNotes, spokenSendsReaction, minutesIn,
+  decide, isPublicChannel, panelMayAsk, voiceIsHeard, typedRequestCovers, spokenOpensNotes, spokenSendsReaction, minutesIn,
 };

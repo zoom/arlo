@@ -330,6 +330,13 @@ describe('the notes as a document while the app runs in Collaborate', () => {
     await settle();
     expect(document.body.textContent).not.toMatch(/Danny|Muting/);
     await send(serverMessage.thinking(false));
+    // written in the meeting chat: public like a spoken one
+    await waitFor(() => expect(screen.queryByText('Arlo is thinking…')).not.toBeInTheDocument());
+    await send(serverMessage.thinking(true, undefined, { step: 'Muting Danny Reyes', channel: 'chat' }));
+    expect(await screen.findByText('Arlo is thinking…')).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Danny|Muting/);
+    await send(serverMessage.thinking(false));
+    await waitFor(() => expect(screen.queryByText('Arlo is thinking…')).not.toBeInTheDocument());
     await send(serverMessage.thinking(true, undefined, { step: 'Writing an answer', channel: 'panel' }));
     await settle();
     expect(screen.queryByText('Arlo is thinking…')).not.toBeInTheDocument();

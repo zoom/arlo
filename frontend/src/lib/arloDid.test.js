@@ -68,14 +68,14 @@ describe('recordLine: heard', () => {
 describe('spokenFailureOf', () => {
   test('a spoken request that failed: the label, and what was heard when there is any', () => {
     expect(spokenFailureOf(parseAction({ ...PRIVATE, heard: 'share the nodes' })))
-      .toEqual({ id: 'a1', label: 'Could not understand a request', heard: 'share the nodes' });
+      .toEqual({ id: 'a1', label: 'Could not understand a request', heard: 'share the nodes', channel: 'voice' });
     expect(spokenFailureOf(parseAction({ ...PRIVATE, public: true, label: 'Saved the notes to Zoom Docs. Couldn\'t open it.' })))
-      .toEqual({ id: 'a1', label: 'Saved the notes to Zoom Docs. Couldn\'t open it.', heard: null });
+      .toEqual({ id: 'a1', label: 'Saved the notes to Zoom Docs. Couldn\'t open it.', heard: null, channel: 'voice' });
   });
 
   test('nothing for a typed one, one that did not fail, or what is not an action', () => {
     expect(spokenFailureOf(parseAction({ ...PRIVATE, channel: 'panel' }))).toBeNull();
-    expect(spokenFailureOf(parseAction({ ...PRIVATE, channel: 'chat' }))).toBeNull();
+    expect(spokenFailureOf(parseAction({ ...PRIVATE, channel: 'radio' }))).toBeNull();
     ['pending', 'waiting_approval', 'done', 'declined', 'expired'].forEach((status) => {
       expect(spokenFailureOf(parseAction({ ...PRIVATE, status }))).toBeNull();
     });

@@ -38,6 +38,17 @@ test12('a client has every method the session rules call', () => {
   }
 });
 
+// Asked for only where SdkFeatures.CHAT is 1 (src/index.js); the methods are
+// there on every platform, and are not called here: this client never joins
+test12('a client has the two chat methods the session rules call where chat is delivered', () => {
+  const client = new rtms.Client();
+  try {
+    for (const name of ['onChatData', 'enableChat']) assert.equal(typeof client[name], 'function', `Client.${name}`);
+  } finally {
+    client.release();
+  }
+});
+
 test12('pause and resume have the numbers sessions.js is written with', () => {
   assert.equal(rtms.SESSION_EVENT_PAUSE, 3);
   assert.equal(rtms.SESSION_EVENT_RESUME, 4);

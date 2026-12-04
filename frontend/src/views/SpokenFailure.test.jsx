@@ -82,6 +82,16 @@ describe('on the owner\'s notes screen', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  test('a request written in the meeting chat no tool fits: the same line, with what was written', async () => {
+    await openAsOwner();
+    await send(serverMessage.did(notUnderstood('act-chat', { channel: 'chat', heard: '<b>share</b> the nodes' })));
+    await waitFor(() => expect(notice()).toHaveTextContent(LABEL));
+    const lines = [...notice().children].map((node) => node.textContent);
+    expect(lines).toEqual([LABEL, 'Written in the chat: “<b>share</b> the nodes”']);
+    expect(notice().querySelector('b')).toBeNull();
+    expect(document.body.textContent).not.toContain('Arlo heard');
+  });
+
   test('without what was heard: the label alone (a spoken request that failed after approval)', async () => {
     await openAsOwner();
     await send(serverMessage.did(arloAction({
@@ -148,9 +158,11 @@ describe('on the owner\'s notes screen', () => {
     }
     await send(serverMessage.did(notUnderstood('act-typed', { channel: 'panel' })));
     await send(serverMessage.did(notUnderstood('act-nochannel', { channel: undefined })));
+    await send(serverMessage.did(notUnderstood('act-radio', { channel: 'radio' })));
     await settle();
     expect(notice()).toBeEmptyDOMElement();
     expect(document.body.textContent).not.toContain('Arlo heard');
+    expect(document.body.textContent).not.toContain('Written in the chat');
   });
 
   test('not for another meeting\'s, and gone when the meeting ends', async () => {

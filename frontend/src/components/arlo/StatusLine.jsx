@@ -3,6 +3,7 @@ import { useMeeting } from '../../contexts/MeetingContext';
 import { useZoomSdk } from '../../contexts/ZoomSdkContext';
 import { getTransportView } from '../../lib/transportView';
 import { arloStatus, hasOwnStream, ownStreamLive } from '../../lib/arloStatus';
+import { isPublicChannel } from '../../lib/channel';
 import Button from '../ui/Button';
 
 const LABELS = {
@@ -38,7 +39,8 @@ const CONFIRM_MS = 5000;
  * the server, already read as untrusted input and rendered as text), or
  * "Arlo is thinking…" when the server did not say. The section is marked
  * `data-thinking` meanwhile, and `data-heard` when the request was said in
- * the meeting (`thinkingChannel` 'voice'): the dot and the label move by
+ * the meeting or written in its chat (`thinkingChannel` 'voice' or 'chat',
+ * lib/channel.js): the dot and the label move by
  * those marks, in CSS only (views/ArloMeetingView.css), and stand still for
  * someone who asked for reduced motion.
  */
@@ -94,7 +96,7 @@ export default function StatusLine({
       className="arlo-status"
       data-status={status}
       data-thinking={showThinking ? 'true' : undefined}
-      data-heard={showThinking && thinkingChannel === 'voice' ? 'true' : undefined}
+      data-heard={showThinking && isPublicChannel(thinkingChannel) ? 'true' : undefined}
       aria-label="Arlo"
     >
       <div className="arlo-status-row">

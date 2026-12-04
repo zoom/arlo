@@ -5,6 +5,11 @@
  * store, the owners, the approvals, the sockets and the models.
  *
  *   lineStored(meetingId, line)  a transcript line was stored (routes/rtms.js)
+ *   chatReceived(meetingId, message)  someone wrote to everyone in the meeting
+ *                                chat (routes/rtms.js). Looked at for a request
+ *                                ("Arlo, …", chatDetector.js, chatIntake.js) and
+ *                                for nothing else: never stored, sent to a
+ *                                panel or logged
  *   forget(meetingId)            the meeting's data is gone (the meeting lifecycle)
  *
  * The model calls go through the openrouter module object, so tests replace
@@ -12,6 +17,7 @@
  */
 const { createAgent } = require('./agent');
 const { createCommandDetector } = require('./commandDetector');
+const { createChatIntake } = require('./chatIntake');
 const { createSpeakerMatch } = require('./speakerMatch');
 const { getHands } = require('./hands');
 const { listTools } = require('./tools');
@@ -42,11 +48,12 @@ function getAgentRuntime() {
     // place, and asked for every summary: an owner may have chosen
     const aiProvider = getAiProvider();
     const store = getMeetingStore();
+    const presence = getArloPresence();
     const hands = getHands();
 
     const agent = createAgent({
       store,
-      presence: getArloPresence(),
+      presence,
       approvals: getApprovals(),
       hands,
       // The request, the tool table and the meeting's state as fixed sentences
@@ -141,9 +148,29 @@ function getAgentRuntime() {
       },
     });
 
+    // "Arlo, …" written in the meeting chat: a request like a spoken one, with
+    // the sender where the speaker is. Their id is the participant id Zoom's
+    // SDK gave the rtms service, so an owner is known by it as a speaker is
+    const chat = createChatIntake({
+      // Never for a meeting that is not held (not started here, or flushed): chat creates nothing
+      isKnown: (meetingId) => store.has(meetingId),
+      // As for speech: looked at only while an owner's panel is open
+      ownerPanelOpen: (meetingId) => hasOwnerPanel(meetingId, presence.ownerUserIds(meetingId)),
+      onRequest: (meetingId, asked) => {
+        agent.handle(meetingId, {
+          text: asked.text,
+          channel: 'chat',
+          askedBy: { speakerId: asked.senderId, speakerLabel: asked.senderName },
+        }).catch(() => {
+          // handle() does not reject; this is only so nothing is ever unhandled
+        });
+      },
+    });
+
     runtime = {
       agent,
       detector,
+      chat,
       hands,
       /** A stored transcript line. Nothing is listened for while AI is off. Never throws. */
       lineStored(meetingId, line) {
@@ -154,8 +181,22 @@ function getAgentRuntime() {
           // Listening for requests must never get in the way of keeping the transcript
         }
       },
+      /**
+       * A message someone wrote to everyone in the meeting chat:
+       * { senderId, senderName, text, messageId }. Nothing is looked at while
+       * AI is off. Never throws.
+       */
+      chatReceived(meetingId, message) {
+        if (!config.aiEnabled) return;
+        try {
+          chat.received(meetingId, message);
+        } catch {
+          // A chat message that cannot be read is no request
+        }
+      },
       forget(meetingId) {
         detector.forget(meetingId);
+        chat.forget(meetingId);
         agent.forget(meetingId);
         hands.forget(meetingId);
       },

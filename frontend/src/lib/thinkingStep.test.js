@@ -27,8 +27,9 @@ describe('readThinkingStep', () => {
 });
 
 describe('readThinkingChannel', () => {
-  test('one of the two, otherwise null', () => {
+  test('one of the three, otherwise null', () => {
     expect(readThinkingChannel('voice')).toBe('voice');
+    expect(readThinkingChannel('chat')).toBe('chat');
     expect(readThinkingChannel('panel')).toBe('panel');
     for (const value of [undefined, null, '', 'Voice', 'radio', 1, ['voice'], {}]) expect(readThinkingChannel(value)).toBeNull();
   });

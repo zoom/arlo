@@ -388,7 +388,7 @@ test('agent_action: refused without its texts, with texts that are too long, or 
     { onOutcome: 'call me' },
     { body: 'b'.repeat(501) }, { body: '' }, { body: '   ' }, { body: 5 }, { body: ['x'] },
     { request: 'r'.repeat(201) }, { request: '' }, { request: {} },
-    { channel: undefined }, { channel: 'chat' }, { channel: '' }, { channel: 5 },
+    { channel: undefined }, { channel: 'email' }, { channel: '' }, { channel: 5 },
   ]) {
     assert.equal(agentAsk(approvals, extra), null, JSON.stringify(extra));
   }
@@ -569,7 +569,7 @@ test('agent_choice: refused unless its options are two or three of { id, label }
   assert.equal(choiceAsk(approvals, { primaryLabel: 'Do it' }), null);
   assert.equal(choiceAsk(approvals, { body: 'On Friday.' }), null);
   // the question, the channel, what was asked and who it is for: as for a sheet
-  for (const extra of [{ question: '' }, { question: undefined }, { question: 'x'.repeat(501) }, { channel: 'chat' }, { channel: undefined },
+  for (const extra of [{ question: '' }, { question: undefined }, { question: 'x'.repeat(501) }, { channel: 'email' }, { channel: undefined },
     { request: 'x'.repeat(201) }, { request: 5 }, { forUserIds: [] }, { forUserIds: 'user-ana' }, { askedByUserId: 5 }, { onOutcome: 'call me' }]) {
     assert.equal(choiceAsk(approvals, extra), null, JSON.stringify(extra));
   }

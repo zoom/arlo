@@ -29,7 +29,7 @@
  *                                        tool a name from services/agent/tools.js (or 'none': no tool
  *                                        was found for the request), label one line of at
  *                                        most 200 characters, askedBy a name or null, channel 'voice' |
- *                                        'panel', status 'pending' | 'waiting_approval' | 'done' |
+ *                                        'panel' | 'chat', status 'pending' | 'waiting_approval' | 'done' |
  *                                        'declined' | 'failed' | 'expired', public a boolean (shown to
  *                                        participants). At most 500 per meeting: at the cap the
  *                                        oldest one that ended is dropped; refused only when all

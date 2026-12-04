@@ -13,7 +13,8 @@
  *                   will be posted to the meeting chat when an owner agrees
  *                   (kept as given, never trimmed or cut here), absent when
  *                   nothing is posted; `request`, what was asked, as context;
- *                   `channel`, 'voice' or 'panel'; and `askerVerified`: true
+ *                   `channel`, 'voice', 'panel' or 'chat' (written in
+ *                   the meeting chat: public like voice); and `askerVerified`: true
  *                   only when the server knows who asked (a signed-in person
  *                   who typed it, or a speaker verified to be an owner). A
  *                   name on a spoken request is a Zoom display name, which
@@ -86,7 +87,7 @@ const MAX_QUESTION_CHARS = 500;
 const MAX_PRIMARY_LABEL_CHARS = 120;
 const MAX_BODY_CHARS = 500;
 const MAX_REQUEST_CHARS = 200;
-const CHANNELS = new Set(['voice', 'panel']);
+const CHANNELS = new Set(['voice', 'panel', 'chat']);
 // One request per person, per kind, per meeting in this long
 const ASK_AGAIN_MS = 2 * 60 * 1000;
 const MAX_ID_CHARS = 256;

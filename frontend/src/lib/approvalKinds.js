@@ -1,4 +1,5 @@
 import { usableName } from './ownerName';
+import { readChannel } from './channel';
 
 /**
  * What the owner is asked for each kind of approval. Agreeing only reports the
@@ -17,9 +18,11 @@ import { usableName } from './ownerName';
  *   question       a short template it fills with checked arguments (required)
  *   primaryLabel   the primary button's text ("Do it" when it gives none)
  *   body           the exact text that will be posted to the chat, when it posts
- *   request        what was asked, for context
+ *   request        what was asked, for context: what was heard, typed, or
+ *                  written in the meeting chat (the sheet says which)
  *   askedBy        who asked; for a spoken request the speaker's Zoom display
- *                  name, which anyone can set. `askerVerified` is true only
+ *                  name, and for one written in the chat the sender's, which
+ *                  anyone can set. `askerVerified` is true only
  *                  when the server knows who asked; `channel` says how.
  *
  * The owner approves exactly what they see, so none of these is ever cut or
@@ -64,7 +67,6 @@ export const CHOICE_LIMITS = Object.freeze({
 const OPTION_IDS = new Set(['0', '1', '2']);
 const MIN_OPTIONS = 2;
 const MAX_OPTIONS = 3;
-const CHANNELS = new Set(['voice', 'panel']);
 const AGENT_TEXTS = Object.freeze({
   primary: 'Do it',
   secondary: 'Not now',
@@ -75,14 +77,37 @@ const AGENT_TEXTS = Object.freeze({
 
 /**
  * Who asked, as far as the server knows. A name the server did not verify is
- * shown as what it is: what Zoom displayed for the speaker.
+ * shown as what it is: what Zoom displayed for the speaker, or for the
+ * sender of a message in the meeting chat. How they asked is said only when
+ * the server said it: with no channel, or one that is not known, nobody is
+ * said to have spoken or written.
  */
 function agentDetail({ askedBy, askerVerified, channel }) {
   if (askerVerified === true && askedBy) return `${askedBy} asked Arlo to do this.`;
   if (channel === 'panel') return 'Someone in the meeting asked.';
+  if (channel === 'chat') {
+    return askedBy
+      ? `Someone shown as \u201c${askedBy}\u201d wrote in the chat. Arlo can't confirm who wrote it.`
+      : 'Someone in the meeting wrote in the chat.';
+  }
+  if (channel === 'voice') {
+    return askedBy
+      ? `Someone shown as \u201c${askedBy}\u201d asked by voice. Arlo can't confirm who spoke.`
+      : 'Someone in the meeting asked by voice.';
+  }
   return askedBy
-    ? `Someone shown as \u201c${askedBy}\u201d asked by voice. Arlo can't confirm who spoke.`
-    : 'Someone in the meeting asked by voice.';
+    ? `Someone shown as \u201c${askedBy}\u201d asked. Arlo can't confirm who.`
+    : 'Someone in the meeting asked.';
+}
+
+/**
+ * What was asked, as the sheet's line of context: the request exactly as the
+ * server gave it, after fixed words that say how it came (heard, typed, or
+ * written in the meeting chat). null when there is no request.
+ */
+function agentRequestLine({ request, channel }) {
+  if (request === null) return null;
+  return channel === 'chat' ? `They wrote in the chat: \u201c${request}\u201d` : `They asked: \u201c${request}\u201d`;
 }
 
 /**
@@ -112,7 +137,7 @@ function agentFields(data) {
   return {
     ...fields,
     askerVerified: data.askerVerified === true,
-    channel: CHANNELS.has(data.channel) ? data.channel : null,
+    channel: readChannel(data.channel),
   };
 }
 
@@ -172,7 +197,7 @@ function choiceFields(data) {
     ...fields,
     options,
     askerVerified: data.askerVerified === true,
-    channel: CHANNELS.has(data.channel) ? data.channel : null,
+    channel: readChannel(data.channel),
   };
 }
 
@@ -295,6 +320,7 @@ export function approvalTexts(approval) {
       question: agent.question,
       body: agent.body,
       request: agent.request,
+      requestLine: agentRequestLine(agent),
       detail: agentDetail({ ...agent, askedBy: usableName(agent.askedBy) }),
       primary: agent.primaryLabel ?? AGENT_TEXTS.primary,
       options: null,
@@ -309,11 +335,12 @@ export function approvalTexts(approval) {
       options: choice.options,
       body: null,
       request: choice.request,
+      requestLine: agentRequestLine(choice),
       detail: agentDetail({ ...choice, askedBy: usableName(choice.askedBy) }),
     };
   }
   const kind = approvalKind(approval.kind);
-  return kind ? { ...kind, body: null, request: null, options: null, detail: kind.detail(approval.askedBy) } : null;
+  return kind ? { ...kind, body: null, request: null, requestLine: null, options: null, detail: kind.detail(approval.askedBy) } : null;
 }
 
 /** The oldest approval this panel can show, or null. */

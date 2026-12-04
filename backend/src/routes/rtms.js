@@ -10,6 +10,8 @@
  * - Forwarding webhooks to RTMS service
  * - Storing and broadcasting transcript segments
  * - Storing and broadcasting participant events
+ * - Handing a message of the meeting chat to the agent, which looks for a
+ *   request in it; chat is never stored, broadcast or logged
  */
 const express = require('express');
 const crypto = require('crypto');
@@ -53,6 +55,40 @@ const MAX_ID_CHARS = 256;
 const isStreamId = (value) => typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_CHARS;
 /** A stream or operator id from the rtms service: left out, or a sane string. */
 const isOptionalId = (value) => value === undefined || value === null || isStreamId(value);
+
+// A message of the meeting chat, as the rtms service sends it
+const MAX_CHAT_TEXT_CHARS = 2000;
+const MAX_CHAT_NAME_CHARS = 100;
+const MAX_CHAT_ID_CHARS = 64;
+const CHAT_KEYS = Object.freeze(['meetingId', 'senderId', 'senderName', 'text', 'messageId', 'timestamp']);
+const isChatId = (value) => typeof value === 'string' && value.length > 0 && value.length <= MAX_CHAT_ID_CHARS;
+
+/**
+ * The body of POST /api/rtms/chat rebuilt from its six fields, or null when
+ * it is anything else: a missing or extra key, a wrong type, or a length over
+ * its limit. Nothing is trimmed or cut to make it fit.
+ */
+function readChatBody(body) {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return null;
+  const keys = Object.keys(body);
+  if (keys.length !== CHAT_KEYS.length || !CHAT_KEYS.every((key) => Object.prototype.hasOwnProperty.call(body, key))) return null;
+  const {
+    meetingId, senderId, senderName, text, messageId, timestamp,
+  } = body;
+  if (!isStreamId(meetingId)) return null;
+  // Who wrote it, as Zoom's SDK said: null when it named nobody
+  if (senderId !== null && !isChatId(senderId)) return null;
+  if (senderName !== null && (typeof senderName !== 'string' || senderName.length === 0 || senderName.length > MAX_CHAT_NAME_CHARS)) return null;
+  if (typeof text !== 'string' || text.length > MAX_CHAT_TEXT_CHARS || text.trim().length === 0) return null;
+  if (messageId !== null && !isChatId(messageId)) return null;
+  if (!Number.isSafeInteger(timestamp) || timestamp < 0) return null;
+  return {
+    meetingId,
+    message: {
+      senderId, senderName, text, messageId,
+    },
+  };
+}
 
 const arloEvent = (eventType) => ({
   eventType, participantName: 'Arlo', participantId: null, timestamp: Date.now(),
@@ -754,6 +790,25 @@ router.post('/participant-event', requireInternal, async (req, res) => {
   }
 
   res.status(200).json({ received: true, broadcast: sentCount });
+});
+
+/**
+ * POST /api/rtms/chat
+ * A new message someone wrote to everyone in the meeting chat, from the RTMS
+ * service: { meetingId, senderId, senderName, text, messageId, timestamp },
+ * all six and nothing else (`senderId`, `senderName` and `messageId` may be
+ * null). It is handed to the agent, which looks for a request to Arlo in it
+ * ("Arlo, …") and uses it for nothing else. Never stored with the meeting,
+ * never sent to a panel, never logged; it starts no meeting and keeps none
+ * alive. The answer is the same whatever the message was.
+ */
+router.post('/chat', requireInternal, (req, res) => {
+  const read = readChatBody(req.body);
+  if (read === null) {
+    return res.status(400).json({ error: 'Invalid chat payload' });
+  }
+  getAgentRuntime().chatReceived(read.meetingId, read.message);
+  return res.status(200).json({ received: true });
 });
 
 // Debug endpoints — explicit opt-in only (ENABLE_DEBUG_ROUTES=true). They list

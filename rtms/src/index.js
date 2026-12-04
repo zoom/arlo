@@ -18,7 +18,7 @@ const rtmsModule = require('@zoom/rtms');
 const rtms = rtmsModule.default; // ES module default export
 const axios = require('axios');
 const { createSessionManager } = require('./sessions');
-const { keepSdkPolled, sdkLogLine } = require('./sdkGlue');
+const { keepSdkPolled, sdkLogLine, chatRequestsEnabled } = require('./sdkGlue');
 
 const app = express();
 
@@ -54,8 +54,9 @@ const internalHttp = axios.create({
   headers: { [INTERNAL_KEY_HEADER]: INTERNAL_KEY },
 });
 
-// This service never logs transcript text, names or webhook payloads, at any
-// log level. ZM_RTMS_LOG_LEVEL controls the @zoom/rtms SDK's own logging, and
+// This service never logs transcript text, chat text, names or webhook
+// payloads, at any log level. Of meeting chat one line per stream says the
+// shape of its first payload and no value of it (./chatPayload.js). ZM_RTMS_LOG_LEVEL controls the @zoom/rtms SDK's own logging, and
 // since 1.2 its native core's too: keep it at info. At debug and trace the SDK
 // logs stream ids, option values and event payloads, which is outside this
 // service's control. The SDK's records are printed here, through sdkLogLine,
@@ -131,13 +132,25 @@ if (CHAOS_DROP_AFTER_MS > 0) {
   console.warn(`CHAOS MODE: every stream connection is dropped ${chaosSeconds}s after it joins`);
 }
 
+// Meeting chat is delivered by the Linux SDK only (the README's "RTMS SDK
+// Version per Platform"; on macOS "The chat callback never fires"). Where it
+// is not, no client is asked for it and nothing changes.
+// CHAT_REQUESTS_ENABLED=false (or 0, off, no; any case) turns it off on a deployment: chat was built
+// from Zoom's reference before it could be run in a meeting.
+const CHAT_DELIVERED = Boolean(rtms.SdkFeatures) && rtms.SdkFeatures.CHAT === 1;
+const CHAT_SUPPORTED = CHAT_DELIVERED && chatRequestsEnabled(process.env.CHAT_REQUESTS_ENABLED);
+if (!CHAT_DELIVERED) console.log('Meeting chat: not delivered by the SDK on this platform');
+else console.log(`Meeting chat: ${CHAT_SUPPORTED ? 'asked for with every stream' : 'off (CHAT_REQUESTS_ENABLED)'}`);
+
 const sessions = createSessionManager({
   createClient: () => new rtms.Client(),
   chaosDropAfterMs: CHAOS_DROP_AFTER_MS,
+  chatSupported: CHAT_SUPPORTED,
   backend: {
     status: notifyBackend,
     segment: broadcastSegment,
     participantEvents: broadcastParticipantEvents,
+    chat: sendChatMessage,
   },
 });
 
@@ -253,6 +266,25 @@ async function broadcastParticipantEvents(meetingId, events, stream) {
     console.log(`Sent ${events.length} participant events to backend for broadcast`);
   } catch (error) {
     console.warn('Failed to broadcast participant events:', error.message);
+  }
+}
+
+/**
+ * A new message someone wrote to everyone in the meeting chat, for the
+ * backend to look for a request to Arlo in. Sent with the same key as the
+ * transcript; nothing of it is logged, also not when it cannot be sent
+ * (axios's message names the status or the network error, never the body).
+ */
+async function sendChatMessage(meetingId, {
+  senderId, senderName, text, messageId, timestamp,
+}) {
+  try {
+    const backendUrl = process.env.BACKEND_URL || 'http://backend:3000';
+    await internalHttp.post(`${backendUrl}/api/rtms/chat`, {
+      meetingId, senderId, senderName, text, messageId, timestamp,
+    });
+  } catch (error) {
+    console.warn('Failed to send a chat message:', error.message);
   }
 }
 

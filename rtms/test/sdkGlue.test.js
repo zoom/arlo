@@ -2,7 +2,9 @@
 // rules: keeping the SDK polled between streams, and what its log lines carry.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { keepSdkPolled, sdkLogLine, SDK_IDLE_POLL_MS } = require('../src/sdkGlue');
+const {
+  keepSdkPolled, sdkLogLine, chatRequestsEnabled, SDK_IDLE_POLL_MS,
+} = require('../src/sdkGlue');
 
 class IdleClient {
   constructor() { this.polls = 0; this.joins = 0; this.left = 0; }
@@ -132,4 +134,15 @@ test('an SDK log record of an unexpected form gives a line without its content',
 test('line breaks in an SDK message cannot start a new log line', () => {
   const line = sdkLogLine({ timestamp: 't', levelName: 'info', component: 'client', message: 'one\ntwo\r\nthree' });
   assert.equal(line, 'sdk client | t | INFO | one two three');
+});
+
+test('CHAT_REQUESTS_ENABLED turns chat off for false, 0, off and no, in any case and with spaces around; anything else leaves it on', () => {
+  for (const off of ['false', 'FALSE', 'False', ' false ', '0', ' 0', 'off', 'OFF', 'Off\n', 'no', 'No', '\tNO ']) {
+    assert.equal(chatRequestsEnabled(off), false, JSON.stringify(off));
+  }
+  for (const on of [undefined, '', '  ', 'true', 'TRUE', '1', 'on', 'yes', 'nope', 'falsey', '00', 'f', 'disabled', 'of f']) {
+    assert.equal(chatRequestsEnabled(on), true, JSON.stringify(on));
+  }
+  // The environment only holds strings; anything else is taken as unset
+  for (const other of [null, false, 0, {}, ['false']]) assert.equal(chatRequestsEnabled(other), true, JSON.stringify(other));
 });

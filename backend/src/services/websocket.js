@@ -577,7 +577,7 @@ const CONTROL_CHARACTER = /\p{Cc}/u;
  * Tell these people's panels, each verified to be in this meeting, that Arlo
  * is handling a request, or that it stopped. Who they are is the agent's
  * decision (services/agent/agent.js): the owners for a request spoken in the
- * meeting; for a typed one only the owner who typed it, so another owner does
+ * meeting or written in its chat; for a typed one only the owner who typed it, so another owner does
  * not learn that someone asked something in private. `detail`: { step,
  * publicStep, channel } with "on". Nothing of it is logged.
  */
@@ -595,7 +595,7 @@ function sendArloThinking(meetingId, userIds, on, detail) {
     // What everyone in the meeting may read of the step (Zoom's Dynamic
     // Indicator): one of the server's fixed sentences, exactly, or left out
     if (isFixedStep(publicStep)) data.publicStep = publicStep;
-    if (channel === 'voice' || channel === 'panel') data.channel = channel;
+    if (channel === 'voice' || channel === 'panel' || channel === 'chat') data.channel = channel;
   }
   return sendToMeetingSockets(meetingId, (ws) => (
     isOwnerPanel(ws, meetingId, told) ? { type: 'arlo.thinking', data } : null

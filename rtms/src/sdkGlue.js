@@ -100,4 +100,19 @@ function sdkLogLine(record) {
   return `sdk ${text(record.component, 'unknown')} | ${text(record.timestamp, '-')} | ${text(record.levelName, 'info').toUpperCase()} | ${message}`;
 }
 
-module.exports = { keepSdkPolled, sdkLogLine, SDK_IDLE_POLL_MS };
+// What CHAT_REQUESTS_ENABLED may say to turn meeting chat off
+const CHAT_OFF_WORDS = new Set(['false', '0', 'off', 'no']);
+
+/**
+ * Whether CHAT_REQUESTS_ENABLED leaves meeting chat on: off for `false`, `0`,
+ * `off` and `no`, in any case and with spaces around; on for anything else,
+ * and when it is not set. Someone who turns chat off because a stream would
+ * not start must not be left with it on over a capital letter.
+ */
+function chatRequestsEnabled(value) {
+  return typeof value !== 'string' || !CHAT_OFF_WORDS.has(value.trim().toLowerCase());
+}
+
+module.exports = {
+  keepSdkPolled, sdkLogLine, chatRequestsEnabled, SDK_IDLE_POLL_MS,
+};

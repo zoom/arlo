@@ -56,7 +56,7 @@ test('an action with a bad channel, status or label, or one that is not an objec
   const { store } = held();
   const bad = [
     null, undefined, 'action', 5, [], [ACTION],
-    { ...ACTION, channel: 'chat' }, { ...ACTION, channel: undefined }, { ...ACTION, channel: 5 },
+    { ...ACTION, channel: 'email' }, { ...ACTION, channel: undefined }, { ...ACTION, channel: 5 },
     { ...ACTION, status: 'finished' }, { ...ACTION, status: 5 }, { ...ACTION, status: null },
     { ...ACTION, label: '' }, { ...ACTION, label: '   ' }, { ...ACTION, label: 5 }, { ...ACTION, label: undefined }, { ...ACTION, label: '\n\u0000\t' },
   ];

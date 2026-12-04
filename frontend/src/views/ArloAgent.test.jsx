@@ -196,10 +196,17 @@ describe('the sheet for something Arlo was asked to do', () => {
     test.each([
       ['a name the server verified', { askedBy: 'Ben', askerVerified: true, channel: 'panel' }, 'Ben asked Arlo to do this.'],
       ['a spoken request with a display name', { askedBy: 'Ben', askerVerified: false, channel: 'voice' }, UNVERIFIED_BEN],
-      ['a name and no word on whether it is verified', { askedBy: 'Ben' }, UNVERIFIED_BEN],
-      ['"verified" that is not exactly true', { askedBy: 'Ben', askerVerified: 'true' }, UNVERIFIED_BEN],
+      ['a name and no word on whether it is verified, spoken', { askedBy: 'Ben', channel: 'voice' }, UNVERIFIED_BEN],
+      ['"verified" that is not exactly true', { askedBy: 'Ben', askerVerified: 'true', channel: 'voice' }, UNVERIFIED_BEN],
+      // No word on how they asked: nobody is said to have spoken
+      ['a name and no channel', { askedBy: 'Ben' }, 'Someone shown as “Ben” asked. Arlo can\'t confirm who.'],
+      ['a name and a channel that is not known', { askedBy: 'Ben', askerVerified: 'true', channel: 'radio' }, 'Someone shown as “Ben” asked. Arlo can\'t confirm who.'],
+      ['no name and no channel', { askedBy: undefined }, 'Someone in the meeting asked.'],
       ['a spoken request with no name', { askedBy: undefined, channel: 'voice' }, 'Someone in the meeting asked by voice.'],
       ['a name that would show as a blank', { askedBy: '\u202e\u200b', channel: 'voice' }, 'Someone in the meeting asked by voice.'],
+      ['a request written in the chat with a display name', { askedBy: 'Ben', askerVerified: false, channel: 'chat' }, 'Someone shown as “Ben” wrote in the chat. Arlo can\'t confirm who wrote it.'],
+      ['a request written in the chat with no name', { askedBy: undefined, channel: 'chat' }, 'Someone in the meeting wrote in the chat.'],
+      ['a request written in the chat by someone the server verified', { askedBy: 'Ben', askerVerified: true, channel: 'chat' }, 'Ben asked Arlo to do this.'],
       ['a typed request the server did not verify', { askedBy: 'Ben', channel: 'panel' }, 'Someone in the meeting asked.'],
       ['a typed request with no name', { askedBy: undefined, channel: 'panel' }, 'Someone in the meeting asked.'],
     ])('%s', async (_name, extra, detail) => {
@@ -349,6 +356,16 @@ describe('the sheet for something Arlo was asked to do', () => {
       expect(within(dialog).getByRole('button', { name: 'Not now' })).toHaveFocus();
       await userEvent.tab();
       expect(within(dialog).getByRole('region', { name: 'What will be posted' })).toHaveFocus();
+    });
+
+    test('a request written in the chat: "They wrote in the chat", with the written text as text', async () => {
+      await openAsOwner();
+      await send(serverMessage.approval({ ...POST, channel: 'chat', askerVerified: false, request: '<b>post</b> it' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByText('Someone shown as “Ben” wrote in the chat. Arlo can\'t confirm who wrote it.')).toBeInTheDocument();
+      expect(within(dialog).getByText('They wrote in the chat: “<b>post</b> it”')).toBeInTheDocument();
+      expect(within(dialog).queryByText(/^They asked:/)).not.toBeInTheDocument();
+      expect(dialog.querySelector('b')).toBeNull();
     });
 
     test('markup in the text to post and in the request is shown as text', async () => {
@@ -711,6 +728,17 @@ describe('Arlo is thinking', () => {
       }
     });
 
+    test('a request written in the meeting chat is marked like a spoken one', async () => {
+      await openAsOwner();
+      await send(step('Heard a request', 'chat'));
+      await waitFor(() => expect(region()).toHaveAttribute('data-thinking', 'true'));
+      expect(region()).toHaveAttribute('data-heard', 'true');
+      expect(statusLine()).toHaveTextContent('Heard a request');
+      await send(serverMessage.thinking(false));
+      await waitFor(() => expect(region()).not.toHaveAttribute('data-thinking'));
+      expect(region()).not.toHaveAttribute('data-heard');
+    });
+
     test('a participant\'s panel shows no step', async () => {
       await openAsParticipant();
       await send(step('Admitting James from the waiting room', 'voice'));
@@ -747,10 +775,27 @@ describe('Arlo is thinking', () => {
       await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo is transcribing'));
     });
 
+    test('a request written in the meeting chat is on the indicator like a spoken one: the same steps, and never a name', async () => {
+      const { sdk } = await broughtInHere();
+      await send(serverMessage.thinking(true, undefined, { step: 'Heard a request', channel: 'chat' }));
+      await waitFor(() => expect(lastIndicator(sdk)).toBe('Heard a request'));
+      await send(serverMessage.thinking(true, undefined, { step: 'Muting Ben', publicStep: 'Muting someone', channel: 'chat' }));
+      await waitFor(() => expect(lastIndicator(sdk)).toBe('Muting someone'), { timeout: 3000 });
+      expect(sdk.setDynamicIndicator).toHaveBeenLastCalledWith({ text: 'Muting someone', ...INDICATOR_STYLES.thinking });
+      await waitFor(() => expect(statusLine()).toHaveTextContent('Muting Ben'));
+      await send(serverMessage.thinking(true, undefined, { step: 'Admitting James from the waiting room', channel: 'chat' }));
+      await waitFor(() => expect(lastIndicator(sdk)).toBe(THINKING), { timeout: 3000 });
+      await send(serverMessage.thinking(false));
+      await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo is transcribing'));
+      const texts = sdk.setDynamicIndicator.mock.calls.map((call) => call[0]?.text);
+      expect(texts.filter((text) => !INDICATOR_STRINGS.has(text))).toEqual([]);
+      expect(JSON.stringify(sdk.setDynamicIndicator.mock.calls)).not.toMatch(/Ben|James/);
+    }, 15000);
+
     test('an owner\'s own typed question is not on the indicator, which everyone reads; their status line says it', async () => {
       const { sdk } = await broughtInHere();
       const before = sdk.setDynamicIndicator.mock.calls.length;
-      for (const detail of [{ step: 'Writing an answer', channel: 'panel' }, {}, { channel: 'chat' }]) {
+      for (const detail of [{ step: 'Writing an answer', channel: 'panel' }, {}, { channel: 'radio' }, { channel: 'Chat' }]) {
         await send(serverMessage.thinking(true, undefined, detail));
         await waitFor(() => expect(statusLine()).toHaveTextContent(detail.step ?? THINKING));
         await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 400); }); });

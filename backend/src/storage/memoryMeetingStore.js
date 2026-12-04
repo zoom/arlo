@@ -45,7 +45,7 @@ const WHO_CAN_ASK = new Set(['owner', 'anyone']);
 // What Arlo was asked and did (appendAction)
 const MAX_ACTION_LABEL_CHARS = 200;
 const MAX_ACTION_HEARD_CHARS = 200;
-const ACTION_CHANNELS = new Set(['voice', 'panel']);
+const ACTION_CHANNELS = new Set(['voice', 'panel', 'chat']);
 const ACTION_STATUSES = new Set(['pending', 'waiting_approval', 'done', 'declined', 'failed', 'expired']);
 // How an action can end. One that ended is not changed again
 const ACTION_ENDED = new Set(['done', 'declined', 'failed', 'expired']);
@@ -360,7 +360,7 @@ function createMemoryMeetingStore(options = {}) {
    * for a request no tool was found for), `label`
    * (what Arlo did, a sentence the server wrote from a template, never a
    * model's text; cleaned to one line of at most 200 characters), `askedBy`
-   * (a name or null), `channel` ('voice' | 'panel'), `status` ('pending' when
+   * (a name or null), `channel` ('voice' | 'panel' | 'chat'), `status` ('pending' when
    * not given), `public` (shown to participants: only `true` is), `at` (now
    * when not given). What a tool was called with is not kept. `heard` (what
    * Arlo heard of a spoken request it could not do anything with: one line of

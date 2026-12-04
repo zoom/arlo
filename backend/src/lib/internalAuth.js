@@ -1,7 +1,7 @@
 /**
  * Internal service-to-service authentication (rtms service <-> backend).
  *
- * The rtms service calls /api/rtms/broadcast, /status and /participant-event on
+ * The rtms service calls /api/rtms/broadcast, /status, /participant-event and /chat on
  * the backend, and the backend forwards verified webhooks to the rtms service.
  * Those calls carry `x-arlo-internal-key`. The key is INTERNAL_API_SECRET if set,
  * otherwise it is derived from ZOOM_WEBHOOK_TOKEN (which both services already

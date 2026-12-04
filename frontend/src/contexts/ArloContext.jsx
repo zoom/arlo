@@ -11,6 +11,7 @@ import { handsFor, runArloAction, HAND_TOOLS } from '../lib/arloActions';
 import { indicatorTimer, endTimerStoppedElsewhere } from '../lib/indicatorTimer';
 import { ownStreamStatus } from '../lib/arloStatus';
 import { parseAction, mergeActions, spokenFailureOf, notUnderstoodOf } from '../lib/arloDid';
+import { isPublicChannel } from '../lib/channel';
 import {
   readThinkingStep, readThinkingChannel, readFixedStep, readArloIndicator,
 } from '../lib/thinkingStep';
@@ -118,13 +119,14 @@ import { useServerSettings } from './ServerSettingsContext';
  *   panel may still act; Zoom is never asked twice. Only an owner's panel
  *   runs anything, and not after the meeting is over.
  *
- * - `spokenFailure`: a request that was said aloud and that Arlo just could
- *   not do, for an owner: null, or { id, label, heard } (the server's
+ * - `spokenFailure`: a request that was said aloud, or written in the meeting
+ *   chat, and that Arlo just could not do, for an owner: null, or
+ *   { id, label, heard, channel } (the server's
  *   sentence, and what Arlo heard when the server sent that). Only from an
  *   `arlo.did` that arrives while the panel is open, for SPOKEN_FAILURE_MS or
  *   until the next one; gone with the meeting, its end, and sign-out. For the
  *   owner's notes screen only (components/arlo/SpokenFailure.jsx).
- * - `notUnderstood`: a request said aloud that Arlo could do nothing with
+ * - `notUnderstood`: a request said aloud, or written in the meeting chat, that Arlo could do nothing with
  *   (an owners-only `arlo.did` of the tool 'none' that failed), told live:
  *   null, or { id } for NOT_UNDERSTOOD_MS. The id and nothing else: it is
  *   for the short notice in fixed words (components/arlo/UnsureNotice.jsx)
@@ -142,10 +144,11 @@ import { useServerSettings } from './ServerSettingsContext';
  *   MeetingContext is told, for Zoom's indicator. `thinkingStep`: what the
  *   server says Arlo is doing right now ("Writing an answer"), or null;
  *   `thinkingChannel`: 'voice' when the request was said in the meeting,
- *   'panel' when typed, or null. Both read as untrusted input
- *   (lib/thinkingStep.js), replaced by every "on" and gone with "off". Zoom's
- *   indicator, which everyone in the meeting sees, gets a step only for a
- *   request said aloud, and only as one of its own fixed sentences: the
+ *   'chat' when it was written in the meeting chat, 'panel' when typed, or
+ *   null. Both read as untrusted input (lib/thinkingStep.js), replaced by
+ *   every "on" and gone with "off". Zoom's indicator, which everyone in the
+ *   meeting sees, gets a step only for a request said aloud or written in the
+ *   chat (lib/channel.js `isPublicChannel`), and only as one of its own fixed sentences: the
  *   server's `publicStep` (the step without its name, number or length) when
  *   it is one, else the step when it is one. The status line keeps the step.
  * - Not in the value: the task of a typed request that changes the meeting
@@ -1323,9 +1326,10 @@ export function ArloProvider({ children }) {
   const thinkingStep = thinking ? thinkingNow.step : null;
   const thinkingChannel = thinking ? thinkingNow.channel : null;
   // Zoom's indicator is read by everyone in the meeting: it says "Arlo is
-  // thinking…" only for a request that was said aloud there. An owner's
-  // private typed question shows on their own status line and nowhere else
-  const thinkingAloud = thinking && thinkingChannel === 'voice';
+  // thinking…" only for a request that was said aloud there, or written in
+  // its chat: one everyone could hear or read. An owner's private typed
+  // question shows on their own status line and nowhere else
+  const thinkingAloud = thinking && isPublicChannel(thinkingChannel);
   useEffect(() => {
     setArloThinking(thinkingAloud);
   }, [thinkingAloud, setArloThinking]);

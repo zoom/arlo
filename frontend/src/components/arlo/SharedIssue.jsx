@@ -2,6 +2,7 @@ import React from 'react';
 import { ISSUE_STATES } from '../../lib/githubResult';
 import Button from '../ui/Button';
 import StatusLine from './StatusLine';
+import { isPublicChannel } from '../../lib/channel';
 
 /**
  * A GitHub issue as a page, while this owner shows it to the meeting: Zoom
@@ -14,8 +15,8 @@ import StatusLine from './StatusLine';
  * Ask Arlo (no question, no answer), no result card, no "who can ask", no
  * sharing or chat actions, no link that leads away, and the owner's GitHub
  * login is not on it. The one bar has the status line, with the stream's own
- * controls, told that Arlo is thinking only for a request said aloud and
- * never the step it is at, and "Stop showing". (A request for the owner's
+ * controls, told that Arlo is thinking only for a request said aloud or
+ * written in the meeting chat and never the step it is at, and "Stop showing". (A request for the owner's
  * approval rises over it as a reduced sheet: components/arlo/ApprovalHost.jsx.)
  *
  * `shown`: { repo, issue: { number, title, state, labels, body }, phase },
@@ -36,7 +37,7 @@ export default function SharedIssue({
         {status && (
           <StatusLine
             {...status}
-            thinking={status.thinking === true && status.thinkingChannel === 'voice'}
+            thinking={status.thinking === true && isPublicChannel(status.thinkingChannel)}
             // The step can name a person or an issue: not on everyone's screen
             thinkingStep={null}
           />
