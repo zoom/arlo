@@ -7,6 +7,7 @@ const { verifyMeetingAccessToken } = require('./zoomAppContext');
 const { getMeetingLifecycle } = require('./meetingLifecycle');
 const { getArloPresence } = require('./arloPresence');
 const { isFixedStep } = require('./agent/texts');
+const { takeIndicatorReport } = require('./indicatorReport');
 
 /** Read a cookie from the upgrade request, if present. */
 function getCookie(req, name) {
@@ -179,6 +180,8 @@ function initWebSocketServer(server) {
     // do with the Zoom Apps SDK, and since when it is connected
     ws.connectedAt = Date.now();
     ws.arloHands = null;
+    // How many events about Zoom's indicator this socket reported, and since when (services/indicatorReport.js)
+    ws.indicatorReports = {};
 
     // Add to user connections (only for authenticated users)
     if (userId) {
@@ -355,6 +358,22 @@ async function handleWebSocketMessage(ws, data) {
       if (announced !== null && userOf(ws) && ws.allowedMeetingId) ws.arloHands = announced;
       break;
     }
+
+    case 'arlo.indicator.report':
+      // What an owner's panel says about Zoom's Dynamic Indicator: how each
+      // call to Zoom ended, and whether the panel holds the indicator
+      // (services/indicatorReport.js). Read only for a signed-in user who is
+      // an owner of this socket's verified meeting, and only when every field
+      // is one of the fixed words; then one log line per event, capped per
+      // socket. Nothing is kept, sent on or answered.
+      takeIndicatorReport({
+        payload,
+        userId: userOf(ws),
+        meetingId: ws.allowedMeetingId,
+        isOwner: (meetingId, userId) => getArloPresence().isOwner(meetingId, userId),
+        counter: ws.indicatorReports,
+      });
+      break;
 
     case 'ping':
       // Respond to ping
@@ -579,7 +598,10 @@ const CONTROL_CHARACTER = /\p{Cc}/u;
  * decision (services/agent/agent.js): the owners for a request spoken in the
  * meeting or written in its chat; for a typed one only the owner who typed it, so another owner does
  * not learn that someone asked something in private. `detail`: { step,
- * publicStep, channel } with "on". Nothing of it is logged.
+ * publicStep, channel } with "on". Nothing of it is logged. For a request
+ * that was spoken or written in the chat, one line says how many panels
+ * were told (a number): Zoom's indicator shows what Arlo is doing only when
+ * the panel that holds it was one of them.
  */
 function sendArloThinking(meetingId, userIds, on, detail) {
   const told = userIdSet(userIds);
@@ -597,9 +619,11 @@ function sendArloThinking(meetingId, userIds, on, detail) {
     if (isFixedStep(publicStep)) data.publicStep = publicStep;
     if (channel === 'voice' || channel === 'panel' || channel === 'chat') data.channel = channel;
   }
-  return sendToMeetingSockets(meetingId, (ws) => (
+  const panels = sendToMeetingSockets(meetingId, (ws) => (
     isOwnerPanel(ws, meetingId, told) ? { type: 'arlo.thinking', data } : null
   ));
+  if (data.on && (data.channel === 'voice' || data.channel === 'chat')) console.log(`Arlo thinking: told ${panels} panel(s)`);
+  return panels;
 }
 
 /**

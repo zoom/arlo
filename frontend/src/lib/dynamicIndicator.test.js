@@ -1,5 +1,5 @@
 import {
-  indicatorText, indicatorState, INDICATOR_TEXT, INDICATOR_STYLES, DID_TEXT, STEP_TEXT, INDICATOR_STRINGS, INDICATOR_GUESSES,
+  indicatorText, indicatorState, INDICATOR_TEXT, INDICATOR_STYLES, DID_TEXT, STEP_TEXT, INDICATOR_STRINGS, INDICATOR_GUESSES, fixedStep,
 } from './dynamicIndicator';
 
 const base = { phase: 'active', startedHere: true, guest: false, voiceEnabled: false, voiceProcessing: false };
@@ -10,9 +10,9 @@ describe('indicatorText', () => {
     expect(text({})).toBe('Arlo is transcribing');
   });
 
-  test('with voice commands on, it also says how to call Arlo', () => {
+  test('with voice commands on, it says Arlo is listening', () => {
     expect(text({ voiceEnabled: true })).toBe(INDICATOR_TEXT.listening);
-    expect(INDICATOR_TEXT.listening).toContain('Say "Hey Arlo"');
+    expect(INDICATOR_TEXT.listening).toBe('Arlo is listening');
   });
 
   test('while a voice command is processed: "Arlo is thinking…"', () => {
@@ -77,11 +77,11 @@ describe('indicatorState: the state table', () => {
     expect(state({})).toEqual({ key: 'transcribing', text: 'Arlo is transcribing', style: null });
     expect(state({ voiceEnabled: true })).toEqual({ key: 'transcribing', text: INDICATOR_TEXT.listening, style: null });
     expect(state({ phase: 'paused' })).toEqual({ key: 'paused', text: 'Arlo is paused', style: INDICATOR_STYLES.paused });
-    expect(state({ waiting: true })).toEqual({ key: 'waiting', text: 'Arlo needs confirmation', style: INDICATOR_STYLES.waiting });
+    expect(state({ waiting: true })).toEqual({ key: 'waiting', text: 'Arlo needs your OK', style: INDICATOR_STYLES.waiting });
     expect(state({ thinking: true })).toEqual({ key: 'thinking', text: 'Arlo is thinking…', style: INDICATOR_STYLES.thinking });
     expect(state({ voiceEnabled: true, voiceProcessing: true }).key).toBe('thinking');
-    expect(state({ didTool: 'post_to_chat' })).toEqual({ key: 'did', text: 'Arlo posted to the chat', style: INDICATOR_STYLES.did });
-    expect(state({ unsure: true })).toEqual({ key: 'unsure', text: 'Arlo isn\'t sure what to do', style: INDICATOR_STYLES.unsure });
+    expect(state({ didTool: 'post_to_chat' })).toEqual({ key: 'did', text: 'Arlo posted to chat', style: INDICATOR_STYLES.did });
+    expect(state({ unsure: true })).toEqual({ key: 'unsure', text: 'Arlo isn\'t sure', style: INDICATOR_STYLES.unsure });
     // muted like "paused", and told apart from it: not italic
     expect(INDICATOR_STYLES.unsure).toEqual({
       textColor: INDICATOR_STYLES.paused.textColor, borderColor: INDICATOR_STYLES.paused.borderColor, backgroundColor: INDICATOR_STYLES.paused.backgroundColor,
@@ -93,20 +93,20 @@ describe('indicatorState: the state table', () => {
 
   test('what Arlo just did, by tool: a fixed sentence; none for a reaction, an answer or a summary', () => {
     expect(DID_TEXT).toEqual({
-      post_to_chat: 'Arlo posted to the chat',
+      post_to_chat: 'Arlo posted to chat',
       admit_from_waiting_room: 'Arlo let someone in',
-      share_notes: 'Arlo shared the notes',
-      invite_everyone: 'Arlo invited everyone to the notes',
-      open_notes_for_everyone: 'Arlo opened the notes for everyone',
-      mute_participant: 'Arlo muted a participant',
+      share_notes: 'Arlo shared notes',
+      invite_everyone: 'Arlo sent an invite',
+      open_notes_for_everyone: 'Arlo opened notes',
+      mute_participant: 'Arlo muted someone',
       open_issue: 'Arlo opened an issue',
-      stop_sharing_notes: 'Arlo stopped sharing the notes',
-      close_notes_for_everyone: 'Arlo closed the notes for everyone',
-      stop_screen_share: 'Arlo stopped the screen share',
-      unmute_participant: 'Arlo asked a participant to unmute',
+      stop_sharing_notes: 'Arlo unshared notes',
+      close_notes_for_everyone: 'Arlo closed notes',
+      stop_screen_share: 'Screen share stopped',
+      unmute_participant: 'Arlo asked to unmute',
       mute_everyone: 'Arlo muted everyone',
-      create_breakout_rooms: 'Arlo opened breakout rooms',
-      close_breakout_rooms: 'Arlo closed the breakout rooms',
+      create_breakout_rooms: 'Arlo opened rooms',
+      close_breakout_rooms: 'Arlo closed rooms',
     });
     for (const [tool, sentence] of Object.entries(DID_TEXT)) expect(state({ didTool: tool }).text).toBe(sentence);
     for (const tool of ['send_reaction', 'answer_from_meeting', 'summarize_so_far', 'made_up_tool', 'set_timer', 'stop_timer',
@@ -141,11 +141,11 @@ describe('indicatorState: the state table', () => {
 
   test('every text and style there is belongs to a fixed set; nothing given to the table is ever shown', () => {
     expect([...INDICATOR_STRINGS].sort()).toEqual([
-      'Arlo invited everyone to the notes', 'Arlo is paused', 'Arlo is thinking…', 'Arlo is transcribing',
-      'Arlo is transcribing · Say "Hey Arlo"', 'Arlo needs confirmation', 'Arlo let someone in', 'Arlo muted a participant',
-      'Arlo opened an issue', 'Arlo opened the notes for everyone', 'Arlo posted to the chat', 'Arlo shared the notes', 'Timer',
-      'Arlo asked a participant to unmute', 'Arlo muted everyone', 'Arlo opened breakout rooms', 'Arlo closed the breakout rooms',
-      'Arlo isn\'t sure what to do', 'Arlo stopped sharing the notes', 'Arlo closed the notes for everyone', 'Arlo stopped the screen share',
+      'Arlo sent an invite', 'Arlo is paused', 'Arlo is thinking…', 'Arlo is transcribing',
+      'Arlo is listening', 'Arlo needs your OK', 'Arlo let someone in', 'Arlo muted someone',
+      'Arlo opened an issue', 'Arlo opened notes', 'Arlo posted to chat', 'Arlo shared notes', 'Timer',
+      'Arlo asked to unmute', 'Arlo muted everyone', 'Arlo opened rooms', 'Arlo closed rooms',
+      'Arlo isn\'t sure', 'Arlo unshared notes', 'Arlo closed notes', 'Screen share stopped',
       // What Arlo is doing for a request said aloud (STEP_TEXT)
       ...Object.values(STEP_TEXT),
     ].sort());
@@ -192,6 +192,13 @@ describe('indicatorState: the state table', () => {
     }
   });
 
+  test('every sentence the indicator can show, the timer\'s too, is short enough for Zoom to take', () => {
+    expect(INDICATOR_GUESSES.maxTextLength).toBe(20);
+    const tooLong = [...INDICATOR_STRINGS, INDICATOR_GUESSES.timerText]
+      .filter((sentence) => [...sentence].length > INDICATOR_GUESSES.maxTextLength || sentence.length > INDICATOR_GUESSES.maxTextLength);
+    expect(tooLong).toEqual([]);
+  });
+
   test('the guesses about Zoom\'s API are in one frozen block', () => {
     expect(Object.isFrozen(INDICATOR_GUESSES)).toBe(true);
     expect(INDICATOR_GUESSES.timerStartPerMinute).toBe(60);
@@ -203,41 +210,76 @@ describe('what Arlo is doing right now, for a request said aloud', () => {
   const base = { phase: 'active', startedHere: true, guest: false, voiceEnabled: false, voiceProcessing: false, thinking: true };
   const text = (thinkingStep, overrides = {}) => indicatorState({ ...base, thinkingStep, ...overrides })?.text ?? null;
 
-  test('a step the server names with a fixed sentence is shown in the panel\'s own words, in the thinking look', () => {
+  test('a step the server names with a fixed sentence is shown in the table\'s own words, in the thinking look', () => {
     expect(text('Writing a summary')).toBe('Writing a summary');
     expect(text('Writing an answer')).toBe('Writing an answer');
-    expect(text('Working out what was asked')).toBe('Working out what was asked');
+    expect(text('Working out what was asked')).toBe('Reading the request');
     expect(text('Heard a request')).toBe('Heard a request');
     expect(indicatorState({ ...base, thinkingStep: 'Writing a summary' })).toEqual({
       key: 'thinking', text: 'Writing a summary', style: INDICATOR_STYLES.thinking,
     });
   });
 
-  test('every sentence it can show is fixed, short, the same as the step, and in the set the tests hold the indicator to', () => {
+  test('every step the server names has the indicator\'s own sentence for it: the step itself when it is short enough, else the same thing shorter', () => {
+    // The keys are the server's STEPS sentences, which the owner's panel shows on its status line
+    expect(STEP_TEXT).toEqual({
+      'Heard a request': 'Heard a request',
+      'Working out what was asked': 'Reading the request',
+      'Writing an answer': 'Writing an answer',
+      'Writing a summary': 'Writing a summary',
+      'Posting to the meeting chat': 'Posting to chat',
+      'Sharing the notes with everyone': 'Sharing the notes',
+      'Ending note sharing': 'Ending note sharing',
+      'Admitting someone from the waiting room': 'Admitting someone',
+      'Inviting everyone to open Arlo': 'Inviting everyone',
+      'Opening the notes for everyone': 'Opening the notes',
+      'Sending a reaction': 'Sending a reaction',
+      'Muting someone': 'Muting someone',
+      'Opening an issue': 'Opening an issue',
+      'Looking at GitHub issues': 'Checking GitHub',
+      'Creating a GitHub issue': 'Creating an issue',
+      'Stopping the timer': 'Stopping the timer',
+      'Stopping the screen share': 'Stopping the share',
+      'Closing the notes for everyone': 'Closing the notes',
+      'Saving the notes to Zoom Docs': 'Saving to Zoom Docs',
+      'Looking at past meetings': 'Checking meetings',
+      'Starting a timer': 'Starting a timer',
+      'Opening the Zoom Doc': 'Opening the Zoom Doc',
+      'Posting the notes link to the chat': 'Posting a notes link',
+      'Asking someone to unmute': 'Asking to unmute',
+      'Muting everyone': 'Muting everyone',
+      'Adding time to the timer': 'Extending the timer',
+      'Pausing Arlo': 'Pausing Arlo',
+      'Resuming Arlo': 'Resuming Arlo',
+      'Removing Arlo': 'Removing Arlo',
+      'Creating breakout rooms': 'Creating rooms',
+      'Closing the breakout rooms': 'Closing rooms',
+    });
     for (const [step, said] of Object.entries(STEP_TEXT)) {
-      expect(said).toBe(step);
-      expect(text(step)).toBe(step);
+      expect(text(step)).toBe(said);
       expect(INDICATOR_STRINGS.has(said)).toBe(true);
-      expect(said.length).toBeLessThanOrEqual(40);
+      expect(said.length).toBeLessThanOrEqual(INDICATOR_GUESSES.maxTextLength);
+      // a step that is short enough is said as it is
+      if (step.length <= INDICATOR_GUESSES.maxTextLength) expect(said).toBe(step);
     }
     expect(Object.keys(STEP_TEXT)).toHaveLength(31);
+    // No two steps are said with the same sentence: the room can tell them apart
+    expect(new Set(Object.values(STEP_TEXT)).size).toBe(31);
     // The meeting controls of 2026-12-04: exactly these eight, as the server's STEPS has them
-    for (const step of [
-      'Asking someone to unmute', 'Muting everyone', 'Adding time to the timer', 'Pausing Arlo', 'Resuming Arlo', 'Removing Arlo',
-      'Creating breakout rooms', 'Closing the breakout rooms',
-    ]) {
-      expect(STEP_TEXT[step]).toBe(step);
-    }
     expect(Object.keys(STEP_TEXT).slice(23)).toEqual([
       'Asking someone to unmute', 'Muting everyone', 'Adding time to the timer', 'Pausing Arlo', 'Resuming Arlo', 'Removing Arlo',
       'Creating breakout rooms', 'Closing the breakout rooms',
     ]);
-    expect(STEP_TEXT).toMatchObject({
-      'Stopping the screen share': 'Stopping the screen share', 'Closing the notes for everyone': 'Closing the notes for everyone',
-      'Starting a timer': 'Starting a timer', 'Opening the Zoom Doc': 'Opening the Zoom Doc',
-      'Posting the notes link to the chat': 'Posting the notes link to the chat',
-    });
     expect(Object.isFrozen(STEP_TEXT)).toBe(true);
+  });
+
+  test('the indicator\'s sentence for a step is not a step: only the server\'s sentence is a key', () => {
+    for (const said of ['Reading the request', 'Posting to chat', 'Admitting someone', 'Creating rooms']) {
+      expect(text(said)).toBe('Arlo is thinking…');
+      expect(fixedStep(said)).toBeNull();
+    }
+    for (const step of Object.keys(STEP_TEXT)) expect(fixedStep(step)).toBe(step);
+    for (const step of ['Muting Ben', '', null, undefined, 7, {}, 'toString', '__proto__', 'constructor']) expect(fixedStep(step)).toBeNull();
   });
 
   test('a step with a name, a number or anything else in it is never shown: everyone reads the indicator', () => {
@@ -253,7 +295,7 @@ describe('what Arlo is doing right now, for a request said aloud', () => {
   test('only while Arlo is thinking aloud, and never above paused or waiting', () => {
     expect(text('Writing an answer', { thinking: false })).toBe('Arlo is transcribing');
     expect(text('Writing an answer', { phase: 'paused' })).toBe('Arlo is paused');
-    expect(text('Writing an answer', { waiting: true })).toBe('Arlo needs confirmation');
+    expect(text('Writing an answer', { waiting: true })).toBe('Arlo needs your OK');
     expect(text('Writing an answer', { startedHere: false })).toBeNull();
     expect(text('Writing an answer', { guest: true })).toBeNull();
   });
@@ -265,7 +307,7 @@ describe('a typed request that changes the meeting: its task', () => {
 
   test('a task that is one of the fixed sentences is shown in the thinking slot, in the thinking look', () => {
     expect(state({ task: 'Muting someone' })).toEqual({ key: 'thinking', text: 'Muting someone', style: INDICATOR_STYLES.thinking });
-    for (const step of Object.keys(STEP_TEXT)) expect(state({ task: step })?.text).toBe(step);
+    for (const [step, said] of Object.entries(STEP_TEXT)) expect(state({ task: step })?.text).toBe(said);
   });
 
   test('only when thinking is not on: a spoken request\'s own step, or "Arlo is thinking…", is said first', () => {
@@ -279,7 +321,7 @@ describe('a typed request that changes the meeting: its task', () => {
     expect(state({ task, phase: 'paused' }).key).toBe('paused');
     expect(state({ task, pausedOnServer: true }).key).toBe('paused');
     expect(state({ task, waiting: true }).key).toBe('waiting');
-    expect(state({ task, unsure: true, didTool: 'share_notes' }).text).toBe(task);
+    expect(state({ task, unsure: true, didTool: 'share_notes' }).text).toBe('Sharing the notes');
     expect(state({ unsure: true, didTool: 'share_notes' }).key).toBe('unsure');
     expect(state({ task: null, didTool: 'share_notes' }).key).toBe('did');
     expect(state({ task: null }).key).toBe('transcribing');

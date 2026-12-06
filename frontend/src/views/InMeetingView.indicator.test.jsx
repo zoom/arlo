@@ -33,7 +33,8 @@ describe('dynamic indicator', () => {
 
     await send(serverMessage.status('rtms_started'));
     await waitFor(() => expect(sdk.setDynamicIndicator).toHaveBeenCalledTimes(1));
-    expect(lastText(sdk)).toMatch(/^Arlo is transcribing/);
+    // the classic dashboard has voice commands on, which the indicator says as "Arlo is listening"
+    expect(['Arlo is transcribing', 'Arlo is listening']).toContain(lastText(sdk));
     expect(sdk.setDynamicIndicator.mock.calls[0][0]).toEqual({ text: lastText(sdk) });
   });
 

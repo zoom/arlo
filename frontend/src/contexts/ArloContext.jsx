@@ -130,7 +130,7 @@ import { useServerSettings } from './ServerSettingsContext';
  *   (an owners-only `arlo.did` of the tool 'none' that failed), told live:
  *   null, or { id } for NOT_UNDERSTOOD_MS. The id and nothing else: it is
  *   for the short notice in fixed words (components/arlo/UnsureNotice.jsx)
- *   and, through MeetingContext, for "Arlo isn't sure what to do" on Zoom's
+ *   and, through MeetingContext, for "Arlo isn't sure" on Zoom's
  *   indicator. What was heard stays in `spokenFailure` and the record.
  * - `actions`: what Arlo was asked and did in this meeting, oldest first
  *   (lib/arloDid.js). Read from GET …/arlo/actions once access is verified
@@ -820,7 +820,7 @@ export function ArloProvider({ children }) {
             const failure = spokenFailureOf(told);
             if (failure !== null) setSpokenFailure(failure);
             // No tool fits what was said: Zoom's indicator says "Arlo isn't
-            // sure what to do" for a moment and this owner gets a short notice,
+            // sure" for a moment and this owner gets a short notice,
             // both in fixed words. Only the id goes on
             const unsure = notUnderstoodOf(told);
             if (unsure !== null) {
@@ -1372,7 +1372,7 @@ export function ArloProvider({ children }) {
     [switchingMeeting, role, meetingOver, approvals],
   );
   // A sheet of Arlo's is open on this owner's panel, for one action or for a
-  // choice between several: Zoom's indicator says Arlo needs confirmation
+  // choice between several: Zoom's indicator says "Arlo needs your OK"
   const waitingForOk = shownApprovals.some((one) => one.kind === AGENT_ACTION || one.kind === AGENT_CHOICE);
   useEffect(() => {
     setArloWaiting(waitingForOk);

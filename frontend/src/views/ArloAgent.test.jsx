@@ -837,8 +837,9 @@ describe('Arlo is thinking', () => {
       const { sdk, container } = await broughtInHere();
       const before = container.textContent;
       await send(serverMessage.indicator(true, 'Sharing the notes with everyone', undefined, { label: 'Asked by Danny Reyes', channel: 'panel' }));
-      await waitFor(() => expect(lastIndicator(sdk)).toBe('Sharing the notes with everyone'));
-      expect(sdk.setDynamicIndicator).toHaveBeenLastCalledWith({ text: 'Sharing the notes with everyone', ...INDICATOR_STYLES.thinking });
+      // the indicator's own, shorter words for that step
+      await waitFor(() => expect(lastIndicator(sdk)).toBe('Sharing the notes'));
+      expect(sdk.setDynamicIndicator).toHaveBeenLastCalledWith({ text: 'Sharing the notes', ...INDICATOR_STYLES.thinking });
       // the status line and everything else on the panel are as they were
       expect(statusLine()).toHaveTextContent('Arlo is in the meeting');
       expect(screen.getByRole('region', { name: 'Arlo' })).not.toHaveAttribute('data-thinking');
@@ -867,7 +868,7 @@ describe('Arlo is thinking', () => {
       await send(serverMessage.indicator(true, 'Muting someone'));
       await waitFor(() => expect(lastIndicator(sdk)).toBe('Muting someone'));
       await send(serverMessage.approval(ADMIT));
-      await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo needs confirmation'));
+      await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo needs your OK'));
     });
 
     test('paused wins over thinking', async () => {
@@ -880,15 +881,15 @@ describe('Arlo is thinking', () => {
       expect(lastIndicator(sdk)).toBe('Arlo is paused');
     });
 
-    test('a sheet of Arlo\'s is open: "Arlo needs confirmation", in bold; answered: transcribing again', async () => {
+    test('a sheet of Arlo\'s is open: "Arlo needs your OK", in bold; answered: transcribing again', async () => {
       const { sdk } = await broughtInHere();
       await send(serverMessage.approval(ADMIT));
-      await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo needs confirmation'));
-      expect(sdk.setDynamicIndicator).toHaveBeenLastCalledWith({ text: 'Arlo needs confirmation', ...INDICATOR_STYLES.waiting });
+      await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo needs your OK'));
+      expect(sdk.setDynamicIndicator).toHaveBeenLastCalledWith({ text: 'Arlo needs your OK', ...INDICATOR_STYLES.waiting });
       // waiting is said before thinking
       await send(serverMessage.thinking(true));
       await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 350); }); });
-      expect(lastIndicator(sdk)).toBe('Arlo needs confirmation');
+      expect(lastIndicator(sdk)).toBe('Arlo needs your OK');
       await send(serverMessage.thinking(false));
       await send(serverMessage.approvalClosed(ID1, 'declined'));
       await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo is transcribing'));

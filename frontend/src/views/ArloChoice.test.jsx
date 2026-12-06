@@ -313,12 +313,12 @@ describe('like every other sheet of Arlo\'s', () => {
     expect(sdk.showNotification.mock.calls).toEqual([[{ type: 'info', title: 'Arlo', message: 'Arlo needs your OK' }]]);
   });
 
-  test('Zoom\'s indicator says "Arlo needs confirmation" while it waits', async () => {
+  test('Zoom\'s indicator says "Arlo needs your OK" while it waits', async () => {
     const { sdk } = await openAsOwner();
     await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo is transcribing'));
     await send(serverMessage.approval(CHOICE));
-    await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo needs confirmation'));
-    expect(sdk.setDynamicIndicator).toHaveBeenLastCalledWith({ text: 'Arlo needs confirmation', ...INDICATOR_STYLES.waiting });
+    await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo needs your OK'));
+    expect(sdk.setDynamicIndicator).toHaveBeenLastCalledWith({ text: 'Arlo needs your OK', ...INDICATOR_STYLES.waiting });
     await send(serverMessage.approvalClosed(ID1, 'declined'));
     await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo is transcribing'));
     // nothing of the question or an option ever reached it

@@ -21,6 +21,7 @@ import { addSegment, mergeHistory } from '../lib/transcript';
 import { readMeetingMessage } from '../lib/meetingMessage';
 import { indicatorTimer } from '../lib/indicatorTimer';
 import { useDynamicIndicator } from '../hooks/useDynamicIndicator';
+import { createIndicatorReporter } from '../lib/indicatorReport';
 
 const MeetingContext = createContext();
 
@@ -76,12 +77,16 @@ export function MeetingProvider({ children }) {
   autoStartAvailableRef.current = autoStartAvailable;
   const inCollaborateRef = useRef(inCollaborate);
   inCollaborateRef.current = inCollaborate;
+  const runningContextRef = useRef(runningContext);
+  runningContextRef.current = runningContext;
   // Transcription state changes only on confirmed signals (see lib/rtmsMachine.js).
   const [rtms, dispatchRtms] = useReducer(rtmsReducer, initialRtmsState);
   const rtmsActive = isRtmsActive(rtms);
   const rtmsPaused = isRtmsPaused(rtms);
   const rtmsLoading = isRtmsBusy(rtms);
   const [ws, setWs] = useState(null);
+  const wsRef = useRef(ws);
+  wsRef.current = ws;
   const [viewers, setViewers] = useState(null);
   // The live transcript and join/leave timeline live here, not in a view, so
   // they keep filling while the user is on another screen and survive navigation.
@@ -150,7 +155,7 @@ export function MeetingProvider({ children }) {
 
   // The newest request said aloud that Arlo could do nothing with, told while
   // this panel was open: { id } and nothing else of it (ArloContext reports
-  // it). For Zoom's indicator: "Arlo isn't sure what to do"
+  // it). For Zoom's indicator: "Arlo isn't sure"
   const [arloUnsure, setArloUnsure] = useState(null);
   const reportArloUnsure = useCallback((action) => {
     const id = action?.id;
@@ -220,6 +225,38 @@ export function MeetingProvider({ children }) {
   ownStartUnconfirmedRef.current = ownStartUnconfirmed(rtms);
   const stoppedStreamWasOursRef = useRef(false);
   const faultRestartsRef = useRef(0);
+  // What the server said, on the socket open now, this person is to Arlo:
+  // 'owner', 'other', or null while it has not said. And whether they are
+  // signed in (null: not known yet). For the reports about Zoom's indicator
+  const arloRoleRef = useRef(null);
+  const signedInRef = useRef(null);
+  const reportedMeetingRef = useRef(null);
+  // What this panel tells the server about Zoom's indicator: how each call
+  // to Zoom ended and whether this panel holds the indicator, in fixed words
+  // (lib/indicatorReport.js). Only a signed-in owner's panel sends any: until
+  // the server said what this panel is, the events wait; a participant's or a
+  // signed-out panel's are dropped
+  const indicatorReporterRef = useRef(null);
+  if (indicatorReporterRef.current === null) {
+    indicatorReporterRef.current = createIndicatorReporter({
+      send: (message) => {
+        const socket = wsRef.current;
+        if (arloRoleRef.current === null || signedInRef.current === null) return 'wait';
+        if (arloRoleRef.current !== 'owner' || signedInRef.current !== true) return 'drop';
+        if (!socket || socket.readyState !== WebSocket.OPEN) return 'wait';
+        socket.send(JSON.stringify(message));
+        return 'sent';
+      },
+      // In Collaborate the context the panel reads is still `inMeeting` (ZoomSdkContext)
+      context: () => (inCollaborateRef.current ? 'inCollaborate' : runningContextRef.current),
+    });
+  }
+  const reportIndicator = useCallback((event) => indicatorReporterRef.current.report(event), []);
+  useEffect(() => {
+    const reporter = indicatorReporterRef.current;
+    reporter.start();
+    return () => reporter.stop();
+  }, []);
   const isGuestRef = useRef(isGuest);
   const userContextRef = useRef(userContext);
   isGuestRef.current = isGuest;
@@ -466,6 +503,11 @@ export function MeetingProvider({ children }) {
     setOwnStreamLiveOnServer(false);
     besideAnotherStreamRef.current = false;
     arloStateKnownRef.current = false;
+    // The reports about Zoom's indicator wait until the server says who this
+    // socket is; what waited from another meeting is not sent to this one
+    arloRoleRef.current = null;
+    if (reportedMeetingRef.current !== meetingId) indicatorReporterRef.current.clear();
+    reportedMeetingRef.current = meetingId;
     // A retry still waiting would replace the socket about to be opened
     if (reconnectTimerRef.current) {
       clearTimeout(reconnectTimerRef.current);
@@ -544,6 +586,9 @@ export function MeetingProvider({ children }) {
         case 'arlo.state':
           // Arlo is in the meeting, so the meeting goes on: covers a missed "started"
           if (data.present === true) setMeetingEnded(false);
+          // An owner's panel reports about Zoom's indicator; what waited for this goes now
+          arloRoleRef.current = data.present === true && data.role === 'owner' ? 'owner' : 'other';
+          indicatorReporterRef.current.flush();
           ownPauseOnServerRef.current = data.present === true && data.role === 'owner' && typeof data.myStreamPaused === 'boolean'
             ? data.myStreamPaused
             : null;
@@ -874,6 +919,9 @@ export function MeetingProvider({ children }) {
     // A countdown this panel started on the indicator ("set a five minute timer")
     timer: indicatorTimer,
     meetingKey: meetingId && !meetingEnded ? meetingId : null,
+    // For the server's log: how each call to Zoom ended, and why this panel holds the indicator or does not
+    report: reportIndicator,
+    holder: streamStartedHere ? 'here' : (ownStreamLiveOnServer ? 'server' : 'no'),
   });
   // Why the indicator is or is not shown, on every change (status only, no content)
   useEffect(() => {
@@ -1125,7 +1173,12 @@ export function MeetingProvider({ children }) {
   useEffect(() => { startRTMSRef.current = startRTMS; }, [startRTMS]);
 
   // Auto-start RTMS when authenticated and in a meeting (conditional on user preference)
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, user, isLoading: authLoading } = useAuth();
+  // Known once the session was checked: the reports that waited for it go, or are dropped
+  signedInRef.current = authLoading ? null : isAuthenticated === true;
+  useEffect(() => {
+    indicatorReporterRef.current.flush();
+  }, [authLoading, isAuthenticated]);
 
   // A transcript and timeline kept after the meeting (with the owner's notes)
   // belong to the person who was signed in. When they stop being signed in

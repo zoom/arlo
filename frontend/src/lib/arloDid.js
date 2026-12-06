@@ -124,7 +124,7 @@ export function spokenFailureOf(action) {
  * A request that was said aloud, or written in the meeting chat, and that
  * Arlo could do nothing with, as the server tells owners only: { id } when the action is a private one of the
  * tool 'none' that failed, otherwise null. For the short notice on the
- * owner's panel and for Zoom's indicator ("Arlo isn't sure what to do"),
+ * owner's panel and for Zoom's indicator ("Arlo isn't sure"),
  * which get the id and nothing else: never the label or what was heard.
  */
 export function notUnderstoodOf(action) {

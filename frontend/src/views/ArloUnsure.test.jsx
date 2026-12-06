@@ -8,7 +8,7 @@ import {
 } from '../test/harness';
 
 // A request said aloud that Arlo could do nothing with: everyone reads "Arlo
-// isn't sure what to do" on Zoom's indicator for a few seconds (the person
+// isn't sure" on Zoom's indicator for a few seconds (the person
 // who spoke may have no panel), and the owner's panel says "Arlo isn't sure
 // what was asked." Never what was heard. Driven through the real app in a
 // fake meeting.
@@ -19,7 +19,7 @@ const NOTES = {
   summary: 'The beta moves to March 3 so billing can finish first.', decisions: [], actionItems: [],
   updatedAt: '2026-11-23T12:00:00.000Z', throughSeqNo: 9,
 };
-const UNSURE = 'Arlo isn\'t sure what to do';
+const UNSURE = 'Arlo isn\'t sure';
 const NOTICE = 'Arlo isn\'t sure what was asked.';
 const HEARD = 'share the nodes with every one';
 const OTHER = serverMessagesFor('OTHER-MEETING==');
@@ -65,7 +65,7 @@ afterEach(() => {
 });
 
 describe('Zoom\'s indicator', () => {
-  test('"Arlo isn\'t sure what to do", muted, for four seconds, then transcribing again', async () => {
+  test('"Arlo isn\'t sure", muted, for four seconds, then transcribing again', async () => {
     const { sdk } = await openAsOwner();
     await send(serverMessage.did(notUnderstood()));
     await waitFor(() => expect(lastIndicator(sdk)).toBe(UNSURE));
@@ -129,10 +129,10 @@ describe('Zoom\'s indicator', () => {
     await send(serverMessage.approval({
       id: '11111111-1111-4111-8111-111111111111', kind: 'agent_action', askedBy: 'Ben', question: 'Admit James from the waiting room?',
     }));
-    await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo needs confirmation'));
+    await waitFor(() => expect(lastIndicator(sdk)).toBe('Arlo needs your OK'));
     await send(serverMessage.did(notUnderstood()));
     await wait(400);
-    expect(lastIndicator(sdk)).toBe('Arlo needs confirmation');
+    expect(lastIndicator(sdk)).toBe('Arlo needs your OK');
   });
 
   test('a panel that does not own the indicator sets nothing', async () => {
