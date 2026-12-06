@@ -2,7 +2,7 @@ import {
   useCallback, useEffect, useRef, useState,
 } from 'react';
 import {
-  indicatorState, hasDidText, countdownFrom, INDICATOR_GUESSES, INDICATOR_TEXT,
+  indicatorState, hasDidText, countdownFrom, INDICATOR_GUESSES, INDICATOR_TEXT, DID_TEXT,
 } from '../lib/dynamicIndicator';
 
 /** Changes of state within this time are one call to Zoom: the last one. */
@@ -80,9 +80,9 @@ const later = (ms, run) => {
  *               indicator to show it on
  *   unsure      { id }: the newest request said aloud that Arlo could do
  *               nothing with, told while this panel was open, or null. Each
- *               id is shown once, for DID_MS, as "Arlo isn't sure what to
- *               do". It shares the place and the timer of `did`: the newer
- *               of the two is shown, and neither is kept for later
+ *               id is shown once, for DID_MS, as "Arlo isn't sure". It
+ *               shares the place and the timer of `did`: the newer of the
+ *               two is shown, and neither is kept for later
  *   timer       the panel's countdown on the indicator (lib/indicatorTimer.js)
  *   meetingKey  the meeting the panel is in, or null: a timer does not
  *               outlive it
@@ -102,17 +102,21 @@ const later = (ms, run) => {
  * still the state, MAX_RETRIES times, and then left until the state changes
  * or the panel is seen again. Any change of state forgets the refusals: a
  * sentence that was given up gets all its tries when it is the state again. No more than one call is under way (but for
- * "paused", "needs confirmation" and taking the indicator down, which never
+ * "paused", "Arlo needs your OK" and taking the indicator down, which never
  * wait): the next one goes when Zoom answered. A call Zoom has not answered
  * after ANSWER_MS counts as refused (reported with code 'other'), so that
  * one lost answer does not stop the indicator for good; what Zoom answers
- * later is still taken for what it shows.
+ * later is still taken as accepted (and reported a second time) when no
+ * newer call was made, and it does not give the state its tries again.
+ * The answer to a call that a newer one overtook says nothing of what Zoom
+ * shows, whichever came first: that is not known then, and the state of
+ * the moment is sent again.
  *
  * A task sentence is shown long enough to read: once Zoom accepted one, the
  * next state is not sent before MIN_TASK_MS after that, or MIN_STEP_MS when
  * the sentence before it was a task too. "Arlo is paused" and "Arlo needs
- * confirmation" are not held and go at once, and so does taking the
- * indicator down. A plain "Arlo is thinking…" holds nothing, and neither
+ * your OK" are not held and go at once, and so does taking the indicator
+ * down. A plain "Arlo is thinking…" holds nothing, and neither
  * does a task Zoom refused.
  *
  * Every task gets its turn. A task sentence that becomes the state while
@@ -122,19 +126,24 @@ const later = (ms, run) => {
  * they are sent in order, each held in turn, and then the state of that
  * moment (a change younger than COALESCE_MS still waits out that time). So
  * the step of a fast tool is seen between "Reading the request" and
- * what Arlo did. "Paused", "needs confirmation" and the end of the stream
+ * what Arlo did. "Paused", "Arlo needs your OK" and the end of the stream
  * drop what was kept: no task is shown after them. A kept task Zoom refuses
  * is not tried again.
  *
- * The DID_MS of `did` and `unsure` count from when Zoom accepted the
- * sentence, so a hold, a queue, a slow answer or a refused try before it
- * takes nothing from them. Until Zoom accepted it:
+ * The DID_MS of `did` and `unsure` count from when Zoom first accepted the
+ * sentence, whatever the state is by then, so a hold, a queue, a slow
+ * answer or a refused try before it takes nothing from them. They count
+ * once: a moment that something else interrupted is sent again only for
+ * what is left of them. Until Zoom accepted it:
  *   - for DID_MS from its arrival it is kept whatever the state is;
  *   - after that it is kept only while it is the state and waits for its
  *     turn (behind a hold, kept tasks, a call under way or a retry). When
  *     something else is the state then (paused, a sheet waits, Arlo is
- *     thinking), or Zoom shows its sentence already, it is dropped;
+ *     thinking), or Zoom shows its sentence already, or Zoom refused it
+ *     MAX_RETRIES + 1 times and it was given up, it is dropped;
  *   - MOMENT_MAX_MS after its arrival it is dropped in any case.
+ * A moment whose time is over is never sent, also when the timer that ends
+ * it fires late: that is looked at before every call.
  *
  * A style Zoom refuses: the same text is sent again without one. Only when
  * Zoom then accepts it does this panel send text only; a refusal of both
@@ -142,13 +151,16 @@ const later = (ms, run) => {
  * have passed since the last refused style, the next sentence with a style
  * that is not the one it was refused for is sent with its style again. When
  * Zoom accepts that, styles are sent as before; when it refuses, the text
- * alone follows and the next STYLE_RETRY_MS begin. So at most one more call
- * per STYLE_RETRY_MS.
+ * alone follows and the next STYLE_RETRY_MS begin, also when Zoom refuses
+ * the text too. So at most one more call per STYLE_RETRY_MS.
  *
  * When the panel becomes visible again (`visibilitychange`, `pageshow`) the
  * state of that moment is sent if it is not what Zoom last accepted: a
  * hidden webview's timers are slowed down, and a call made from one may
  * have been refused.
+ *
+ * `pagehide` takes the indicator down, and from then on nothing is sent,
+ * whatever answer or timer comes, until `pageshow`.
  *
  * While a timer this panel started runs, a status text alone might end the
  * countdown (not known), so every status is sent with the countdown started
@@ -196,7 +208,9 @@ export function useDynamicIndicator({
   const applyRef = useRef(null);
   const aliveRef = useRef(true);
   const didTimerRef = useRef(null);
-  const momentRef = useRef(null); // the moment's times: { arrivedAt, acceptedAt }, acceptedAt null until Zoom accepted its sentence
+  const momentRef = useRef(null); // the moment: { text, arrivedAt, acceptedAt }, its own sentence, and acceptedAt null until Zoom accepted that
+  const awayRef = useRef(false); // the page was hidden away (`pagehide`) and not shown again: nothing is sent
+  const styledOkRef = useRef(0); // the newest call (seqRef) Zoom accepted with a style
   const checkMomentRef = useRef(null);
   const seenDidRef = useRef(null);
   const seenUnsureRef = useRef(null);
@@ -313,10 +327,13 @@ export function useDynamicIndicator({
     } else if (at < said.arrivedAt + DID_MS) {
       end = said.arrivedAt + DID_MS;
     } else {
-      // Still the state, and not what Zoom shows already: it waits for its turn
+      // Still the state, not what Zoom shows already, and not given up: it waits for its turn
       const now = stateRef.current;
-      const waits = now !== null && isMoment(now)
-        && !(pendingRef.current === null && shownRef.current === signatureOf(now, textOnlyRef.current));
+      const signature = signatureOf(now, textOnlyRef.current);
+      const failed = failRef.current;
+      const givenUp = retryRef.current === null && failed !== null && failed.signature === signature && failed.count > MAX_RETRIES;
+      const waits = now !== null && isMoment(now) && !givenUp
+        && !(pendingRef.current === null && shownRef.current === signature);
       if (waits) end = said.arrivedAt + MOMENT_MAX_MS;
     }
     if (at >= end) {
@@ -338,8 +355,12 @@ export function useDynamicIndicator({
    */
   const apply = useCallback((lateMs = 0) => {
     const sdk = sdkRef.current;
-    if (!aliveRef.current || !supportedRef.current || !sdk) return;
+    if (!aliveRef.current || !supportedRef.current || !sdk || awayRef.current) return;
+    // A moment whose time is over is not sent, also when its own timer is late
+    checkMoment();
     const now = stateRef.current;
+    // It was dropped: the state without it is sent when it is rendered
+    if (now !== null && isMoment(now) && momentRef.current === null) return;
     const counting = timed();
     // A panel with no status of its own leaves a countdown alone; so does any panel in its last seconds
     if (counting && (now === null || timerRef.current.remainingSeconds() < INDICATOR_GUESSES.timerResendMinSeconds)) return;
@@ -396,14 +417,22 @@ export function useDynamicIndicator({
     const send = (options) => new Promise((resolve) => { resolve(sdk.setDynamicIndicator(options)); });
     let over = false; // answered, or no longer waited for
     const accepted = (asSignature, styled) => (result) => {
-      // An answer that was no longer waited for says nothing once something newer was asked
-      const stale = over && seqRef.current !== seq;
+      // Something newer was asked since: this answer says nothing of what Zoom shows, whichever of the two it took last
+      const stale = seqRef.current !== seq;
       over = true;
       ended(seq);
-      // Zoom takes styles again: also what comes next is sent with one
-      if (styled && textOnlyRef.current) {
-        textOnlyRef.current = false;
-        styleRefusedRef.current = null;
+      if (styled) {
+        styledOkRef.current = Math.max(styledOkRef.current, seq);
+        // Zoom takes styles again: also what comes next is sent with one
+        if (textOnlyRef.current) {
+          textOnlyRef.current = false;
+          styleRefusedRef.current = null;
+        }
+      }
+      // What Zoom shows is not known then: the state of this moment is sent again
+      if (stale && epochRef.current === epoch) {
+        shownRef.current = UNKNOWN;
+        shownTaskRef.current = false;
       }
       // Not when what Zoom shows became unknown since (a countdown ended): the state is sent again
       if (epochRef.current === epoch && !stale) {
@@ -417,14 +446,15 @@ export function useDynamicIndicator({
             applyRef.current?.(late);
           });
         }
-        // The moment's DID_MS count from here
-        const said = momentRef.current;
-        if (isMoment(next) && said !== null && said.acceptedAt === null && stateRef.current?.text === next.text) {
-          said.acceptedAt = Date.now();
+        // The moment's DID_MS count from here, once, whatever the state is by now
+        const moment = momentRef.current;
+        if (isMoment(next) && moment !== null && moment.acceptedAt === null && moment.text === next.text) {
+          moment.acceptedAt = Date.now();
           checkMomentRef.current?.();
         }
       }
-      if (failRef.current !== null && failRef.current.signature === signature) forgetFailure();
+      // Not for an answer to an older call: the try under way is still one of the state's tries
+      if (!stale && failRef.current !== null && failRef.current.signature === signature) forgetFailure();
       tell({ ...said, styled, ok: true, code: null });
       // Status texts only (fixed sentences, no meeting content), so they are safe to log
       console.log(`[indicator] set "${text}": Zoom answered`, result?.message ?? result);
@@ -441,6 +471,8 @@ export function useDynamicIndicator({
       over = true;
       ended(seq);
       if (!queued && seqRef.current === seq) noteFailure(signature);
+      // A moment that was given up does not wait any longer
+      checkMomentRef.current?.();
       goOn();
     };
     awaitAnswer(() => {
@@ -451,6 +483,8 @@ export function useDynamicIndicator({
     });
     send(withCountdown(style ? { text, ...style } : { text })).then(accepted(signatureOf(next, style === null), style !== null), (error) => {
       refused(style !== null, error);
+      // The one styled call of these STYLE_RETRY_MS, whatever Zoom says to the text alone
+      if (styleAgain && styleRefusedRef.current !== null) styleRefusedRef.current = { ...styleRefusedRef.current, at: Date.now() };
       // Without a style there is nothing else to try; neither when something newer was asked for, or this call was given up
       if (!style || seqRef.current !== seq || over) {
         left();
@@ -458,10 +492,13 @@ export function useDynamicIndicator({
       }
       // The colors' format is a guess (lib/dynamicIndicator.js): the same text without them
       return send(withCountdown({ text })).then((result) => {
-        // The text alone was accepted, so it was the style: text only for STYLE_RETRY_MS, and for this sentence
-        textOnlyRef.current = true;
-        styleRefusedRef.current = { at: Date.now(), text: next.text };
-        console.warn('[indicator] Zoom refused the style and accepted the text; text only for now');
+        // The text alone was accepted, so it was the style: text only for STYLE_RETRY_MS, and for this sentence.
+        // Not when Zoom accepted a style in a newer call meanwhile
+        if (styledOkRef.current < seq) {
+          textOnlyRef.current = true;
+          styleRefusedRef.current = { at: Date.now(), text: next.text };
+          console.warn('[indicator] Zoom refused the style and accepted the text; text only for now');
+        }
         accepted(signatureOf(next, true), false)(result);
       }, (again) => {
         // Both refused: that says nothing about styles
@@ -469,7 +506,7 @@ export function useDynamicIndicator({
         left();
       });
     });
-  }, [remove]);
+  }, [remove, checkMoment]);
   applyRef.current = apply;
 
   useEffect(() => {
@@ -508,9 +545,17 @@ export function useDynamicIndicator({
         // best effort
       }
     };
-    window.addEventListener('pagehide', clear);
+    // Hidden away: nothing is sent until the page is shown again, whatever answer or timer comes
+    const away = () => {
+      awayRef.current = true;
+      clear();
+    };
+    const back = () => { awayRef.current = false; };
+    window.addEventListener('pagehide', away);
+    window.addEventListener('pageshow', back);
     return () => {
-      window.removeEventListener('pagehide', clear);
+      window.removeEventListener('pagehide', away);
+      window.removeEventListener('pageshow', back);
       clear();
     };
   }, [supported]);
@@ -520,6 +565,8 @@ export function useDynamicIndicator({
   useEffect(() => {
     if (!supported) return undefined;
     const again = () => {
+      // Not a moment whose time is over
+      checkMomentRef.current?.();
       forgetFailure();
       applyRef.current?.();
     };
@@ -537,7 +584,8 @@ export function useDynamicIndicator({
   // Said for DID_MS from when Zoom accepts it (apply), in the place of
   // whatever was said there before; how long it may wait for that: checkMoment
   const sayForAMoment = useCallback((value) => {
-    momentRef.current = { arrivedAt: Date.now(), acceptedAt: null };
+    const text = value.unsure === true ? INDICATOR_TEXT.unsure : DID_TEXT[value.tool];
+    momentRef.current = { text, arrivedAt: Date.now(), acceptedAt: null };
     setMoment(value);
     checkMoment();
   }, [checkMoment]);

@@ -209,11 +209,15 @@ function initWebSocketServer(server) {
         const data = JSON.parse(message);
         await handleWebSocketMessage(ws, data);
       } catch (error) {
-        console.error('❌ WebSocket message error:', error);
-        ws.send(JSON.stringify({
-          type: 'error',
-          error: error.message,
-        }));
+        // What failed may quote the panel's own message (a JSON error does):
+        // neither the log nor the answer repeats it.
+        console.error(`❌ WebSocket message error (${error instanceof SyntaxError ? 'not JSON' : 'handler failed'})`);
+        try {
+          ws.send(JSON.stringify({
+            type: 'error',
+            error: 'Message could not be handled',
+          }));
+        } catch { /* the socket is gone */ }
       }
     });
 
@@ -283,13 +287,28 @@ function initWebSocketServer(server) {
   return wss;
 }
 
+/** The message types a panel may send and the log may name. */
+const LOGGED_MESSAGE_TYPES = new Set(['subscribe', 'unsubscribe', 'arlo.hands', 'ping']);
+
+/**
+ * What the log says about a message's type. The type is the panel's own text,
+ * so it is written only when it is one of the server's own words: 'unknown'
+ * for anything else, and null (no line) for an indicator report, whose events
+ * are its log lines, under their own cap.
+ */
+function messageTypeForLog(type) {
+  if (type === 'arlo.indicator.report') return null;
+  return typeof type === 'string' && LOGGED_MESSAGE_TYPES.has(type) ? type : 'unknown';
+}
+
 /**
  * Handle incoming WebSocket messages from clients
  */
 async function handleWebSocketMessage(ws, data) {
   const { type, payload } = data;
 
-  console.log(`📨 WebSocket message: ${type}`);
+  const logged = messageTypeForLog(type);
+  if (logged !== null && logged !== 'unknown') console.log(`📨 WebSocket message: ${logged}`);
 
   switch (type) {
     case 'subscribe':
@@ -384,7 +403,7 @@ async function handleWebSocketMessage(ws, data) {
       break;
 
     default:
-      console.warn(`⚠️ Unknown WebSocket message type: ${type}`);
+      console.warn('⚠️ Unknown WebSocket message type');
   }
 }
 
@@ -1014,6 +1033,7 @@ function getStats() {
 }
 
 module.exports = {
+  messageTypeForLog,
   initWebSocketServer,
   broadcastToMeeting,
   broadcastToUser,

@@ -1068,27 +1068,19 @@ describe('useDynamicIndicator', () => {
       const zoomSdk = fakeSdk();
       const { rerender, unmount } = mount({ zoomSdk });
       await settle();
-      zoomSdk.setDynamicIndicator.mockRejectedValue(refusal());
+      // Zoom answers nothing: each call is waited for five seconds and tried again two seconds after that
+      zoomSdk.setDynamicIndicator.mockImplementation(() => new Promise(() => {}));
       rerender({ ...base(zoomSdk), did: MUTED });
-      await settle(MOMENT_MAX_MS - 1);
-      // three tries, each the style and then the text alone
-      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(7);
+      for (let passed = 0; passed < MOMENT_MAX_MS - 50; passed += 50) await settle(50);
+      // it waited for its turn all that time: sent 250, 7250 and 14250 ms after it arrived
+      expect(texts(zoomSdk).slice(1)).toEqual(['Arlo muted everyone', 'Arlo muted everyone', 'Arlo muted everyone']);
       zoomSdk.setDynamicIndicator.mockImplementation(async () => ({ message: 'Success' }));
-      await settle(1);
+      // dropped at fifteen seconds; the state without it goes when the last call is no longer waited for
+      for (let passed = 0; passed < 50 + ANSWER_MS; passed += 50) await settle(50);
+      expect(texts(zoomSdk).slice(4)).toEqual(['Arlo is transcribing']);
       await act(async () => { window.dispatchEvent(new Event('pageshow')); });
-      await settle(RETRY_MS * 5);
-      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(7);
-
-      // until then it is still the state: a panel seen again sends it
-      zoomSdk.setDynamicIndicator.mockRejectedValue(refusal());
-      rerender({ ...base(zoomSdk), did: { id: 'a-2', tool: 'mute_everyone' } });
-      await settle(MOMENT_MAX_MS - 1);
-      zoomSdk.setDynamicIndicator.mockImplementation(async () => ({ message: 'Success' }));
-      await act(async () => { window.dispatchEvent(new Event('pageshow')); });
-      expect(texts(zoomSdk).at(-1)).toBe('Arlo muted everyone');
-      await settle(DID_MS);
-      await settle();
-      expect(texts(zoomSdk).at(-1)).toBe('Arlo is transcribing');
+      for (let passed = 0; passed < RETRY_MS * 5; passed += 50) await settle(50);
+      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(5);
       unmount();
       expect(vi.getTimerCount()).toBe(0);
     });
@@ -1399,6 +1391,230 @@ describe('useDynamicIndicator', () => {
       mount({ zoomSdk, report: () => { throw new Error('no'); } });
       await settle();
       expect(sets(zoomSdk)).toEqual([{ text: 'Arlo is transcribing' }]);
+    });
+  });
+
+  describe('calls that end late, out of order or not at all', () => {
+    const texts = (sdk) => sets(sdk).map((options) => options.text);
+    const base = (zoomSdk) => ({ zoomSdk, supported: true, inputs: ACTIVE, did: null, timer: null, meetingKey: 'm-1' });
+    const refusal = () => Object.assign(new Error('refused'), { code: '10202' });
+    const accepts = (zoomSdk) => zoomSdk.setDynamicIndicator.mockImplementation(async () => ({ message: 'Success' }));
+    const MUTED = { id: 'a-1', tool: 'mute_everyone' };
+    const THINKING = { ...ACTIVE, thinking: true };
+    const PAUSED = { ...ACTIVE, phase: 'paused' };
+    /** Zoom answers a call only when the test says so: one entry per call, in order. */
+    function held(zoomSdk) {
+      const answers = [];
+      zoomSdk.setDynamicIndicator.mockImplementation(() => new Promise((resolve, reject) => {
+        answers.push({ accept: () => resolve({ message: 'Success' }), refuse: () => reject(refusal()) });
+      }));
+      return answers;
+    }
+    /** Time passes in steps, so that what a timer changed is rendered before the next one fires. */
+    const pass = async (ms) => { for (let passed = 0; passed < ms; passed += 50) await settle(Math.min(50, ms - passed)); };
+    const answer = async (run) => { await act(async () => { run(); await vi.advanceTimersByTimeAsync(0); }); };
+    const fire = async (target, event) => { await act(async () => { target.dispatchEvent(new Event(event)); }); };
+    beforeEach(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    });
+    afterEach(() => { delete document.visibilityState; });
+
+    test('the page is hidden away while Zoom has not answered: the answer that comes later sets nothing, until the page is shown again', async () => {
+      const zoomSdk = fakeSdk();
+      const { rerender, unmount } = mount({ zoomSdk });
+      await settle();
+      const answers = held(zoomSdk);
+      rerender({ ...base(zoomSdk), inputs: THINKING });
+      await settle();
+      expect(texts(zoomSdk)).toEqual(['Arlo is transcribing', 'Arlo is thinking…']);
+      await fire(window, 'pagehide');
+      expect(zoomSdk.removeDynamicIndicator).toHaveBeenCalledTimes(1);
+      await answer(answers[0].accept);
+      await pass(RETRY_MS * 5);
+      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(2);
+      // seen again without a `pageshow`: still nothing
+      await fire(document, 'visibilitychange');
+      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(2);
+      accepts(zoomSdk);
+      await fire(window, 'pageshow');
+      expect(texts(zoomSdk).slice(2)).toEqual(['Arlo is thinking…']);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    test('the page is hidden away while what Arlo did shows: nothing is set when its four seconds end, until the page is shown again', async () => {
+      const zoomSdk = fakeSdk();
+      const { rerender, unmount } = mount({ zoomSdk });
+      await settle();
+      rerender({ ...base(zoomSdk), did: MUTED });
+      await pass(1500);
+      await fire(window, 'pagehide');
+      expect(zoomSdk.removeDynamicIndicator).toHaveBeenCalledTimes(1);
+      await pass(DID_MS + RETRY_MS);
+      expect(texts(zoomSdk)).toEqual(['Arlo is transcribing', 'Arlo muted everyone']);
+      await fire(window, 'pageshow');
+      expect(texts(zoomSdk).slice(2)).toEqual(['Arlo is transcribing']);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    test('what Arlo did that Zoom refused three times is dropped once its first four seconds are over, and not sent when the panel is seen again', async () => {
+      const zoomSdk = fakeSdk();
+      const { rerender, unmount } = mount({ zoomSdk });
+      await settle();
+      zoomSdk.setDynamicIndicator.mockRejectedValue(refusal());
+      rerender({ ...base(zoomSdk), did: MUTED });
+      // refused 250, 2250 and 4250 ms after it arrived, each time the style and then the text alone
+      await pass(COALESCE_MS + 2 * RETRY_MS);
+      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(7);
+      accepts(zoomSdk);
+      await pass(14000 - COALESCE_MS - 2 * RETRY_MS);
+      await fire(document, 'visibilitychange');
+      await pass(DID_MS);
+      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(7);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    test('what Arlo did is not sent by a timer that fires after its time is over', async () => {
+      const zoomSdk = fakeSdk();
+      const { rerender, unmount } = mount({ zoomSdk });
+      await settle();
+      rerender({ ...base(zoomSdk), did: MUTED });
+      // a hidden webview: the clock went on 20 seconds, and the coalescing timer fires before the moment's own
+      vi.setSystemTime(Date.now() + 20 * 1000);
+      await settle();
+      await pass(RETRY_MS);
+      expect(texts(zoomSdk)).toEqual(['Arlo is transcribing']);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    test('what Arlo did is not sent when the panel is seen again after its time is over', async () => {
+      const zoomSdk = fakeSdk();
+      const { rerender, unmount } = mount({ zoomSdk });
+      await settle();
+      zoomSdk.setDynamicIndicator.mockRejectedValueOnce(refusal()).mockRejectedValueOnce(refusal());
+      rerender({ ...base(zoomSdk), did: MUTED });
+      await settle();
+      // refused once, and the next try waits; the clock goes on 20 seconds before any timer fires
+      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(3);
+      vi.setSystemTime(Date.now() + 20 * 1000);
+      await fire(document, 'visibilitychange');
+      await pass(RETRY_MS * 2);
+      expect(texts(zoomSdk)).toEqual(['Arlo is transcribing', 'Arlo muted everyone', 'Arlo muted everyone']);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    test('what Arlo did, accepted by Zoom while Arlo was thinking again, is shown afterwards for the rest of its four seconds and not four more', async () => {
+      const zoomSdk = fakeSdk();
+      const { rerender, unmount } = mount({ zoomSdk });
+      await settle();
+      const from = Date.now();
+      const calls = [];
+      let accept;
+      zoomSdk.setDynamicIndicator.mockImplementation((options) => {
+        calls.push([options.text, Date.now() - from]);
+        if (calls.length > 1) return Promise.resolve({ message: 'Success' });
+        return new Promise((resolve) => { accept = () => resolve({ message: 'Success' }); });
+      });
+      rerender({ ...base(zoomSdk), did: MUTED });
+      await pass(300);
+      rerender({ ...base(zoomSdk), inputs: THINKING, did: MUTED });
+      await pass(350);
+      // Zoom accepts it 650 ms after it arrived: its four seconds count from here
+      await answer(accept);
+      await pass(2000 - 650);
+      rerender({ ...base(zoomSdk), did: MUTED });
+      await pass(6000);
+      expect(calls).toEqual([
+        ['Arlo muted everyone', COALESCE_MS],
+        ['Arlo is thinking…', 650],
+        ['Arlo muted everyone', 2000 + COALESCE_MS],
+        ['Arlo is transcribing', 650 + DID_MS + COALESCE_MS],
+      ]);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    test('Zoom answers every call after seven and a half seconds: the state is sent three times and then left', async () => {
+      const zoomSdk = fakeSdk();
+      zoomSdk.setDynamicIndicator.mockImplementation(() => new Promise((resolve) => {
+        setTimeout(() => resolve({ message: 'Success' }), 7500);
+      }));
+      const report = vi.fn();
+      const { unmount } = mount({ zoomSdk, report });
+      await pass(60 * 1000);
+      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(3);
+      // each call is reported twice: not answered after five seconds, and accepted when the answer came
+      expect(report.mock.calls.map((call) => call[0]).filter((event) => event.op === 'set').map((event) => event.ok)).toEqual([
+        false, true, false, true, false, true,
+      ]);
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    test('a minute after a refused style Zoom refuses the style and the text too: still one styled call for that minute', async () => {
+      const zoomSdk = fakeSdk();
+      zoomSdk.setDynamicIndicator.mockImplementation(async (options) => {
+        if ('textColor' in options) throw refusal();
+        return { message: 'Success' };
+      });
+      const { rerender } = mount({ zoomSdk, inputs: THINKING });
+      await settle();
+      expect(zoomSdk.setDynamicIndicator).toHaveBeenCalledTimes(2);
+      await pass(STYLE_RETRY_MS);
+      zoomSdk.setDynamicIndicator.mockRejectedValue(refusal());
+      rerender({ ...base(zoomSdk), inputs: { ...ACTIVE, waiting: true } });
+      await settle();
+      await pass(RETRY_MS * 5);
+      // three tries: the first with the style and then the text alone, the two after it the text alone
+      const tries = sets(zoomSdk).slice(2);
+      expect(tries.filter((options) => 'textColor' in options)).toHaveLength(1);
+      expect(tries).toHaveLength(4);
+    });
+
+    test('a call that was overtaken and is answered after the newer one says nothing of what Zoom shows: the state is sent again', async () => {
+      const zoomSdk = fakeSdk();
+      const { rerender } = mount({ zoomSdk });
+      await settle();
+      const answers = held(zoomSdk);
+      rerender({ ...base(zoomSdk), did: MUTED });
+      await settle();
+      // "paused" does not wait for the answer
+      rerender({ ...base(zoomSdk), inputs: PAUSED, did: MUTED });
+      await settle();
+      expect(texts(zoomSdk)).toEqual(['Arlo is transcribing', 'Arlo muted everyone', 'Arlo is paused']);
+      await answer(answers[1].accept);
+      // the stream runs again, and the older call is answered last
+      rerender({ ...base(zoomSdk), did: MUTED });
+      await pass(100);
+      await answer(answers[0].accept);
+      await settle();
+      expect(texts(zoomSdk).slice(3)).toEqual(['Arlo muted everyone']);
+    });
+
+    test('the text alone of an older call, accepted after a newer call went through with its style, does not turn styles off', async () => {
+      const zoomSdk = fakeSdk();
+      const { rerender } = mount({ zoomSdk });
+      await settle();
+      const answers = held(zoomSdk);
+      rerender({ ...base(zoomSdk), inputs: THINKING });
+      await settle();
+      // the style is refused: the text alone is under way
+      await answer(answers[0].refuse);
+      expect(sets(zoomSdk).slice(1)).toEqual([{ text: 'Arlo is thinking…', ...INDICATOR_STYLES.thinking }, { text: 'Arlo is thinking…' }]);
+      rerender({ ...base(zoomSdk), inputs: PAUSED });
+      await settle();
+      expect(sets(zoomSdk).at(-1)).toEqual({ text: 'Arlo is paused', ...INDICATOR_STYLES.paused });
+      await answer(answers[2].accept);
+      accepts(zoomSdk);
+      await answer(answers[1].accept);
+      rerender({ ...base(zoomSdk), inputs: { ...ACTIVE, waiting: true } });
+      await settle();
+      expect(sets(zoomSdk).at(-1)).toEqual({ text: 'Arlo needs your OK', ...INDICATOR_STYLES.waiting });
+      for (const options of sets(zoomSdk).slice(3)) expect('textColor' in options).toBe(true);
     });
   });
 });
