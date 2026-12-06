@@ -17,6 +17,7 @@ const config = require('../config');
 const { cleanName } = require('../lib/displayName');
 const { encryptToken, decryptToken } = require('./auth');
 const { userStore, tokenStore } = require('../lib/memoryStore');
+const { logScopes } = require('../lib/scopeLog');
 
 const RESTORE_COOKIE = 'sessionRestore';
 const RESTORE_TYPE = 'arlo-session-restore';
@@ -128,6 +129,8 @@ function restoreIfMissing(req, session) {
     });
   }
   console.log('Session restored from cookie after a server restart');
+  // The scopes that sign-in had when the cookie was written: names only (lib/scopeLog.js)
+  logScopes('restored', payload.scopes);
   return true;
 }
 

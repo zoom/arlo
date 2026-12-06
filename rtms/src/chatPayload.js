@@ -4,14 +4,19 @@
  *
  * The SDK hands `onChatData` a buffer and a metadata object, and its types
  * say no more about the buffer than "Chat payload as delivered by the SDK".
- * Until a real message was seen, three forms are accepted and nothing else:
+ * Three forms are accepted and nothing else:
  *   (a) UTF-8 text that is not JSON: the message itself;
  *   (b) a JSON object with `data` and `sender`: the `content` of Zoom's
  *       documented chat packet;
  *   (c) a JSON object with `content` holding that: the whole packet.
+ * Seen in a meeting on 2026-12-06 (@zoom/rtms 1.2.0, linux-x64): the SDK
+ * delivers form (a), the text alone, and names the sender in the metadata.
+ * Forms (b) and (c) have not been seen; they stay readable, as the types
+ * promise nothing about the buffer and another version may deliver them.
  * Everything that is assumed here is written down in CHAT_PAYLOAD_GUESSES,
- * with the words of Zoom's it rests on. Change a guess there and here when
- * the first real message shows what the SDK does (the shape line below says).
+ * with the words of Zoom's it rests on, and for what a meeting has shown,
+ * what was seen and when. Change an entry there and here when a real message
+ * shows something else (the shape line below says).
  *
  * Who wrote a message is the SDK's word (`metadata.userId`), never the
  * payload's alone: with form (a) anyone can type the JSON of (b) into the
@@ -26,20 +31,20 @@
  */
 const CHAT_PAYLOAD_GUESSES = Object.freeze({
   bufferForm: Object.freeze({
-    guess: 'The buffer is the message text alone, or the documented `content` object as JSON, or the whole packet as JSON. All three are read; anything else is dropped.',
-    restsOn: 'rtms.d.ts, ChatDataCallback: "@param buffer Chat payload as delivered by the SDK". Zoom\'s docs give only the wire packet: { "msg_type": 18, "content": { "timestamp", "chat_session": { "type": 1 }, "operation_type": 1, "message_id", "data", "sender": { "user_id", "user_name" } } }.',
+    guess: 'The buffer is the message text alone, or the documented `content` object as JSON, or the whole packet as JSON. All three are read; anything else is dropped. Seen 2026-12-06 (@zoom/rtms 1.2.0, linux-x64): the text alone, not the documented JSON. The two JSON forms have not been seen. Not seen either: what the SDK delivers for an edited or deleted message or an emoji reaction.',
+    restsOn: 'The service\'s own log line in a meeting on 2026-12-06: "First chat payload of this stream (form: text, 20 bytes, sender in metadata: yes)". Before that only rtms.d.ts, ChatDataCallback: "@param buffer Chat payload as delivered by the SDK", and Zoom\'s docs, which give only the wire packet: { "msg_type": 18, "content": { "timestamp", "chat_session": { "type": 1 }, "operation_type": 1, "message_id", "data", "sender": { "user_id", "user_name" } } }.',
   }),
   senderInMetadata: Object.freeze({
-    guess: 'The metadata names who wrote the message, in `userId` and `userName`, as it names the speaker of a transcript line. It may also be empty: then nobody is taken to have written it.',
-    restsOn: 'rtms.d.ts, ChatDataCallback: "@param metadata Sender metadata", typed as Metadata ("userId: number", "userName: string"). The SDK\'s source: "Chat metadata is passed through and read defensively."',
+    guess: 'The metadata names who wrote the message, in `userId` and `userName`, as it names the speaker of a transcript line. Seen 2026-12-06 (@zoom/rtms 1.2.0, linux-x64): it does. It may also be empty, which has not been seen: then nobody is taken to have written it.',
+    restsOn: 'The service\'s own log line in a meeting on 2026-12-06: "sender in metadata: yes". rtms.d.ts, ChatDataCallback: "@param metadata Sender metadata", typed as Metadata ("userId: number", "userName: string"). The SDK\'s source: "Chat metadata is passed through and read defensively."',
   }),
   senderIdIsParticipantId: Object.freeze({
-    guess: 'A chat sender\'s user id is the same number as that person\'s speaker id on transcript lines, which is the participant id their Arlo panel reports. The backend matches an owner on it.',
-    restsOn: 'Zoom\'s example chat packet: "sender": { "user_id": 16778240, "user_name": "Ada" }, the form of the user ids on transcript packets. Nowhere stated.',
+    guess: 'A chat sender\'s user id is the same number as that person\'s speaker id on transcript lines, which is the participant id their Arlo panel reports. The backend matches an owner on it. Seen 2026-12-06 (@zoom/rtms 1.2.0, linux-x64) for one owner in one meeting: it is. Not seen: a webinar, or a meeting with two streams.',
+    restsOn: 'A meeting on 2026-12-06: the owner\'s own request in the chat ran at once without a sheet, which happens only when the chat sender\'s id is the participant id that owner\'s panel reported. Zoom states it nowhere; its example chat packet, "sender": { "user_id": 16778240, "user_name": "Ada" }, only has the form of the user ids on transcript packets.',
   }),
   absentFieldsMeanEveryoneAndNew: Object.freeze({
     guess: 'A payload without `chat_session` is chat to everyone, and one without `operation_type` is a new message. When either is present it must be 1.',
-    restsOn: '"Only messages where `chat_session.type` is `1` (`EVERYONE`) are delivered to your app." RTMS_CHAT_OPERATION_TYPE: "NEW = 1, // A new message was sent". Form (a) has neither field.',
+    restsOn: '"Only messages where `chat_session.type` is `1` (`EVERYONE`) are delivered to your app." RTMS_CHAT_OPERATION_TYPE: "NEW = 1, // A new message was sent". Form (a), the one seen on 2026-12-06, has neither field: whether an edit, a delete or a reaction arrives as bare text too has not been seen.',
   }),
   messageId: Object.freeze({
     guess: '`message_id` is a short string (a number is taken as its digits). Form (a) has none; then the backend tells a copy by sender and text.',

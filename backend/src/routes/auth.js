@@ -20,6 +20,7 @@ const { setRestoreCookie, clearRestoreCookie } = require('../services/sessionRes
 const { forgetGithubUser } = require('../services/connectors/githubConnections');
 const { forgetZoomUser } = require('../services/connectors');
 const { getAiProvider } = require('../services/aiProvider');
+const { logScopes } = require('../lib/scopeLog');
 
 const router = express.Router();
 
@@ -150,6 +151,8 @@ router.get('/callback', async (req, res) => {
     );
 
     const { access_token, refresh_token, expires_in, scope } = tokenResponse.data;
+    // Which scopes this authorization came with: names only (lib/scopeLog.js)
+    logScopes('authorized', scope);
 
     // Get user info — try API first, fall back to JWT decoding
     let zoomUser;
@@ -317,6 +320,8 @@ router.post('/callback', async (req, res) => {
     );
 
     const { access_token, refresh_token, expires_in, scope } = tokenResponse.data;
+    // Which scopes this authorization came with: names only (lib/scopeLog.js)
+    logScopes('authorized', scope);
 
     // Get user info — try API first, fall back to JWT decoding if scope is missing
     let zoomUser;
@@ -494,6 +499,7 @@ router.post('/refresh', async (req, res) => {
     );
 
     const { access_token, refresh_token: new_refresh_token, expires_in, scope } = tokenResponse.data;
+    logScopes('refreshed', scope);
 
     // Update token in memory store
     const expiresAt = new Date(Date.now() + expires_in * 1000);
