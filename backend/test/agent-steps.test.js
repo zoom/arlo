@@ -1,5 +1,11 @@
 // What the panels are told Arlo is doing: one table of sentences, and the one
 // variable part (the name of someone to admit) cleaned and bounded.
+const h = require('./helpers');
+
+// The tool table loads the configuration: without this the file passes only
+// on a machine that has a .env file
+h.setTestEnv();
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
