@@ -45,9 +45,25 @@
             {
                 "scope": "meeting:update:participant_rtms_app_status",
                 "optional": true
+            },
+            {
+                "scope": "meeting:read:meeting_chat",
+                "optional": true
+            },
+            {
+                "scope": "meeting:read:search",
+                "optional": true
+            },
+            {
+                "scope": "meeting:read:assets",
+                "optional": true
+            },
+            {
+                "scope": "docs:write:import",
+                "optional": true
             }
         ],
-        "scope_description": "Arlo runs inside your meetings and receives the live transcript via RTMS. It reads meeting details and your upcoming meetings list, and can optionally register itself to auto-open in a meeting (and remove that registration). It optionally reads your profile to show your name."
+        "scope_description": "Arlo runs inside your meetings and receives the live transcript via RTMS. It reads meeting details and your upcoming meetings list, and can optionally register itself to auto-open in a meeting (and remove that registration). It optionally reads your profile to show your name. Optionally it reads the public meeting chat through RTMS for requests written to Arlo, looks up your past meetings and their summaries when you ask about them, and saves the meeting notes as a Zoom Doc in your account when you approve it."
     },
     "features": {
         "products": [
@@ -63,6 +79,14 @@
             {
                 "domain": "appssdk.zoom.us",
                 "explanation": "Required for Zoom Apps SDK"
+            },
+            {
+                "domain": "github.com",
+                "explanation": "Opens a GitHub issue the user asked Arlo to open (GITHUB_DEFAULT_REPO)"
+            },
+            {
+                "domain": "us01docs.zoom.us",
+                "explanation": "Opens the Zoom Doc Arlo saved the meeting notes to (ZOOM_MCP_ENABLED); use the host of your account's Zoom Docs links"
             }
         ],
         "in_client_feature": {
