@@ -1,4 +1,4 @@
-FROM node:22-slim
+FROM node:22-slim AS build
 
 WORKDIR /app
 
@@ -11,8 +11,20 @@ RUN npm install
 # Copy source code
 COPY . .
 
+# Build immutable static assets.
+RUN npm run build
+
+FROM node:22-slim
+
+WORKDIR /app
+
+RUN npm install -g serve@14.2.4
+
+COPY --from=build --chown=node:node /app/build ./build
+
 # Expose port
 EXPOSE 3000
 
-# Serve the built bundle and rebuild on change (host/port set in vite.config.js)
-CMD ["npm", "start"]
+# Start static production server
+USER node
+CMD ["serve", "-s", "build", "-l", "3000"]

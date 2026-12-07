@@ -1,0 +1,88 @@
+services:
+  frontend:
+    image: ${FRONTEND_IMAGE}
+    restart: unless-stopped
+    mem_limit: 512m
+    ports:
+      - "3001:3000"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  backend:
+    image: ${BACKEND_IMAGE}
+    restart: unless-stopped
+    mem_limit: 2g
+    depends_on:
+      frontend:
+        condition: service_started
+      rtms:
+        condition: service_started
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL}
+      FRONTEND_URL: http://frontend:3000
+      RTMS_SERVICE_URL: http://rtms:3002
+      ZOOM_CLIENT_ID: ${ZOOM_CLIENT_ID}
+      ZOOM_CLIENT_SECRET: ${ZOOM_CLIENT_SECRET}
+      ZOOM_WEBHOOK_TOKEN: ${ZOOM_WEBHOOK_TOKEN}
+      SESSION_SECRET: ${SESSION_SECRET}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+      OPENROUTER_MODELS: ${OPENROUTER_MODELS}
+      DEFAULT_MODEL: ${DEFAULT_MODEL}
+      FALLBACK_MODEL: ${FALLBACK_MODEL}
+      # Demo version: nothing is stored, a meeting's data is in memory only.
+      DEMO_MODE: "true"
+      AI_ENABLED: "true"
+      # Optional settings. A bare name passes the value start.sh exported and
+      # leaves the variable unset when there is none, so the backend's own
+      # default holds (docs/reference/setup.md says what each accepts).
+      AGENT_MODEL:
+      NOTES_MODEL:
+      ZOOM_AI_SERVICES_KEY:
+      ZOOM_MCP_ENABLED:
+      GITHUB_APP_CLIENT_ID:
+      GITHUB_APP_CLIENT_SECRET:
+      GITHUB_DEFAULT_REPO:
+      WEB_SEARCH_ENABLED:
+      WEB_SEARCH_ENGINE:
+      EXTRACTION_ENABLED: "false"
+      PUBLIC_LINKS_ENABLED: "false"
+      DISABLE_MEETING_PERSISTENCE: "false"
+      NODE_ENV: production
+      PORT: "3000"
+      LOG_LEVEL: info
+      CORS_ORIGINS: ${PUBLIC_URL}
+    ports:
+      - "3000:3000"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  rtms:
+    image: ${RTMS_IMAGE}
+    restart: unless-stopped
+    mem_limit: 4g
+    environment:
+      BACKEND_URL: http://backend:3000
+      ZOOM_CLIENT_ID: ${ZOOM_CLIENT_ID}
+      ZOOM_CLIENT_SECRET: ${ZOOM_CLIENT_SECRET}
+      ZOOM_WEBHOOK_TOKEN: ${ZOOM_WEBHOOK_TOKEN}
+      NODE_ENV: production
+      PORT: "3002"
+      RTMS_PORT: "3002"
+      LOG_LEVEL: info
+      ZM_RTMS_LOG_LEVEL: info
+      # Optional: "false" turns requests written in the meeting chat off.
+      CHAT_REQUESTS_ENABLED:
+    expose:
+      - "3002"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
