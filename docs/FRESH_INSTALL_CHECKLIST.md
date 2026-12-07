@@ -1,5 +1,7 @@
 # Fresh Install Testing Checklist
 
+> **Older document.** Written before the current build; parts of it describe the database-enabled version of Arlo, which this branch does not contain (it runs in demo mode with no database). What is true of the code today is in [`CLAUDE.md`](../CLAUDE.md) and [`docs/reference/`](reference/).
+
 Use this checklist to verify that the Arlo reference implementation works correctly from a fresh clone.
 
 ---

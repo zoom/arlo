@@ -1,7 +1,9 @@
 # Engineering Release Note (ERN)
 
+> **Older document.** Written before the current build; parts of it describe the database-enabled version of Arlo, which this branch does not contain (it runs in demo mode with no database). What is true of the code today is in [`CLAUDE.md`](../CLAUDE.md) and [`docs/reference/`](reference/).
+
 **Application:** Arlo Meeting Assistant
-**Client ID (Production):** `dAYlkAqpSg6cAleyy2dHQ`
+**Client ID (Production):** (not kept in this repository)
 **Version:** 1.0.0
 **Date:** 2026-05-14
 **Classification:** Internal / Security Review
