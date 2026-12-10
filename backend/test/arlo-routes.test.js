@@ -9,6 +9,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const openrouter = require('../src/services/openrouter');
 const { getMeetingStore } = require('../src/storage');
+// The tests run as a deployment in demo mode, which offers modes: the state names them
+const MODE_LIST = JSON.parse(JSON.stringify(require('../src/services/modes').MODE_LIST));
 
 let srv;
 const real = { notes: openrouter.generateLiveNotes, ask: openrouter.answerFromTranscript, choose: openrouter.chooseTool };
@@ -123,16 +125,16 @@ test('settings and ask need a signed-in user; state does not, and the notes are 
 test('state tells each person what they are to Arlo', async () => {
   const m = await meetingWith('ARLO-STATE==');
   const owner = await call('GET', m.meetingId, 'state', { headers: m.owner });
-  assert.deepEqual(owner.body, { present: true, paused: false, myStreamPaused: false, myStreamLive: true, role: 'owner', ownerName: 'Ana Ruiz', whoCanAsk: 'owner', notesShared: false });
+  assert.deepEqual(owner.body, { present: true, paused: false, myStreamPaused: false, myStreamLive: true, role: 'owner', ownerName: 'Ana Ruiz', whoCanAsk: 'owner', notesShared: false, modes: MODE_LIST, mode: 'general' });
   const participant = await call('GET', m.meetingId, 'state', { headers: m.participant });
-  assert.deepEqual(participant.body, { present: true, paused: false, role: 'participant', ownerName: 'Ana Ruiz', whoCanAsk: 'owner', notesShared: false });
+  assert.deepEqual(participant.body, { present: true, paused: false, role: 'participant', ownerName: 'Ana Ruiz', whoCanAsk: 'owner', notesShared: false, modes: MODE_LIST });
   const guest = await call('GET', m.meetingId, 'state', { headers: m.guest });
   assert.deepEqual(guest.body, participant.body);
 
   // a meeting Arlo is not in
   const quietPass = await access('ARLO-STATE-QUIET==');
   const quiet = await call('GET', 'ARLO-STATE-QUIET==', 'state', { headers: cookies(quietPass, m.ana.session) });
-  assert.deepEqual(quiet.body, { present: false, paused: false, role: 'participant', ownerName: null, whoCanAsk: 'owner', notesShared: false });
+  assert.deepEqual(quiet.body, { present: false, paused: false, role: 'participant', ownerName: null, whoCanAsk: 'owner', notesShared: false, modes: MODE_LIST });
 });
 
 test('only an owner changes who can ask; every panel is told', async () => {
@@ -146,13 +148,13 @@ test('only an owner changes who can ask; every panel is told', async () => {
 
   const changed = await call('PUT', m.meetingId, 'settings', { headers: m.owner, body: { whoCanAsk: 'anyone' } });
   assert.equal(changed.status, 200);
-  assert.deepEqual(changed.body, { present: true, paused: false, myStreamPaused: false, myStreamLive: true, role: 'owner', ownerName: 'Ana Ruiz', whoCanAsk: 'anyone', notesShared: false });
+  assert.deepEqual(changed.body, { present: true, paused: false, myStreamPaused: false, myStreamLive: true, role: 'owner', ownerName: 'Ana Ruiz', whoCanAsk: 'anyone', notesShared: false, modes: MODE_LIST, mode: 'general' });
   assert.equal(getMeetingStore().getMeta(m.meetingId).whoCanAsk, 'anyone');
   await h.wait(100);
   ws.socket.close();
   const told = ws.messages.filter((msg) => msg.type === 'arlo.state').map((msg) => msg.data);
   assert.deepEqual(told.at(-1), {
-    meetingId: m.meetingId, present: true, paused: false, role: 'participant', ownerName: 'Ana Ruiz', whoCanAsk: 'anyone', notesShared: false,
+    meetingId: m.meetingId, present: true, paused: false, role: 'participant', ownerName: 'Ana Ruiz', whoCanAsk: 'anyone', notesShared: false, modes: MODE_LIST,
   });
 });
 
@@ -320,7 +322,7 @@ test('after the meeting ended there is no owner, no notes and nothing to ask abo
 
   assert.deepEqual(
     (await call('GET', m.meetingId, 'state', { headers: m.owner })).body,
-    { present: false, paused: false, role: 'participant', ownerName: null, whoCanAsk: 'owner', notesShared: false },
+    { present: false, paused: false, role: 'participant', ownerName: null, whoCanAsk: 'owner', notesShared: false, modes: MODE_LIST },
   );
   assert.equal((await call('GET', m.meetingId, 'notes', { headers: m.owner })).status, 403);
   assert.equal((await call('PUT', m.meetingId, 'settings', { headers: m.owner, body: BODIES.settings })).status, 403);

@@ -29,6 +29,7 @@
  * also how the agent knows that owner is speaking (services/agent/speakerMatch.js).
  */
 const { cleanName } = require('../lib/displayName');
+const { isModeId, MODE_LIST } = require('./modes');
 
 const WHO_CAN_ASK = new Set(['owner', 'anyone']);
 // Who can write a meeting's notes (an owner's choice, where the deployment has both)
@@ -36,7 +37,11 @@ const NOTES_WRITERS = new Set(['zoom', 'openrouter']);
 
 const isUserId = (value) => typeof value === 'string' && value.length > 0;
 
-function createArloPresence({ store, streams, findUserByZoomId, streamStatus }) {
+function createArloPresence({
+  store, streams, findUserByZoomId, streamStatus,
+  // Whether this deployment offers modes (services/modes): only in demo mode
+  modesOffered = false,
+}) {
   /** The Arlo user behind a Zoom user id, or null. A lookup that fails finds nobody. */
   function arloUser(zoomUserId) {
     let user = null;
@@ -105,6 +110,9 @@ function createArloPresence({ store, streams, findUserByZoomId, streamStatus }) 
       notesShared: meta.notesShared === true,
       // Who writes the notes, once an owner chose for this meeting
       ...(NOTES_WRITERS.has(meta.notesBy) && { notesBy: meta.notesBy }),
+      // Where the deployment offers modes (demo mode): the ones to choose from,
+      // for the screen that brings Arlo in, and, for an owner only, the meeting's own
+      ...(modesOffered === true && { modes: MODE_LIST, ...(owner && { mode: meta.mode }) }),
     };
   }
 
@@ -126,6 +134,20 @@ function createArloPresence({ store, streams, findUserByZoomId, streamStatus }) 
     if (typeof value !== 'string' || !WHO_CAN_ASK.has(value)) return false;
     if (!isOwner(meetingId, userId)) return false;
     return store.setMeta(meetingId, { whoCanAsk: value }) !== null;
+  }
+
+  /** The meeting's mode: 'general' unless an owner chose another, and always where modes are not offered. */
+  const modeOf = (meetingId) => (modesOffered === true ? store.getMeta(meetingId).mode : 'general');
+
+  /**
+   * Choose the meeting's mode. Any owner may, on a deployment that offers
+   * modes. 'refused' for anyone else, another value, or where they are not
+   * offered; 'unchanged' when it was so already.
+   */
+  function setMode(meetingId, userId, value) {
+    if (modesOffered !== true || !isModeId(value) || !isOwner(meetingId, userId)) return 'refused';
+    if (store.getMeta(meetingId).mode === value) return 'unchanged';
+    return store.setMeta(meetingId, { mode: value })?.mode === value ? 'changed' : 'refused';
   }
 
   /** Whether the meeting's notes are shared with everyone in it. False once its data is gone. */
@@ -220,6 +242,8 @@ function createArloPresence({ store, streams, findUserByZoomId, streamStatus }) 
     setNotesShared,
     notesShared,
     setNotesBy,
+    modeOf,
+    setMode,
     isOwner,
     ownerUserIds,
     liveStreamOperator,
@@ -240,12 +264,14 @@ function getArloPresence() {
     const { getMeetingStreams } = require('./meetingStreams');
     const { userStore } = require('../lib/memoryStore');
     const { currentStreamStatus } = require('./websocket');
+    const config = require('../config');
     /* eslint-enable global-require */
     instance = createArloPresence({
       store: getMeetingStore(),
       streams: getMeetingStreams(),
       findUserByZoomId: (zoomUserId) => userStore.findByZoomId(zoomUserId),
       streamStatus: currentStreamStatus,
+      modesOffered: config.demoMode === true,
     });
   }
   return instance;

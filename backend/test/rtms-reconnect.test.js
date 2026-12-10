@@ -168,6 +168,9 @@ const statusFor = (meetingId, body) => h.postJson(
 const arloStates = (ws) => ws.messages.filter((m) => m.type === 'arlo.state').map((m) => m.data);
 const lastState = (ws) => arloStates(ws).at(-1);
 
+// The tests run as a deployment in demo mode, which offers modes: the state names them
+const MODE_LIST = JSON.parse(JSON.stringify(require('../src/services/modes').MODE_LIST));
+
 test('the user whose stream started is told they are the owner, everyone else that they are a participant', async () => {
   const meeting = 'PRESENCE-A==';
   const ana = arloUser('Ana Ruiz');
@@ -179,7 +182,7 @@ test('the user whose stream started is told they are the owner, everyone else th
   // before anything started: Arlo is not in the meeting
   assert.deepEqual(
     { ...lastState(guest) },
-    { meetingId: meeting, present: false, paused: false, role: 'participant', ownerName: null, whoCanAsk: 'owner', notesShared: false },
+    { meetingId: meeting, present: false, paused: false, role: 'participant', ownerName: null, whoCanAsk: 'owner', notesShared: false, modes: MODE_LIST },
   );
 
   await statusFor(meeting, { status: 'rtms_started', streamId: 's1', operatorId: ana.zoomUserId });
@@ -187,7 +190,7 @@ test('the user whose stream started is told they are the owner, everyone else th
   for (const ws of [owner, other, guest]) ws.socket.close();
 
   assert.deepEqual(lastState(owner), {
-    meetingId: meeting, present: true, paused: false, myStreamPaused: false, myStreamLive: true, role: 'owner', ownerName: 'Ana Ruiz', whoCanAsk: 'owner', notesShared: false,
+    meetingId: meeting, present: true, paused: false, myStreamPaused: false, myStreamLive: true, role: 'owner', ownerName: 'Ana Ruiz', whoCanAsk: 'owner', notesShared: false, modes: MODE_LIST, mode: 'general',
   });
   assert.equal(lastState(other).role, 'participant');
   assert.equal(lastState(guest).role, 'participant');
