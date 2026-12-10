@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
   CheckCircle2,
   XCircle,
@@ -10,7 +9,6 @@ import {
   Terminal,
 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
-import { useDemoData } from '../hooks/useDemoData';
 import { useServerSettings, useNotesProvider } from '../contexts/ServerSettingsContext';
 import { useArlo } from '../contexts/ArloContext';
 import { useVoicePreference } from '../hooks/useVoicePreference';
@@ -35,9 +33,7 @@ const DEFAULT_MESSAGES = {
 };
 
 export default function SettingsView() {
-  const navigate = useNavigate();
   const { theme, toggleTheme } = useTheme();
-  const { showDemoData, setShowDemoData, demoDataAvailable } = useDemoData();
   const { autoStartAvailable, webSearch } = useServerSettings();
   // Who writes the notes on this deployment: said only where it is Zoom AI Services
   const notesProvider = useNotesProvider();
@@ -247,33 +243,6 @@ export default function SettingsView() {
         </Button>
       </div>
 
-      {/* Demo Mode: sample data exists only when the deployment runs in demo mode */}
-      {demoDataAvailable && (
-      <section className="settings-section">
-        <h2 className="text-serif text-xl">Demo Mode</h2>
-        <Card>
-          <div className="settings-card-inner">
-            <div className="settings-toggle-row">
-              <div className="settings-toggle-text">
-                <label className="text-sans font-medium" htmlFor="demo-data">
-                  Show sample data
-                </label>
-                <p className="text-sans text-sm text-muted">
-                  Display example data throughout the app to demonstrate features.
-                  Turn off to only see real data from your meetings.
-                </p>
-              </div>
-              <SettingsToggle
-                id="demo-data"
-                checked={showDemoData}
-                onChange={(e) => setShowDemoData(e.target.checked)}
-              />
-            </div>
-          </div>
-        </Card>
-      </section>
-      )}
-
       {/* Connectors: accounts Arlo acts with as this person */}
       {isAuthenticated && github && (
         <section className="settings-section">
@@ -337,13 +306,6 @@ export default function SettingsView() {
                     </div>
                   ))}
                 </div>
-
-                <button
-                  onClick={() => navigate('/upcoming')}
-                  className="text-sans settings-manage-link"
-                >
-                  Manage all meetings →
-                </button>
               </div>
             )}
 

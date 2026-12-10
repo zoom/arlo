@@ -142,15 +142,19 @@ describe('home', () => {
     expect(window.location.hash).toBe(`#/meeting/${ID}`);
   });
 
-  test('with demo mode off the existing home stays, with search in the header', async () => {
-    openHome(
-      { '/api/auth/settings': () => json({ demoMode: false, features: { meetingHistory: true, search: true } }) },
+  test('with demo mode off the dashboard is shown with its example data, and nothing is fetched for it', async () => {
+    const { fetchMock } = openHome(
+      { '/api/auth/settings': () => json({ demoMode: false }) },
       { runningContext: 'inMainClient' },
     );
     expect(await screen.findByRole('heading', { name: 'Hi, Ana' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'View all meetings' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Your week in review' })).toBeInTheDocument();
     expect(screen.queryByText('Demo mode: meetings and notes are not stored.')).not.toBeInTheDocument();
+    // No list of meetings, no search, and no row that leads to one
+    expect(screen.queryByRole('button', { name: 'View all meetings' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Search' })).not.toBeInTheDocument();
+    const asked = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(asked.filter((url) => /^\/api\/(home|zoom-meetings|search|highlights|meetings\/?$)/.test(url))).toEqual([]);
   });
 });
 

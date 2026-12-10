@@ -10,7 +10,6 @@ import { ToastProvider } from './contexts/ToastContext';
 import { SharedIssueProvider } from './contexts/SharedIssueContext';
 import { VerticalProvider } from './contexts/VerticalContext';
 import { ServerSettingsProvider } from './contexts/ServerSettingsContext';
-import { DemoDataProvider } from './hooks/useDemoData';
 import ErrorBoundary from './components/ErrorBoundary';
 import AppShell from './components/AppShell';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -20,14 +19,10 @@ import LoadingSpinner from './components/ui/LoadingSpinner';
 // Views
 import AuthView from './views/AuthView';
 import HomeView from './views/HomeView';
-import MeetingsListView from './views/MeetingsListView';
-import MeetingDetailView from './views/MeetingDetailView';
 import ArloMeetingView from './views/ArloMeetingView';
 import MeetingRecordView from './views/MeetingRecordView';
 import SettingsView from './views/SettingsView';
 import GuestNoMeetingView from './views/GuestNoMeetingView';
-import SearchResultsView from './views/SearchResultsView';
-import UpcomingMeetingsView from './views/UpcomingMeetingsView';
 import LandingPageView from './views/LandingPageView';
 import OnboardingView from './views/OnboardingView';
 import OAuthErrorView from './views/OAuthErrorView';
@@ -139,7 +134,6 @@ function App() {
         <AuthProvider>
           <ServerSettingsProvider>
             <VerticalProvider>
-              <DemoDataProvider>
                   <MeetingProvider>
                   {/* The signed-in person's connected accounts (GitHub); hears of a change on the meeting's socket */}
                   <ConnectorsProvider>
@@ -175,14 +169,10 @@ function App() {
                         </ProtectedRoute>
                       }>
                         <Route path="/home" element={<HomeView />} />
-                        <Route path="/meetings" element={<MeetingsListView />} />
-                        <Route path="/meetings/:id" element={<MeetingDetailView />} />
                         {/* In a meeting: the single-action Arlo screens and the meeting record */}
                         <Route path="/meeting/:id" element={<ArloMeetingView />} />
                         <Route path="/meeting/:id/record" element={<MeetingRecordView />} />
-                        <Route path="/search" element={<SearchResultsView />} />
                         <Route path="/settings" element={<SettingsView />} />
-                        <Route path="/upcoming" element={<UpcomingMeetingsView />} />
                       </Route>
 
                       {/* 404 */}
@@ -195,7 +185,6 @@ function App() {
                   </ArloProvider>
                   </ConnectorsProvider>
                   </MeetingProvider>
-              </DemoDataProvider>
             </VerticalProvider>
           </ServerSettingsProvider>
         </AuthProvider>

@@ -59,7 +59,7 @@ describe('collaborateRedirect: in Collaborate the only screen is the meeting\'s 
   });
 
   test('every other route goes to it, by who is signed in', () => {
-    for (const pathname of ['/settings', '/home', '/meetings', '/meetings/5', '/search', '/upcoming', '/welcome',
+    for (const pathname of ['/settings', '/home', '/welcome',
       '/meeting/M%201%3D%3D/record', '/guest-meeting/x/record', '/guest', '/nowhere', '/meeting', '/meeting/']) {
       expect(at(pathname)).toBe('/meeting/M%201%3D%3D');
       expect(at(pathname, { isAuthenticated: false })).toBe('/guest-meeting/M%201%3D%3D');

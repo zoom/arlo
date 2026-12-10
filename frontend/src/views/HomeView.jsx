@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Mic,
@@ -24,11 +24,9 @@ import { useArlo } from '../contexts/ArloContext';
 import { useVertical } from '../contexts/VerticalContext';
 import { useServerSettings } from '../contexts/ServerSettingsContext';
 import { useZoomSdk } from '../contexts/ZoomSdkContext';
-import { useDemoData } from '../hooks/useDemoData';
 import Card from '../components/ui/Card';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
-import LoadingSpinner from '../components/ui/LoadingSpinner';
 import './HomeView.css';
 
 // =============================================================================
@@ -172,84 +170,23 @@ function DemoHome() {
   );
 }
 
-/** Home when meetings are stored: the existing dashboard. */
+/**
+ * Home when the deployment does not run in demo mode: the dashboard of the
+ * chosen vertical, filled with example data that ships with this file.
+ * Nothing here is fetched or stored, and no row leads anywhere.
+ */
 function StoredHome() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { meetingId, rtmsActive } = useMeeting();
   const { afterNotesMeetingId } = useArlo();
   const { verticalId, vertical } = useVertical();
-  const { showMeetingHistory } = useServerSettings();
-  const { showDemoData } = useDemoData();
-  const [highlights, setHighlights] = useState([]);
-  const [reminders, setReminders] = useState([]);
-  const [upcomingMeetings, setUpcomingMeetings] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [actionItems, setActionItems] = useState(mockActionItems);
-
-  useEffect(() => {
-    async function fetchHomeData() {
-      try {
-        const [highlightsRes, remindersRes, upcomingRes] = await Promise.allSettled([
-          fetch('/api/home/highlights', { credentials: 'include' }),
-          fetch('/api/home/reminders', { credentials: 'include' }),
-          fetch('/api/zoom-meetings', { credentials: 'include' }),
-        ]);
-
-        if (highlightsRes.status === 'fulfilled' && highlightsRes.value.ok) {
-          const data = await highlightsRes.value.json();
-          setHighlights(data.highlights || []);
-        }
-
-        if (remindersRes.status === 'fulfilled' && remindersRes.value.ok) {
-          const data = await remindersRes.value.json();
-          setReminders(data.reminders || []);
-        }
-
-        if (upcomingRes.status === 'fulfilled' && upcomingRes.value.ok) {
-          const data = await upcomingRes.value.json();
-          setUpcomingMeetings((data.meetings || []).slice(0, 3));
-        }
-      } catch {
-        // Fetch failed — keep empty defaults
-      } finally {
-        setLoading(false);
-      }
-    }
-    fetchHomeData();
-  }, []);
 
   const handleGoToMeeting = () => {
     if (meetingId) {
       navigate(`/meeting/${encodeURIComponent(meetingId)}`);
     }
-  };
-
-  const toggleUpcomingAutoOpen = useCallback(async (id) => {
-    const meeting = upcomingMeetings.find((m) => m.id === id);
-    if (!meeting) return;
-    const wasEnabled = meeting.autoOpenEnabled;
-    setUpcomingMeetings((prev) =>
-      prev.map((m) => (m.id === id ? { ...m, autoOpenEnabled: !m.autoOpenEnabled } : m))
-    );
-    try {
-      await fetch(`/api/zoom-meetings/${id}/auto-open`, {
-        method: wasEnabled ? 'DELETE' : 'POST',
-        credentials: 'include',
-      });
-    } catch {
-      // keep optimistic state in mock mode
-    }
-  }, [upcomingMeetings]);
-
-  const formatUpcomingTime = (dateStr, duration) => {
-    const date = new Date(dateStr);
-    const dayName = date.toLocaleDateString('en-US', { weekday: 'short' });
-    const monthDay = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    const startTime = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
-    const endDate = new Date(date.getTime() + duration * 60000);
-    const endTime = endDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
-    return `${dayName}, ${monthDay} · ${startTime} – ${endTime}`;
   };
 
   const toggleActionItem = (id) => {
@@ -260,15 +197,6 @@ function StoredHome() {
     );
   };
 
-  if (loading) {
-    return (
-      <div className="home-loading">
-        <LoadingSpinner />
-      </div>
-    );
-  }
-
-  const hasContent = highlights.length > 0 || reminders.length > 0;
   const showMeetingInProgress = meetingId && !rtmsActive;
   const firstName = user?.displayName?.split(' ')[0];
 
@@ -276,25 +204,15 @@ function StoredHome() {
   const renderVerticalDashboard = () => {
     switch (verticalId) {
       case 'legal':
-        return <LegalDashboard data={showDemoData ? mockLegalData : null} navigate={navigate} />;
+        return <LegalDashboard data={mockLegalData} />;
       case 'healthcare':
-        return <HealthcareDashboard data={showDemoData ? mockHealthcareData : null} navigate={navigate} />;
+        return <HealthcareDashboard data={mockHealthcareData} />;
       case 'sales':
-        return <SalesDashboard data={showDemoData ? mockSalesData : null} navigate={navigate} />;
+        return <SalesDashboard data={mockSalesData} />;
       case 'support':
-        return <SupportDashboard data={showDemoData ? mockSupportData : null} navigate={navigate} />;
+        return <SupportDashboard data={mockSupportData} />;
       default:
-        return (
-          <GeneralDashboard
-            hasContent={hasContent}
-            highlights={highlights}
-            reminders={reminders}
-            actionItems={showDemoData ? actionItems : []}
-            toggleActionItem={toggleActionItem}
-            navigate={navigate}
-            showDemoData={showDemoData}
-          />
-        );
+        return <GeneralDashboard actionItems={actionItems} toggleActionItem={toggleActionItem} />;
     }
   };
 
@@ -339,66 +257,8 @@ function StoredHome() {
         </Card>
       )}
 
-      {/* Upcoming Meetings - shown for all verticals */}
-      {upcomingMeetings.length > 0 && (
-        <section className="home-section">
-          <div className="home-upcoming-header">
-            <h2 className="text-serif home-section-title">Upcoming meetings</h2>
-            <button
-              onClick={() => navigate('/upcoming')}
-              className="text-sans home-upcoming-view-all"
-            >
-              View all
-            </button>
-          </div>
-          <div className="home-cards">
-            {upcomingMeetings.map((meeting) => (
-              <Card key={meeting.id} className="home-upcoming-card">
-                <div className="home-upcoming-card-inner">
-                  <div className="home-upcoming-card-content">
-                    <div className="home-upcoming-title-row">
-                      <p className="text-serif text-sm font-medium home-upcoming-title">
-                        {meeting.title}
-                      </p>
-                      {meeting.autoOpenEnabled && (
-                        <Badge className="home-upcoming-badge">Auto-open</Badge>
-                      )}
-                    </div>
-                    <p className="text-sans text-xs text-muted">
-                      {formatUpcomingTime(meeting.date, meeting.duration)}
-                    </p>
-                  </div>
-                  <div className="home-upcoming-toggle-col">
-                    <label className="settings-toggle">
-                      <input
-                        type="checkbox"
-                        checked={meeting.autoOpenEnabled}
-                        onChange={() => toggleUpcomingAutoOpen(meeting.id)}
-                      />
-                      <span className="settings-toggle-track" />
-                      <span className="settings-toggle-thumb" />
-                    </label>
-                    <span className="text-sans home-upcoming-toggle-label">Auto-open</span>
-                  </div>
-                </div>
-              </Card>
-            ))}
-          </div>
-        </section>
-      )}
-
       {/* Vertical-specific content */}
       {renderVerticalDashboard()}
-
-      {showMeetingHistory && (
-        <Button
-          variant="outline"
-          onClick={() => navigate('/meetings')}
-          className="home-view-all-btn"
-        >
-          View all meetings
-        </Button>
-      )}
     </div>
   );
 }
@@ -406,7 +266,7 @@ function StoredHome() {
 // =============================================================================
 // LEGAL DASHBOARD
 // =============================================================================
-function LegalDashboard({ data, navigate }) {
+function LegalDashboard({ data }) {
   if (!data) {
     return (
       <div className="home-empty">
@@ -498,7 +358,7 @@ function LegalDashboard({ data, navigate }) {
 // =============================================================================
 // HEALTHCARE DASHBOARD
 // =============================================================================
-function HealthcareDashboard({ data, navigate }) {
+function HealthcareDashboard({ data }) {
   if (!data) {
     return (
       <div className="home-empty">
@@ -591,7 +451,7 @@ function HealthcareDashboard({ data, navigate }) {
 // =============================================================================
 // SALES DASHBOARD
 // =============================================================================
-function SalesDashboard({ data, navigate }) {
+function SalesDashboard({ data }) {
   if (!data) {
     return (
       <div className="home-empty">
@@ -687,7 +547,7 @@ function SalesDashboard({ data, navigate }) {
 // =============================================================================
 // SUPPORT DASHBOARD
 // =============================================================================
-function SupportDashboard({ data, navigate }) {
+function SupportDashboard({ data }) {
   const getSentimentIcon = (sentiment) => {
     switch (sentiment) {
       case 'positive': return <Smile size={16} className="sentiment-positive" />;
@@ -790,54 +650,40 @@ function SupportDashboard({ data, navigate }) {
 // =============================================================================
 // GENERAL (NOTES) DASHBOARD
 // =============================================================================
-function GeneralDashboard({ hasContent, highlights, reminders, actionItems, toggleActionItem, navigate, showDemoData }) {
-  const hasRealContent = hasContent || highlights.length > 0 || reminders.length > 0;
-
-  if (!hasRealContent && !showDemoData) {
-    return (
-      <div className="home-empty">
-        <Mic size={32} className="text-muted" style={{ opacity: 0.5 }} />
-        <p className="text-serif text-muted">No meetings yet this week.</p>
-        <p className="text-muted text-sm">Start a Zoom meeting with Arlo to see highlights here.</p>
-      </div>
-    );
-  }
-
+function GeneralDashboard({ actionItems, toggleActionItem }) {
   return (
     <>
-      {/* Weekly Digest - only show with demo data */}
-      {showDemoData && (
-        <section className="home-section">
-          <h2 className="text-serif home-section-title">Your week in review</h2>
-          <Card>
-            <div className="home-digest-card">
-              <div className="home-digest-stats">
-                <div>
-                  <div className="home-digest-stat-number">{mockWeeklyDigest.meetingCount}</div>
-                  <p className="home-digest-stat-label">Meetings</p>
-                </div>
-                <div>
-                  <div className="home-digest-stat-number">{mockWeeklyDigest.totalTime}</div>
-                  <p className="home-digest-stat-label">Total time</p>
-                </div>
-              </div>
-
+      {/* Weekly Digest */}
+      <section className="home-section">
+        <h2 className="text-serif home-section-title">Your week in review</h2>
+        <Card>
+          <div className="home-digest-card">
+            <div className="home-digest-stats">
               <div>
-                <p className="home-topics-label">Top topics</p>
-                <div className="home-topics-row">
-                  {mockWeeklyDigest.topTopics.map((topic, i) => (
-                    <Badge key={i} variant="default">{topic}</Badge>
-                  ))}
-                </div>
+                <div className="home-digest-stat-number">{mockWeeklyDigest.meetingCount}</div>
+                <p className="home-digest-stat-label">Meetings</p>
               </div>
-
-              <p className="text-serif text-sm text-muted home-digest-summary">
-                {mockWeeklyDigest.summary}
-              </p>
+              <div>
+                <div className="home-digest-stat-number">{mockWeeklyDigest.totalTime}</div>
+                <p className="home-digest-stat-label">Total time</p>
+              </div>
             </div>
-          </Card>
-        </section>
-      )}
+
+            <div>
+              <p className="home-topics-label">Top topics</p>
+              <div className="home-topics-row">
+                {mockWeeklyDigest.topTopics.map((topic, i) => (
+                  <Badge key={i} variant="default">{topic}</Badge>
+                ))}
+              </div>
+            </div>
+
+            <p className="text-serif text-sm text-muted home-digest-summary">
+              {mockWeeklyDigest.summary}
+            </p>
+          </div>
+        </Card>
+      </section>
 
       {/* Action Items - only show if there are items */}
       {actionItems.length > 0 && (
@@ -865,12 +711,7 @@ function GeneralDashboard({ hasContent, highlights, reminders, actionItems, togg
                           </>
                         )}
                         <span>&bull;</span>
-                        <button
-                          className="home-action-meeting-link"
-                          onClick={() => navigate(`/meetings/${item.meetingId}`)}
-                        >
-                          {item.meeting}
-                        </button>
+                        <span>{item.meeting}</span>
                       </div>
                     </div>
                   </div>
@@ -881,60 +722,24 @@ function GeneralDashboard({ hasContent, highlights, reminders, actionItems, togg
         </section>
       )}
 
-      {/* Recurring Topics - only show with demo data */}
-      {showDemoData && (
-        <section className="home-section">
-          <h2 className="text-serif home-section-title">Recurring topics</h2>
-          <Card>
-            <div className="home-recurring-inner">
-              <p className="text-sans text-xs text-muted">
-                Topics mentioned in 2+ meetings this week
-              </p>
-              <div className="home-recurring-badges">
-                {mockRecurringTopics.map((topic, i) => (
-                  <Badge key={i} variant="outline" className="home-recurring-badge">
-                    {topic}
-                  </Badge>
-                ))}
-              </div>
+      {/* Recurring Topics */}
+      <section className="home-section">
+        <h2 className="text-serif home-section-title">Recurring topics</h2>
+        <Card>
+          <div className="home-recurring-inner">
+            <p className="text-sans text-xs text-muted">
+              Topics mentioned in 2+ meetings this week
+            </p>
+            <div className="home-recurring-badges">
+              {mockRecurringTopics.map((topic, i) => (
+                <Badge key={i} variant="outline" className="home-recurring-badge">
+                  {topic}
+                </Badge>
+              ))}
             </div>
-          </Card>
-        </section>
-      )}
-
-      {/* Existing highlights */}
-      {highlights.length > 0 && (
-        <section className="home-section">
-          <h2 className="text-serif home-section-title">This week's highlights</h2>
-          <div className="home-cards">
-            {highlights.map((h, i) => (
-              <Card key={i} className="home-highlight-card" onClick={() => h.meetingId && navigate(`/meetings/${h.meetingId}`)}>
-                <div className="home-card-inner">
-                  <h4 className="text-serif font-medium">{h.title}</h4>
-                  <p className="text-muted text-sm">{h.snippet}</p>
-                </div>
-              </Card>
-            ))}
           </div>
-        </section>
-      )}
-
-      {/* Existing reminders */}
-      {reminders.length > 0 && (
-        <section className="home-section">
-          <h2 className="text-serif home-section-title">Reminders from yesterday</h2>
-          <div className="home-cards">
-            {reminders.map((r, i) => (
-              <Card key={i} className="home-reminder-card">
-                <div className="home-card-inner">
-                  <p className="text-serif text-sm">{r.task}</p>
-                  {r.owner && <p className="text-muted text-xs">Owner: {r.owner}</p>}
-                </div>
-              </Card>
-            ))}
-          </div>
-        </section>
-      )}
+        </Card>
+      </section>
     </>
   );
 }

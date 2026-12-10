@@ -4,17 +4,9 @@ import { useAuth } from './AuthContext';
 const ServerSettingsContext = createContext();
 
 /**
- * Default feature flags for demo mode
+ * The feature flags the panel reads, as they stand until the server answers
  */
 const defaultFeatures = {
-  liveTranscription: true,
-  realtimeAISuggestions: true,
-  demoData: true,
-  meetingHistory: false,
-  search: false,
-  upcomingMeetings: false,
-  autoOpen: false,
-  aiChat: false,
   autoStart: false,
   ownStream: false,
   // The deployment's GitHub repository ("owner/name"), where Arlo opens an issue; none by default
@@ -29,12 +21,9 @@ const defaultFeatures = {
 export function ServerSettingsProvider({ children }) {
   const [settings, setSettings] = useState({
     demoMode: true, // Default to demo mode
-    meetingPersistenceEnabled: false,
     features: defaultFeatures,
-    privacyNotice: '',
     // Whether a general question may be looked up on the web on this deployment; off by default
     webSearch: false,
-    loaded: false,
   });
 
   // Read again when someone signs in or out: the server tells the
@@ -57,17 +46,13 @@ export function ServerSettingsProvider({ children }) {
           if (cancelled) return;
           setSettings({
             demoMode: data.demoMode ?? true,
-            meetingPersistenceEnabled: data.meetingPersistenceEnabled ?? false,
             features: { ...defaultFeatures, ...(data.features || {}) },
-            privacyNotice: data.privacyNotice ?? '',
             // Only the server's own `true` says that web search is on
             webSearch: data.webSearch === true,
-            loaded: true,
           });
         }
       } catch {
-        // Use defaults if fetch fails
-        if (!cancelled) setSettings(prev => ({ ...prev, loaded: true }));
+        // The defaults stand if the fetch fails
       }
     }
     fetchSettings();
@@ -76,12 +61,6 @@ export function ServerSettingsProvider({ children }) {
 
   const contextValue = useMemo(() => ({
     ...settings,
-    // Helper to check if meeting history feature should be shown
-    showMeetingHistory: settings.features?.meetingHistory ?? false,
-    // Helper to check if search is available
-    showSearch: settings.features?.search ?? false,
-    // Helper to check if upcoming meetings is available
-    showUpcomingMeetings: settings.features?.upcomingMeetings ?? false,
     // The deployment allows Arlo to request transcription when it is opened
     autoStartAvailable: settings.features?.autoStart === true,
     // The deployment offers "Take notes yourself" (a second stream in one meeting)

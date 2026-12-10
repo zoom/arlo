@@ -20,14 +20,14 @@ describe('watchForSessionLoss', () => {
 
   test('a 401 from an API call reports that the session is gone', async () => {
     install(respond(401));
-    const res = await fetch('/api/ai/summary-live', { method: 'POST' });
+    const res = await fetch('/api/tokens', { method: 'POST' });
     expect(res.status).toBe(401); // the caller still gets its response
     expect(onLost).toHaveBeenCalledTimes(1);
   });
 
   test('a burst of failing calls reports once', async () => {
     install(respond(401));
-    await Promise.all([fetch('/api/ai/suggest'), fetch('/api/preferences'), fetch('/api/highlights')]);
+    await Promise.all([fetch('/api/tokens'), fetch('/api/preferences'), fetch('/api/rtms/status')]);
     expect(onLost).toHaveBeenCalledTimes(1);
   });
 
@@ -44,7 +44,7 @@ describe('watchForSessionLoss', () => {
 
   test.each([200, 403, 404, 429, 500])('status %i is not a lost session', async (status) => {
     install(respond(status));
-    await fetch('/api/ai/suggest');
+    await fetch('/api/tokens');
     expect(onLost).not.toHaveBeenCalled();
   });
 
@@ -56,7 +56,7 @@ describe('watchForSessionLoss', () => {
 
   test('network errors still reach the caller', async () => {
     install(async () => { throw new TypeError('Failed to fetch'); });
-    await expect(fetch('/api/ai/suggest')).rejects.toThrow('Failed to fetch');
+    await expect(fetch('/api/tokens')).rejects.toThrow('Failed to fetch');
     expect(onLost).not.toHaveBeenCalled();
   });
 
@@ -66,7 +66,7 @@ describe('watchForSessionLoss', () => {
     stop();
     stop = null;
     expect(globalThis.fetch).not.toBe(patched);
-    await fetch('/api/ai/suggest');
+    await fetch('/api/tokens');
     expect(onLost).not.toHaveBeenCalled();
   });
 });

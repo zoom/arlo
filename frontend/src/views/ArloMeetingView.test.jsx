@@ -874,19 +874,23 @@ describe('focus', () => {
   });
 
   test('is never taken from an input the user is typing in that stays mounted', async () => {
-    await openArlo({
-      routes: { '/api/auth/settings': () => json({ demoMode: false, features: { search: true, meetingHistory: true } }) },
-    });
+    await openArlo();
     await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' });
-    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
-    const search = screen.getByPlaceholderText('Search meetings...');
-    await userEvent.type(search, 'bud');
+    // An input outside the Arlo screen, which the change of screen does not unmount
+    const outside = document.createElement('input');
+    outside.setAttribute('aria-label', 'Outside the screen');
+    document.body.appendChild(outside);
+    try {
+      await userEvent.type(outside, 'bud');
 
-    await send(serverMessage.status('rtms_started'));
-    await send(serverMessage.arloState(OWNER));
-    await screen.findByText('Arlo is in the meeting');
-    expect(search).toHaveFocus();
-    expect(search).toHaveValue('bud');
+      await send(serverMessage.status('rtms_started'));
+      await send(serverMessage.arloState(OWNER));
+      await screen.findByText('Arlo is in the meeting');
+      expect(outside).toHaveFocus();
+      expect(outside).toHaveValue('bud');
+    } finally {
+      outside.remove();
+    }
   });
 });
 

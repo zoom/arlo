@@ -376,11 +376,11 @@ describe('the person stops being signed in', () => {
       '/api/auth/me': () => (sessionValid
         ? json({ user: { id: 'user-1', displayName: 'Ana' } })
         : json({ error: 'Not authenticated' }, 401)),
-      '/api/highlights': () => (sessionValid ? json({}) : json({ error: 'Unauthorized' }, 401)),
+      '/api/preferences': () => (sessionValid ? json({}) : json({ error: 'Unauthorized' }, 401)),
     });
     // The session ends (expiry, deauthorization): the next API call is refused
     sessionValid = false;
-    await act(async () => { await fetch('/api/highlights', { credentials: 'include' }); });
+    await act(async () => { await fetch('/api/preferences', { credentials: 'include' }); });
     await waitFor(() => expect(auth.isAuthenticated).toBe(false));
     await expectNothingHeld();
   });

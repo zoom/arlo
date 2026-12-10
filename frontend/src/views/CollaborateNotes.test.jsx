@@ -507,7 +507,7 @@ describe('while the app runs in Collaborate it stays on the meeting\'s screen, w
 
   test.each([
     ['Settings', '#/settings'], ['Home', '#/home'], ['the meeting record', `#/meeting/${encodeURIComponent('MEETING-1==')}/record`],
-    ['search', '#/search?q=x'],
+    ['a page that is gone', '#/search?q=x'],
     ['an address that is no route', '#/nowhere'],
   ])('%s goes back to the meeting\'s screen', async (name, hash) => {
     await open({ sdk: inCollaborate(), state: { ...OWNER, notesShared: true } });

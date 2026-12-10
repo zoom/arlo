@@ -1072,7 +1072,7 @@ describe('"Arlo did" at the end of the notes', () => {
         '/api/auth/me': () => (sessionValid
           ? json({ user: { id: 'user-1', displayName: 'Ana' } })
           : json({ error: 'Not authenticated' }, 401)),
-        '/api/highlights': () => (sessionValid ? json({}) : json({ error: 'Unauthorized' }, 401)),
+        '/api/preferences': () => (sessionValid ? json({}) : json({ error: 'Unauthorized' }, 401)),
       },
     });
     await waitFor(() => expect(callsTo(fetchMock, 'actions')).not.toHaveLength(0));
@@ -1081,7 +1081,7 @@ describe('"Arlo did" at the end of the notes', () => {
     await waitFor(() => expect(arloDid()).toBeInTheDocument());
 
     sessionValid = false;
-    await act(async () => { await fetch('/api/highlights', { credentials: 'include' }); });
+    await act(async () => { await fetch('/api/preferences', { credentials: 'include' }); });
     await waitFor(() => expect(screen.queryByText(NOTES.summary)).not.toBeInTheDocument());
     expect(arloDid()).not.toBeInTheDocument();
     expect(screen.queryByText('Admitted James from the waiting room · Ben asked')).not.toBeInTheDocument();
