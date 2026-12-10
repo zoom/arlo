@@ -3,12 +3,11 @@ import {
 } from './rtmsMachine';
 
 /**
- * The machine's messages are written for the classic dashboard ("Start
- * transcription here"). The single-action Arlo screens have no Start button
- * and no "transcription": the action there is "Bring Arlo into this meeting",
- * "Ask the host to bring Arlo in" or "Bring Arlo back". This says the same
- * things for those screens. A message that is not listed (Zoom's own reason
- * for refusing a request, for one) is shown as it is.
+ * The machine's messages speak of "transcription" and a Start button. The
+ * Arlo screens have neither: the action there is "Bring Arlo into this
+ * meeting", "Ask the host to bring Arlo in" or "Bring Arlo back". This says
+ * the same things in those words. A message that is not listed (Zoom's own
+ * reason for refusing a request, for one) is shown as it is.
  */
 const ARLO_WORDING = new Map([
   [DENIED_MESSAGE, 'Arlo did not join. The host may have declined the request.'],
@@ -25,75 +24,26 @@ const ARLO_WORDING = new Map([
 ]);
 
 /**
- * What the transcription bar shows for a given state: one place that decides
- * the label, the indicator, the buttons and the message, so the bar renders
- * the same everywhere it appears.
+ * What a screen says about a request for the stream, and whether it may be
+ * made (again):
  *
- * state:     'not-started' | 'requesting' | 'starting' | 'waiting' | 'live' | 'paused'
- * indicator: 'none' | 'spinner' | 'live' | 'paused'
- * actions:   any of 'start' | 'pause' | 'resume' | 'stop', in display order
- *
- * wording:   'arlo' for the single-action Arlo screens (the message only; they
- *            write their own labels). Left out, the classic dashboard's wording.
+ *   message   why a request failed, was declined or ran out, or why the stream
+ *             ended; null when there is nothing to say, and always for a guest
+ *   hint      a line under a request that has waited long on the host
+ *   canStart  whether asking Zoom for the stream is offered now
  */
 export function getTransportView({
-  phase, active, paused, hasContent, waitingLong, secondsLeft, error, guest, wording,
+  phase, active, paused, waitingLong, error, guest,
 }) {
-  const state = paused
-    ? 'paused'
-    : active
-      ? (hasContent ? 'live' : 'waiting')
-      : phase === 'requested'
-        ? 'requesting'
-        : phase === 'starting' ? 'starting' : 'not-started';
-
-  // Guests watch; only people who can control transcription see why a control failed.
-  const said = wording === 'arlo' && error ? (ARLO_WORDING.get(error.message) || error.message) : error?.message;
-  const message = !guest && error ? said : null;
-  const view = { state, indicator: 'none', label: '', hint: null, message, actions: [], startLabel: 'Start Transcription' };
-
-  switch (state) {
-    case 'paused':
-      view.indicator = 'paused';
-      view.label = 'Paused';
-      view.actions = ['resume', 'stop'];
-      break;
-    case 'live':
-    case 'waiting':
-      view.indicator = 'live';
-      view.label = phase === 'interrupted'
-        ? 'Reconnecting…'
-        : (state === 'live' ? 'Transcribing' : 'Waiting for transcript...');
-      view.actions = ['pause', 'stop'];
-      break;
-    case 'requesting':
-      view.indicator = 'spinner';
-      if (waitingLong) {
-        view.label = `Waiting for host approval…${secondsLeft !== null && secondsLeft !== undefined ? ` ${secondsLeft}s` : ''}`;
-        // Zoom does not tell the app when the host allows it, so the user can start again.
-        view.hint = 'Has the host allowed Arlo?';
-        view.actions = ['start'];
-      } else {
-        view.label = 'Requesting transcription…';
-      }
-      break;
-    case 'starting':
-      view.indicator = 'spinner';
-      view.label = 'Starting transcription…';
-      break;
-    default:
-      view.label = guest ? 'Waiting for host to start transcription...' : 'Transcription not started';
-      view.actions = ['start'];
-      // After a denial, an expiry or a stall the app can't tell whether the host has
-      // allowed Arlo since, so it is a plain Start. A failure is "Try again".
-      if (phase === 'failed') view.startLabel = 'Try again';
-      // The stream ended because of a connection problem, not because someone stopped it
-      if (phase === 'stopped' && error?.code === 'stream_fault') view.startLabel = 'Restart Transcription';
+  // Guests watch; only people who can control Arlo see why a control failed
+  if (guest) return { message: null, hint: null, canStart: false };
+  const message = error ? (ARLO_WORDING.get(error.message) || error.message) : null;
+  if (paused || active || phase === 'starting') return { message, hint: null, canStart: false };
+  if (phase === 'requested') {
+    // Zoom does not tell the app when the host allows it, so the user can ask again
+    return waitingLong
+      ? { message, hint: 'Has the host allowed Arlo?', canStart: true }
+      : { message, hint: null, canStart: false };
   }
-
-  if (guest) {
-    view.actions = [];
-    view.hint = null;
-  }
-  return view;
+  return { message, hint: null, canStart: true };
 }

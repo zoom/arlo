@@ -67,8 +67,7 @@ export default function StatusLine({
   const thinkingLabel = typeof thinkingStep === 'string' && thinkingStep.length > 0 ? thinkingStep : THINKING;
   // Why a control failed or the stream ended, in this screen's words
   const { message } = getTransportView({
-    phase: rtmsPhase, active: rtmsActive, paused: rtmsPaused, hasContent: true, error: rtmsError, guest: !canControl,
-    wording: 'arlo',
+    phase: rtmsPhase, active: rtmsActive, paused: rtmsPaused, error: rtmsError, guest: !canControl,
   });
   // Zoom does not say when the host allows Arlo: after a while the owner may ask again
   const mayAskAgain = rtmsPhase === 'requested' && rtmsWaitingLong;

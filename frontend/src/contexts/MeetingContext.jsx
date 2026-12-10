@@ -87,7 +87,6 @@ export function MeetingProvider({ children }) {
   const [ws, setWs] = useState(null);
   const wsRef = useRef(ws);
   wsRef.current = ws;
-  const [viewers, setViewers] = useState(null);
   // The live transcript and join/leave timeline live here, not in a view, so
   // they keep filling while the user is on another screen and survive navigation.
   const [segments, setSegments] = useState([]);
@@ -162,12 +161,10 @@ export function MeetingProvider({ children }) {
     if (typeof id === 'string' && id.length > 0) setArloUnsure({ id });
   }, []);
 
-  const meetingStartTimeRef = useRef(null);
   const autoStartAttemptedRef = useRef(false);
   const titleSentRef = useRef(false);
   const hasBeenActiveRef = useRef(false);
   const statusCheckRef = useRef(false);
-  const titleUserRenamedRef = useRef(false);
   const shouldReconnectRef = useRef(true);
   const startNoticeSentRef = useRef(false);
   const reconnectTimerRef = useRef(null);
@@ -194,7 +191,6 @@ export function MeetingProvider({ children }) {
   // This panel asked Zoom for the stream (a click, or its own restart) and the
   // request has not ended. Known before the stream is confirmed.
   const [startAskedHere, setStartAskedHere] = useState(false);
-  const [voiceState, setVoiceState] = useState({ enabled: false, processing: false });
   // What the server says about this person's own stream: paused (true), running
   // (false), or nothing (null: not an owner, Arlo not here, or not told yet).
   // From `arlo.state` on the socket. A pause made with Zoom's own controls is
@@ -290,7 +286,6 @@ export function MeetingProvider({ children }) {
 
   if (rtmsActive) {
     hasBeenActiveRef.current = true;
-    if (!meetingStartTimeRef.current) meetingStartTimeRef.current = Date.now();
   }
 
   // Clean up when meeting ends (meetingId becomes falsy) and prepare for new meetings
@@ -304,7 +299,6 @@ export function MeetingProvider({ children }) {
           dispatchRtms({ type: 'RESET' });
           setSegments([]);
           setParticipantEvents([]);
-          setViewers(null);
           setMeetingAccess(NO_ACCESS);
           applyVerifiedMeetingId(null);
           // A reconnect that was waiting belongs to the previous meeting
@@ -330,11 +324,9 @@ export function MeetingProvider({ children }) {
       shouldReconnectRef.current = true;
       autoStartAttemptedRef.current = false;
       titleSentRef.current = false;
-      titleUserRenamedRef.current = false;
       hasBeenActiveRef.current = false;
       statusCheckRef.current = false;
       startNoticeSentRef.current = false;
-      meetingStartTimeRef.current = null;
       localActionRef.current = null;
       startedHereRef.current = false;
       setStartAskedHere(false);
@@ -491,10 +483,9 @@ export function MeetingProvider({ children }) {
       return 'refused';
     }
   }, [applyVerifiedMeetingId]);
-  const verifyMeetingAccess = useCallback(async () => (await checkMeetingAccess()) === 'verified', [checkMeetingAccess]);
 
   // `meetingId` here is the server-verified id. The only caller is
-  // connectWebSocket, after verifyMeetingAccess succeeded: no socket exists
+  // connectWebSocket, after the access check succeeded: no socket exists
   // before access is verified, so no message is applied before then either.
   const openSocket = useCallback((meetingId) => {
     // A new socket (another meeting, or a reconnect): the server says it again
@@ -632,9 +623,6 @@ export function MeetingProvider({ children }) {
           // Zoom's webhook says why a request did not start (3 = host denied)
           console.log('RTMS request status from Zoom:', message.data?.status);
           dispatchRtms({ type: 'REQUEST_STATUS', status: message.data?.status });
-          break;
-        case 'meeting.presence':
-          setViewers(message.data);
           break;
         default:
           break;
@@ -907,8 +895,9 @@ export function MeetingProvider({ children }) {
       pausedOnServer: ownPauseOnServer === true,
       startedHere: streamStartedHere || ownStreamLiveOnServer,
       guest: isGuest,
-      voiceEnabled: voiceState.enabled,
-      voiceProcessing: voiceState.processing,
+      // Nothing sets these since the classic dashboard's voice commands went
+      voiceEnabled: false,
+      voiceProcessing: false,
       thinking: arloThinking,
       thinkingStep: arloThinkingStep,
       task: arloTask,
@@ -933,11 +922,6 @@ export function MeetingProvider({ children }) {
       guest: isGuest,
     });
   }, [dynamicIndicatorSupported, rtms.phase, ownPauseOnServer, streamStartedHere, ownStreamLiveOnServer, isGuest]);
-  const reportVoiceState = useCallback((enabled, processing) => {
-    setVoiceState((prev) => (
-      prev.enabled === enabled && prev.processing === processing ? prev : { enabled, processing }
-    ));
-  }, []);
 
   // Denied / failed / unconfirmed requests are shown, not swallowed.
   useEffect(() => {
@@ -1281,7 +1265,7 @@ export function MeetingProvider({ children }) {
   useEffect(() => {
     const topic = meetingContext?.meetingTopic;
     const meetingNumber = meetingContext?.meetingID;
-    if (!rtmsActive || !meetingId || !verifiedMeetingId || !topic || titleSentRef.current || titleUserRenamedRef.current) return;
+    if (!rtmsActive || !meetingId || !verifiedMeetingId || !topic || titleSentRef.current) return;
     titleSentRef.current = true;
 
     let attempts = 0;
@@ -1301,10 +1285,6 @@ export function MeetingProvider({ children }) {
     };
     sendTitle();
   }, [rtmsActive, meetingId, verifiedMeetingId, meetingContext?.meetingTopic, meetingContext?.meetingID]);
-
-  const setTitleUserRenamed = useCallback(() => {
-    titleUserRenamedRef.current = true;
-  }, []);
 
   // The render between Zoom reporting another meeting and the reset above:
   // the previous meeting's transcript and state are already not shown.
@@ -1331,9 +1311,6 @@ export function MeetingProvider({ children }) {
     switchingMeeting,
     leftMeeting,
     meetingEnded: shownMeetingEnded,
-    meetingStartTime: meetingStartTimeRef.current,
-    autoStartAttemptedRef,
-    viewers,
     segments: shownSegments,
     participantEvents: shownParticipantEvents,
     setRecordRetained,
@@ -1344,7 +1321,6 @@ export function MeetingProvider({ children }) {
     reportArloDid,
     reportArloUnsure,
     meetingAccess,
-    verifyMeetingAccess,
     startRTMS,
     stopRTMS,
     pauseRTMS,
@@ -1354,10 +1330,7 @@ export function MeetingProvider({ children }) {
     apiActionLoading,
     apiActionError,
     connectWebSocket,
-    setWs,
-    setTitleUserRenamed,
-    reportVoiceState,
-  }), [reportVoiceState, reportArloDid, reportArloUnsure, rtmsActive, rtmsPaused, rtmsLoading, rtms.phase, rtms.error, rtms.waitingLong, rtmsRequestExpiresAt, ws, meetingId, verifiedMeetingId, startAskedHere, lastMeetingId, switchingMeeting, leftMeeting, shownMeetingEnded, viewers, shownSegments, shownParticipantEvents, meetingAccess, verifyMeetingAccess, startRTMS, stopRTMS, pauseRTMS, resumeRTMS, startRTMSViaAPI, stopRTMSViaAPI, apiActionLoading, apiActionError, connectWebSocket, setWs, setTitleUserRenamed]);
+  }), [reportArloDid, reportArloUnsure, rtmsActive, rtmsPaused, rtmsLoading, rtms.phase, rtms.error, rtms.waitingLong, rtmsRequestExpiresAt, ws, meetingId, verifiedMeetingId, startAskedHere, lastMeetingId, switchingMeeting, leftMeeting, shownMeetingEnded, shownSegments, shownParticipantEvents, meetingAccess, startRTMS, stopRTMS, pauseRTMS, resumeRTMS, startRTMSViaAPI, stopRTMSViaAPI, apiActionLoading, apiActionError, connectWebSocket]);
 
   return (
     <MeetingContext.Provider value={contextValue}>

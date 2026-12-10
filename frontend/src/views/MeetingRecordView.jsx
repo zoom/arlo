@@ -9,7 +9,6 @@ import MeetingAccessNotice from '../components/MeetingAccessNotice';
 import LoadingSpinner from '../components/ui/LoadingSpinner';
 import TranscriptTimeline, { buildTimeline } from '../components/meeting/TranscriptTimeline';
 // The timeline's own styles (transcript lines and events) live with the classic view
-import './InMeetingView.css';
 import './ArloMeetingView.css';
 import './MeetingRecordView.css';
 

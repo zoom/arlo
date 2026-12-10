@@ -239,8 +239,7 @@ export default function ArloMeetingView({ isGuestMode = false }) {
 
   // Why a request failed, was declined or ran out, in these screens' words
   const transport = getTransportView({
-    phase: rtmsPhase, active: false, paused: false, waitingLong: rtmsWaitingLong, secondsLeft, error: rtmsError, guest,
-    wording: 'arlo',
+    phase: rtmsPhase, active: false, paused: false, waitingLong: rtmsWaitingLong, error: rtmsError, guest,
   });
 
   let content;
@@ -317,7 +316,7 @@ export default function ArloMeetingView({ isGuestMode = false }) {
             </span>
           </div>
           {transport.hint && <p className="arlo-muted">{transport.hint}</p>}
-          {transport.actions.includes('start') && (
+          {transport.canStart && (
             <Button variant="outline" size="sm" onClick={askForArlo}>Try again</Button>
           )}
           {transport.message && <p className="arlo-error" role="alert">{transport.message}</p>}
@@ -376,7 +375,7 @@ export default function ArloMeetingView({ isGuestMode = false }) {
         secondsLeft,
         hint: ownProgress === 'asking' ? transport.hint : null,
         // Zoom does not say when the host allows Arlo: after a while they may ask again
-        mayAskAgain: ownProgress === 'asking' && transport.actions.includes('start'),
+        mayAskAgain: ownProgress === 'asking' && transport.canStart,
         message: transport.message,
       };
       content = (
