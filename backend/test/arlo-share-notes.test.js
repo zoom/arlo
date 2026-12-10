@@ -9,8 +9,6 @@ h.setTestEnv({ RTMS_SERVICE_URL: 'http://127.0.0.1:9' });
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const openrouter = require('../src/services/openrouter');
-const { userStore } = require('../src/lib/memoryStore');
-const { generateToken } = require('../src/services/auth');
 const { getNotesEngine } = require('../src/services/notesEngine');
 const { getMeetingStore } = require('../src/storage');
 const { createMemoryMeetingStore } = require('../src/storage/memoryMeetingStore');
@@ -31,8 +29,7 @@ test.after(() => {
   srv.server.close();
 });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
-const status = (meetingId, body) => h.postJson(`${srv.base}/api/rtms/status`, { meetingId, ...body }, internal);
+const { internal, status, person, access, cookies, url, panel, closeAll } = h.meetingKit({ server: () => srv, idPrefix: 'share-notes' });
 const say = (meetingId, text) => h.postJson(
   `${srv.base}/api/rtms/broadcast`,
   { meetingId, streamId: 's1', segment: { seqNo: 1, text, speakerId: '7', speakerLabel: 'Ana', tStartMs: 1000, tEndMs: 1000 } },
@@ -41,23 +38,6 @@ const say = (meetingId, text) => h.postJson(
 const sayMany = async (meetingId, count, word = 'line') => {
   for (let i = 1; i <= count; i += 1) await say(meetingId, `${word} ${i}`);
 };
-
-let people = 0;
-function person(displayName) {
-  people += 1;
-  const zoomUserId = `zoom-share-notes-${people}`;
-  const user = userStore.upsert(zoomUserId, { email: `${zoomUserId}@example.test`, displayName, avatarUrl: null });
-  return { user, zoomUserId, session: `sessionToken=${generateToken({ userId: user.id, zoomUserId })}` };
-}
-async function access(meetingId) {
-  const { cookie } = await h.postJson(
-    `${srv.base}/api/auth/meeting-access`,
-    { appContext: h.makeAppContext(h.meetingPayload({ mid: meetingId })) },
-  );
-  return cookie;
-}
-const cookies = (...parts) => ({ cookie: parts.filter(Boolean).join('; ') });
-const url = (meetingId, path) => `${srv.base}/api/meetings/by-zoom-id/${encodeURIComponent(meetingId)}/arlo/${path}`;
 
 async function call(method, meetingId, path, { headers = {}, body } = {}) {
   const res = await fetch(url(meetingId, path), {
@@ -87,15 +67,9 @@ async function meetingWith(meetingId) {
   };
 }
 
-const panel = async (meetingId, headers) => {
-  const ws = await h.openWs(`${srv.wsBase}?meeting_id=${encodeURIComponent(meetingId)}`, headers);
-  assert.equal(ws.open, true);
-  return ws;
-};
 const notesSent = (ws) => ws.messages.filter((msg) => msg.type === 'notes.updated').map((msg) => msg.data);
 const states = (ws) => ws.messages.filter((msg) => msg.type === 'arlo.state').map((msg) => msg.data);
 const lastState = (ws) => states(ws)[states(ws).length - 1];
-const closeAll = (...panels) => panels.forEach((ws) => ws.socket.close());
 const share = (m, value, headers = m.owner) => call('PUT', m.meetingId, 'settings', { headers, body: { shareNotes: value } });
 const getNotes = (m, headers) => call('GET', m.meetingId, 'notes', { headers });
 

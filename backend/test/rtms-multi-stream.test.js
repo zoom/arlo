@@ -12,14 +12,13 @@ let srv;
 test.before(async () => { srv = await h.startServer(); });
 test.after(() => { srv.server.closeAllConnections?.(); srv.server.close(); });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
+const { internal, status } = h.meetingKit({ server: () => srv });
 // Each stream numbers its own lines from 1, as the rtms service does
 const say = (meetingId, streamId, seqNo, text) => h.postJson(
   `${srv.base}/api/rtms/broadcast`,
   { meetingId, streamId, segment: { seqNo, text, speakerId: '7', speakerLabel: 'Ana', tStartMs: 1000, tEndMs: 1000 } },
   internal,
 );
-const status = (meetingId, body) => h.postJson(`${srv.base}/api/rtms/status`, { meetingId, ...body }, internal);
 const events = (meetingId, streamId, list) => h.postJson(
   `${srv.base}/api/rtms/participant-event`, { meetingId, streamId, events: list }, internal,
 );

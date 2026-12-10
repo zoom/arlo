@@ -31,10 +31,9 @@ router.use((req, res, next) => {
   next();
 });
 const config = require('../config');
-const { requireAuth, optionalAuth, devAuthBypass } = require('../middleware/auth');
+const { requireAuth, devAuthBypass } = require('../middleware/auth');
 const {
   generateSummary,
-  extractActionItems,
   extractSOAPNotes,
   analyzeSentiment,
   extractKeyMoment,
@@ -68,16 +67,20 @@ router.post('/action-items', requireAuth, async (req, res) => {
   });
 });
 
+/** Every route that calls a model answers 503 when the deployment has AI turned off. */
+function requireAi(req, res, next) {
+  if (!config.aiEnabled) {
+    return res.status(503).json({ error: 'AI features are disabled' });
+  }
+  return next();
+}
+
 /**
  * POST /api/ai/extract-soap
  * Extract SOAP notes from healthcare transcript - AVAILABLE in demo mode
  */
-router.post('/extract-soap', requireAuth, async (req, res) => {
+router.post('/extract-soap', requireAuth, requireAi, async (req, res) => {
   const { transcript, currentSoap } = req.body;
-
-  if (!config.aiEnabled) {
-    return res.status(503).json({ error: 'AI features are disabled' });
-  }
 
   if (!transcript) {
     return res.status(400).json({ error: 'transcript is required' });
@@ -122,7 +125,7 @@ router.post('/generate-title', requireAuth, async (req, res) => {
 // can stub the LLM call.
 const openrouterService = require('../services/openrouter');
 const MAX_QUESTION_CHARS = 1000;
-const RATE_LIMITED_MESSAGE = 'The free AI models are rate limited right now. Try again in a minute.';
+const { RATE_LIMITED_MESSAGE } = openrouterService;
 const MAX_TITLE_CHARS = 200;
 const isText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 
@@ -130,12 +133,9 @@ const isText = (value, max) => typeof value === 'string' && value.trim().length 
  * POST /api/ai/ask-live
  * Answer a question about the live transcript (voice "Hey Arlo, ..." questions).
  */
-router.post('/ask-live', requireAuth, async (req, res) => {
+router.post('/ask-live', requireAuth, requireAi, async (req, res) => {
   // Which model answers is the deployment's own setting: nothing in a request chooses it
   const { question, transcript } = req.body || {};
-  if (!config.aiEnabled) {
-    return res.status(503).json({ error: 'AI features are disabled' });
-  }
   if (!isText(question, MAX_QUESTION_CHARS) || !isText(transcript, MAX_AI_BODY_CHARS)) {
     return res.status(400).json({ error: 'question and transcript are required' });
   }
@@ -156,11 +156,8 @@ router.post('/ask-live', requireAuth, async (req, res) => {
  * POST /api/ai/title-live
  * Suggest a meeting title from the live transcript.
  */
-router.post('/title-live', requireAuth, async (req, res) => {
+router.post('/title-live', requireAuth, requireAi, async (req, res) => {
   const { transcript, currentTitle } = req.body || {};
-  if (!config.aiEnabled) {
-    return res.status(503).json({ error: 'AI features are disabled' });
-  }
   if (!isText(transcript, MAX_AI_BODY_CHARS)) {
     return res.status(400).json({ error: 'transcript is required' });
   }
@@ -185,12 +182,8 @@ const suggestRateLimit = new Map();
  * POST /api/ai/suggest
  * Get real-time AI suggestions - AVAILABLE in demo mode
  */
-router.post('/suggest', requireAuth, async (req, res) => {
+router.post('/suggest', requireAuth, requireAi, async (req, res) => {
   const { meetingId, recentTranscript } = req.body;
-
-  if (!config.aiEnabled) {
-    return res.status(503).json({ error: 'AI features are disabled' });
-  }
 
   if (!recentTranscript) {
     return res.status(400).json({ error: 'recentTranscript is required' });
@@ -234,12 +227,8 @@ router.get('/status', (req, res) => {
  * POST /api/ai/sentiment
  * Analyze sentiment - AVAILABLE in demo mode
  */
-router.post('/sentiment', requireAuth, async (req, res) => {
+router.post('/sentiment', requireAuth, requireAi, async (req, res) => {
   const { text } = req.body;
-
-  if (!config.aiEnabled) {
-    return res.status(503).json({ error: 'AI features are disabled' });
-  }
 
   if (!text || typeof text !== 'string' || text.trim().length === 0) {
     return res.status(400).json({ error: 'text is required' });
@@ -258,12 +247,8 @@ router.post('/sentiment', requireAuth, async (req, res) => {
  * POST /api/ai/summary-live
  * Generate summary from provided transcript - AVAILABLE in demo mode
  */
-router.post('/summary-live', requireAuth, async (req, res) => {
+router.post('/summary-live', requireAuth, requireAi, async (req, res) => {
   const { transcript, title } = req.body;
-
-  if (!config.aiEnabled) {
-    return res.status(503).json({ error: 'AI features are disabled' });
-  }
 
   if (!transcript || typeof transcript !== 'string' || transcript.trim().length < 50) {
     return res.status(400).json({ error: 'transcript is required (min 50 chars)' });
@@ -287,12 +272,8 @@ router.post('/summary-live', requireAuth, async (req, res) => {
  * POST /api/ai/key-moment
  * Detect key moments - AVAILABLE in demo mode
  */
-router.post('/key-moment', requireAuth, async (req, res) => {
+router.post('/key-moment', requireAuth, requireAi, async (req, res) => {
   const { text } = req.body;
-
-  if (!config.aiEnabled) {
-    return res.status(503).json({ error: 'AI features are disabled' });
-  }
 
   if (!text || typeof text !== 'string' || text.trim().length < 10) {
     return res.status(400).json({ error: 'text is required (min 10 chars)' });

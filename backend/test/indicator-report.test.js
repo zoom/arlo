@@ -9,8 +9,6 @@ h.setTestEnv({ RTMS_SERVICE_URL: 'http://127.0.0.1:9' });
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { userStore } = require('../src/lib/memoryStore');
-const { generateToken } = require('../src/services/auth');
 const sockets = require('../src/services/websocket');
 const {
   readIndicatorReport, indicatorLogLine, takeIndicatorReport, MAX_EVENTS, CAP_EVENTS, CAP_WINDOW_MS,
@@ -210,31 +208,10 @@ let srv;
 test.before(async () => { srv = await h.startServer(); });
 test.after(() => { srv.server.closeAllConnections?.(); srv.server.close(); });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
-let people = 0;
-function person(displayName) {
-  people += 1;
-  const zoomUserId = `zoom-indicator-report-${people}`;
-  const user = userStore.upsert(zoomUserId, { email: `${zoomUserId}@example.test`, displayName, avatarUrl: null });
-  return { user, zoomUserId, session: `sessionToken=${generateToken({ userId: user.id, zoomUserId })}` };
-}
-async function access(meetingId, session) {
-  const { cookie } = await h.postJson(
-    `${srv.base}/api/auth/meeting-access`,
-    { appContext: h.makeAppContext(h.meetingPayload({ mid: meetingId })) },
-    session ? { cookie: session } : {},
-  );
-  return cookie;
-}
-const cookies = (...parts) => ({ cookie: parts.filter(Boolean).join('; ') });
+const { internal, person, access, cookies, panel } = h.meetingKit({ server: () => srv, idPrefix: 'indicator-report' });
 const started = (meetingId, operatorId) => h.postJson(
   `${srv.base}/api/rtms/status`, { meetingId, status: 'rtms_started', streamId: `s-${meetingId}`, operatorId }, internal,
 );
-const panel = async (meetingId, headers) => {
-  const ws = await h.openWs(`${srv.wsBase}?meeting_id=${encodeURIComponent(meetingId)}`, headers);
-  assert.equal(ws.open, true);
-  return ws;
-};
 const report = (ws, payload) => ws.socket.send(JSON.stringify({ type: 'arlo.indicator.report', payload }));
 
 test('through a socket: an owner\'s report is one line per event; a participant\'s, a guest\'s and another meeting\'s owner\'s are none', async () => {

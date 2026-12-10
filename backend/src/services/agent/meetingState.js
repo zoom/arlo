@@ -38,6 +38,8 @@
  * Pure: no store, no clock of its own, nothing logged, and it never throws.
  */
 
+const { isPlainObject } = require('../../lib/shape');
+
 // What an owner's panel may say is running on it (the same four as STATE_KEYS in services/agent/hands.js)
 const PANEL_FACTS = Object.freeze(['collaborate', 'sharingScreen', 'sharingArlo', 'timerRunning']);
 // The last thing Arlo did counts for this long
@@ -108,7 +110,6 @@ function isStateLine(value) {
   return FIXED_LINES.has(value) || LAST_LINE.test(value);
 }
 
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const isTime = (value) => typeof value === 'number' && Number.isFinite(value);
 

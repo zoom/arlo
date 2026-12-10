@@ -52,13 +52,6 @@
   letter-spacing: 0.02em;
 }
 
-.meeting-summary-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted-foreground);
-}
-
 /* Content */
 .meeting-summary-content {
   display: flex;

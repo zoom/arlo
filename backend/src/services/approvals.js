@@ -72,6 +72,7 @@
  * here: not a name, not a user id.
  */
 const crypto = require('node:crypto');
+const { isPlainObject } = require('../lib/shape');
 
 const APPROVAL_KINDS = new Set(['share_notes', 'agent_action', 'agent_choice']);
 // Kinds a person asks for themselves: one each per ASK_AGAIN_MS, and they must be signed in
@@ -100,7 +101,6 @@ const isKind = (value) => typeof value === 'string' && APPROVAL_KINDS.has(value)
 /** A sentence for the sheet: a string with something in it, at most `max` characters. */
 const isSheetText = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
 const isAbsent = (value) => value === undefined || value === null;
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
  * The options of a choice, rebuilt as [{ id, label }], or null when they are

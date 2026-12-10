@@ -1,9 +1,9 @@
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage,
-  arloPath, ARLO_ABSENT, MEETING,
+  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, arloPath,
+  ARLO_ABSENT, MEETING, server, send,
 } from '../test/harness';
 
 // Where the app lands: the single-action Arlo screens are the in-meeting view,
@@ -11,8 +11,6 @@ import {
 // from Settings only.
 
 const ID = encodeURIComponent(MEETING);
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const socketOpen = () => waitFor(() => expect(server()?.readyState).toBe(FakeWebSocket.OPEN));
 const startCalls = (sdk) => sdk.callZoomApi.mock.calls.filter(([name]) => name === 'startRTMS');
 const ANA_BROUGHT_ARLO = { ...ARLO_ABSENT, present: true, role: 'participant', ownerName: 'Ana' };

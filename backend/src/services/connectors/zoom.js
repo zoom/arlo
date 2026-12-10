@@ -38,6 +38,7 @@
 const { ZOOM_DOCS_SCOPE } = require('./zoomConfig');
 const { plainLine, hasNotes, notesToMarkdown } = require('../../lib/notesText');
 const { createZoomMeetings } = require('./zoomMeetings');
+const { isPlainObject } = require('../../lib/shape');
 
 const TOOL_NAME = 'zoom_save_notes';
 const CREATE_TOOL = 'create_new_file_with_markdown';
@@ -55,7 +56,6 @@ const MAX_SCOPES_READ = 500;
 // What a failed call is passed on as; anything else is `bad_response`
 const PASSED_ON = Object.freeze(['not_signed_in', 'busy', 'unreachable', 'unauthorized', 'forbidden', 'timeout', 'bad_response']);
 
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isUserId = (value) => typeof value === 'string' && value.length > 0 && value.length <= MAX_USER_ID_CHARS;
 const absent = (value) => value === undefined || value === null || value === '';
 

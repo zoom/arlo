@@ -4,7 +4,7 @@ import { vi } from 'vitest';
 import App from '../App';
 import {
   createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, serverMessagesFor,
-  arloPath, ARLO_ABSENT, MEETING,
+  arloPath, ARLO_ABSENT, MEETING, server, send, settle, OWNER,
 } from '../test/harness';
 
 // "Arlo, open the notes as a doc": the panel's part. The Zoom Doc Arlo saved
@@ -18,7 +18,6 @@ const TITLE = 'Meeting notes, 2026-11-29';
 const DOC = { kind: 'zoom_doc_created', title: TITLE, url: DOC_URL };
 const CHAT_MESSAGE = `Arlo: Meeting notes as a Zoom Doc: ${DOC_URL}`;
 const ACCESS_LINE = 'People can open it once you give them access in Zoom Docs.';
-const OWNER = { present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true };
 const PARTICIPANT = { present: true, role: 'participant', ownerName: 'Ana', whoCanAsk: 'anyone', notesShared: true };
 const NOTES = { summary: 'The beta moves to March 3.', decisions: [], actionItems: [], updatedAt: '2026-11-23T12:00:00.000Z', throughSeqNo: 9 };
 const ISSUE = { kind: 'github_issue', repo: REPO, issue: { number: 12, title: 'Login fails on Safari', state: 'open', labels: [], body: 'Steps' } };
@@ -29,9 +28,6 @@ const settingsWith = (features = {}) => ({
 });
 const DOCS_ON = settingsWith({ zoomDocs: { enabled: true } });
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
-const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30); }); });
 const result = (value, meetingId = MEETING) => ({ type: 'arlo.result', data: { meetingId, actionId: A1, result: value } });
 const card = () => screen.queryByRole('region', { name: 'From Zoom Docs' });
 const githubCard = () => screen.queryByRole('region', { name: 'From GitHub' });

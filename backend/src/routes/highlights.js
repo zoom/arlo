@@ -4,7 +4,7 @@
  * SECURITY: Highlights are not stored in demo mode.
  */
 const express = require('express');
-const { requireAuth, optionalAuth, devAuthBypass } = require('../middleware/auth');
+const { requireAuth, devAuthBypass } = require('../middleware/auth');
 
 const router = express.Router();
 

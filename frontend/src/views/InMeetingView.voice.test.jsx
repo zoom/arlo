@@ -1,11 +1,10 @@
 import { screen, waitFor, act } from '@testing-library/react';
 import {
-  FakeWebSocket, json, mockFetch, renderClassic as renderInMeeting, resetHarness, serverMessage,
+  FakeWebSocket, json, mockFetch, renderClassic as renderInMeeting, resetHarness, serverMessage, server,
 } from '../test/harness';
 
 // Voice commands: someone says "Hey Arlo, ..." and the transcript line triggers it.
 
-const server = () => FakeWebSocket.last;
 const send = (message) => act(() => { server().serverSend(message); });
 
 async function liveMeeting(routes) {

@@ -74,7 +74,6 @@ jobs:
           ZOOM_CLIENT_ID: test
           ZOOM_CLIENT_SECRET: test
           PUBLIC_URL: https://example.com
-          DATABASE_URL: postgresql://postgres:postgres@postgres:5432/test
           SESSION_SECRET: testsecrettestsecrettestsecrettestsecrettestsecrettestsecret1234
           # Build-time placeholder only (64 hex characters); not a real key
           TOKEN_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000

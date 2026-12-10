@@ -2,7 +2,8 @@ import { render, screen, waitFor, act, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import App from '../App';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, arloPath, ARLO_ABSENT, MEETING,
+  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, arloPath,
+  ARLO_ABSENT, MEETING, server, send, OWNER,
 } from '../test/harness';
 
 // "Arlo, when did we last meet about pricing?": the panel's part. What Zoom
@@ -21,13 +22,10 @@ const RESULT = {
 };
 const CHAT_MESSAGE = 'Arlo: You last met about pricing on November 25. Ben sends the offer.';
 const DOC = { kind: 'zoom_doc_created', title: 'Meeting notes', url: 'https://us01docs.zoom.us/doc/AbC' };
-const OWNER = { present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true };
 const PARTICIPANT = { present: true, role: 'participant', ownerName: 'Ana', whoCanAsk: 'anyone', notesShared: true };
 const NOTES = { summary: 'The beta moves to March 3.', decisions: [], actionItems: [], updatedAt: '2026-11-23T12:00:00.000Z', throughSeqNo: 9 };
 const A1 = 'aaaaaaaa-1111-4111-8111-111111111111';
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const result = (value) => ({ type: 'arlo.result', data: { meetingId: MEETING, actionId: A1, result: value } });
 const card = () => screen.queryByRole('region', { name: 'From your Zoom meetings' });
 

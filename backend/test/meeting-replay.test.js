@@ -12,13 +12,12 @@ let srv;
 test.before(async () => { srv = await h.startServer(); });
 test.after(() => { srv.server.closeAllConnections?.(); srv.server.close(); });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
+const { internal, status } = h.meetingKit({ server: () => srv });
 const say = (meetingId, seqNo, text) => h.postJson(
   `${srv.base}/api/rtms/broadcast`,
   { meetingId, segment: { seqNo, text, speakerId: '7', speakerLabel: 'Ana', tStartMs: seqNo * 1000, tEndMs: seqNo * 1000 } },
   internal,
 );
-const status = (meetingId, body) => h.postJson(`${srv.base}/api/rtms/status`, { meetingId, ...body }, internal);
 const events = (meetingId, list) => h.postJson(`${srv.base}/api/rtms/participant-event`, { meetingId, events: list }, internal);
 
 async function cookieFor(meetingId) {

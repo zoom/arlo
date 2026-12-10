@@ -2,27 +2,17 @@ import { screen, waitFor, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage,
-  arloPath, ARLO_ABSENT, pastSheetGuard,
- openShare,
+  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, arloPath,
+  ARLO_ABSENT, pastSheetGuard, openShare, server, send, OWNER, NOTES, ID1,
 } from '../test/harness';
 
 // Sharing means the notes are live in everyone's Arlo panel. The owner turns
 // it on and off; a participant or a guest sees the notes only while it is on.
 // Driven through the real app in a fake meeting.
 
-const NOTES = {
-  summary: 'The beta moves to March 3 so billing can finish first.',
-  decisions: ['Beta launch moves to March 3'],
-  actionItems: [{ text: 'Send the revised timeline', owner: 'Ana' }],
-  updatedAt: '2026-11-23T12:00:00.000Z',
-  throughSeqNo: 9,
-};
 const LATER = { ...NOTES, summary: 'Billing is done; the beta date holds.', throughSeqNo: 14 };
-const OWNER = { present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true };
 const ANA_BROUGHT_ARLO = { present: true, role: 'participant', ownerName: 'Ana', whoCanAsk: 'owner' };
 const SHARED = { ...ANA_BROUGHT_ARLO, notesShared: true };
-const ID1 = '11111111-1111-4111-8111-111111111111';
 const SHARE = 'Share notes with everyone';
 const STOP = 'Stop sharing';
 const IS_SHARED = 'Shared with everyone in the meeting';
@@ -32,8 +22,6 @@ const TAKE = 'Take notes yourself';
 const ASKED = 'Asked. The notes appear here if they agree.';
 const NOT_YET = 'Notes appear after the first minute or so.';
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const attendee = (extra = {}) => createZoomSdk({ role: 'attendee', screenName: 'Ben', ...extra });
 const callsTo = (fetchMock, name, method = 'GET') => fetchMock.mock.calls
   .filter(([url, init]) => String(url) === arloPath(name) && (init?.method || 'GET') === method);

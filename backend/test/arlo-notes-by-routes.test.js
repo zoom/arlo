@@ -10,8 +10,6 @@ printed.watch();
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { userStore } = require('../src/lib/memoryStore');
-const { generateToken } = require('../src/services/auth');
 const { getMeetingStore } = require('../src/storage');
 const { getAiProvider } = require('../src/services/aiProvider');
 
@@ -22,27 +20,7 @@ test.after(() => {
   srv.server.close();
 });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
-let people = 0;
-function person(displayName) {
-  people += 1;
-  const zoomUserId = `zoom-notes-by-${people}`;
-  const user = userStore.upsert(zoomUserId, { email: `${zoomUserId}@example.test`, displayName, avatarUrl: null });
-  return { user, zoomUserId, session: `sessionToken=${generateToken({ userId: user.id, zoomUserId })}` };
-}
-const cookies = (...parts) => ({ cookie: parts.filter(Boolean).join('; ') });
-const url = (meetingId, path) => `${srv.base}/api/meetings/by-zoom-id/${encodeURIComponent(meetingId)}/arlo/${path}`;
-async function call(method, meetingId, path, { headers = {}, body } = {}) {
-  const res = await fetch(url(meetingId, path), {
-    method,
-    headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await res.text();
-  let parsed = null;
-  try { parsed = JSON.parse(text); } catch { /* not JSON */ }
-  return { status: res.status, body: parsed };
-}
+const { internal, person, cookies, call } = h.meetingKit({ server: () => srv, idPrefix: 'notes-by' });
 async function meetingWith(meetingId) {
   const ana = person('Ana Ruiz');
   const ben = person('Ben Okafor');

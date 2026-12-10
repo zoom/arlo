@@ -88,17 +88,7 @@ test.after(() => {
   srv.server.close();
 });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
-const status = (meetingId, body) => h.postJson(`${srv.base}/api/rtms/status`, { meetingId, ...body }, internal);
-let lineNo = 0;
-const say = (meetingId, text, { speakerId = '8', speakerLabel = 'Ben' } = {}) => {
-  lineNo += 1;
-  return h.postJson(
-    `${srv.base}/api/rtms/broadcast`,
-    { meetingId, streamId: 's1', segment: { seqNo: lineNo, text, speakerId, speakerLabel, tStartMs: lineNo * 1000, tEndMs: lineNo * 1000 } },
-    internal,
-  );
-};
+const { status, say, access, cookies, call, of } = h.meetingKit({ server: () => srv, clientIp: () => clientIp });
 
 let people = 0;
 function person(displayName) {
@@ -106,23 +96,6 @@ function person(displayName) {
   const zoomUserId = `zoom-agent-github-${people}`;
   const user = userStore.upsert(zoomUserId, { email: `${zoomUserId}@example.test`, displayName, avatarUrl: null });
   return { user, zoomUserId, session: `sessionToken=${generateToken({ userId: user.id, zoomUserId })}` };
-}
-async function access(meetingId) {
-  const { cookie } = await h.postJson(`${srv.base}/api/auth/meeting-access`, { appContext: h.makeAppContext(h.meetingPayload({ mid: meetingId })) });
-  return cookie;
-}
-const cookies = (...parts) => ({ cookie: parts.filter(Boolean).join('; ') });
-const url = (meetingId, path) => `${srv.base}/api/meetings/by-zoom-id/${encodeURIComponent(meetingId)}/arlo/${path}`;
-async function call(method, meetingId, path, { headers = {}, body } = {}) {
-  const res = await fetch(url(meetingId, path), {
-    method,
-    headers: { 'x-forwarded-for': clientIp, ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await res.text();
-  let parsed = null;
-  try { parsed = JSON.parse(text); } catch { /* not JSON */ }
-  return { status: res.status, body: parsed };
 }
 
 /** A meeting Ana and Cy brought Arlo into, with Ben in it signed in and a guest. */
@@ -153,7 +126,6 @@ async function meeting(meetingId) {
   await h.wait(50);
   return m;
 }
-const of = (ws, type) => ws.messages.filter((msg) => msg.type === type);
 const closeAll = (m) => Object.values(m.panels).forEach((ws) => ws.socket.close());
 const ask = (m, question, headers = m.owner) => call('POST', m.meetingId, 'ask', { headers, body: { question } });
 /** Everything one panel was sent, as text. */

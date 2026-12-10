@@ -2,7 +2,8 @@ import { screen, waitFor, act } from '@testing-library/react';
 import { vi } from 'vitest';
 import { indicatorTimer } from '../lib/indicatorTimer';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, arloPath, ARLO_ABSENT,
+  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, arloPath,
+  ARLO_ABSENT, server, send, settle, OWNER,
 } from '../test/harness';
 
 // The meeting controls of 2026-12-04 through the real app in a fake meeting:
@@ -10,14 +11,11 @@ import {
 // each tool run from an `arlo.action` to the result the server is told. The
 // tools one by one, with every refusal: lib/meetingControls.test.js.
 
-const OWNER = { present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true };
 const A1 = 'aaaaaaaa-1111-4111-8111-111111111111';
 const A2 = 'aaaaaaaa-2222-4222-8222-222222222222';
 const A3 = 'aaaaaaaa-3333-4333-8333-333333333333';
 const STREAM_TOOLS = ['pause_arlo', 'resume_arlo', 'remove_arlo'];
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const hands = () => server().sent.filter((message) => message.type === 'arlo.hands');
 const lastHands = () => hands().at(-1)?.payload;
 /** Of what the panel last announced, the tools that are about its own stream. */
@@ -25,7 +23,6 @@ const streamTools = () => (lastHands()?.can ?? []).filter((tool) => STREAM_TOOLS
 const results = (fetchMock) => fetchMock.mock.calls
   .filter(([url, init]) => String(url).startsWith(arloPath('actions/')) && init?.method === 'POST')
   .map(([url, init]) => ({ actionId: String(url).split('/').at(-2), body: JSON.parse(init.body) }));
-const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30); }); });
 
 async function openAsOwner({ sdk, state = OWNER, routes = {}, started = true } = {}) {
   const fetchMock = mockFetch({ [arloPath('state')]: () => json({ ...ARLO_ABSENT, ...state }), ...routes });

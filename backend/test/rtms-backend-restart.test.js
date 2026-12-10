@@ -15,7 +15,7 @@ let srv;
 test.before(async () => { srv = await h.startServer(); });
 test.after(() => { srv.server.closeAllConnections?.(); srv.server.close(); });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
+const { internal, status } = h.meetingKit({ server: () => srv });
 let lineNo = 0;
 /** A line as the rtms service sends it: with the stream it came on and whose stream that is. */
 function say(meetingId, stream, text) {
@@ -29,7 +29,6 @@ function say(meetingId, stream, text) {
 const events = (meetingId, stream, list) => h.postJson(
   `${srv.base}/api/rtms/participant-event`, { meetingId, ...stream, events: list }, internal,
 );
-const status = (meetingId, body) => h.postJson(`${srv.base}/api/rtms/status`, { meetingId, ...body }, internal);
 
 function person(zoomUserId, displayName) {
   const user = userStore.upsert(zoomUserId, { email: `${zoomUserId}@example.test`, displayName, avatarUrl: null });

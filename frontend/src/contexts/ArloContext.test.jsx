@@ -3,6 +3,7 @@ import { render, waitFor, act } from '@testing-library/react';
 import { vi } from 'vitest';
 import {
   createZoomSdk, FakeWebSocket, json, mockFetch, resetHarness, serverMessage, arloPath, ARLO_ABSENT, MEETING,
+  server, send,
 } from '../test/harness';
 import { ZoomSdkProvider } from './ZoomSdkContext';
 import { AuthProvider, useAuth } from './AuthContext';
@@ -36,8 +37,6 @@ function Probe() {
   return null;
 }
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const callsTo = (fetchMock, path) => fetchMock.mock.calls.filter(([url]) => String(url).startsWith(path));
 
 async function open(routes = {}) {

@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { INDICATOR_STYLES } from '../lib/dynamicIndicator';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage,
-  arloPath, ARLO_ABSENT,
+  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, arloPath,
+  ARLO_ABSENT, server, send, ANA_BROUGHT_ARLO,
 } from '../test/harness';
 
 // The single-action Arlo screens, driven through the real app in a fake Zoom
@@ -21,10 +21,7 @@ const NOTES = {
   throughSeqNo: 9,
 };
 const OWNER = { present: true, role: 'owner', ownerName: 'Ana' };
-const ANA_BROUGHT_ARLO = { present: true, role: 'participant', ownerName: 'Ana' };
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const startCalls = (sdk) => sdk.callZoomApi.mock.calls.filter(([name]) => name === 'startRTMS');
 const callsTo = (fetchMock, path) => fetchMock.mock.calls.filter(([url]) => String(url).startsWith(path));
 const attendee = () => createZoomSdk({ role: 'attendee', screenName: 'Ben' });

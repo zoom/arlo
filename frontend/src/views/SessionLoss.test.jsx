@@ -1,14 +1,13 @@
 import { screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
-  FakeWebSocket, json, mockFetch, renderClassic as renderInMeeting, resetHarness, serverMessage,
+  FakeWebSocket, json, mockFetch, renderClassic as renderInMeeting, resetHarness, serverMessage, server,
 } from '../test/harness';
 
 // The session ends while the panel is open in a meeting. The next API call is
 // refused; the app must notice, sign in again without a click (Zoom still
 // reports the user as authorized), and come back with the transcript intact.
 
-const server = () => FakeWebSocket.last;
 const send = (message) => act(() => { server().serverSend(message); });
 
 afterEach(resetHarness);

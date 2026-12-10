@@ -188,9 +188,3 @@
 .prompt-info.prompt-info-badge .prompt-info-trigger {
   padding: 1px;
 }
-
-/* Adjust panel position for left-aligned contexts */
-.prompt-info.prompt-info-left .prompt-info-panel {
-  right: auto;
-  left: 0;
-}

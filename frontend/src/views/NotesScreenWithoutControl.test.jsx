@@ -1,7 +1,8 @@
-import { screen, waitFor, act } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
 import {
-  FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, arloPath, ARLO_ABSENT, pastSheetGuard,
+  FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, arloPath, ARLO_ABSENT,
+  pastSheetGuard, server, send, OWNER, NOTES, ID1,
 } from '../test/harness';
 
 // The notes screen for someone who cannot control Arlo, in the real app with
@@ -16,19 +17,6 @@ vi.mock('../lib/arloScreen', async (importOriginal) => ({
   ...(await importOriginal()),
   canControlArlo: () => false,
 }));
-
-const NOTES = {
-  summary: 'The beta moves to March 3 so billing can finish first.',
-  decisions: ['Beta launch moves to March 3'],
-  actionItems: [{ text: 'Send the revised timeline', owner: 'Ana' }],
-  updatedAt: '2026-11-23T12:00:00.000Z',
-  throughSeqNo: 9,
-};
-const OWNER = { present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true };
-const ID1 = '11111111-1111-4111-8111-111111111111';
-
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 
 afterEach(() => {
   vi.restoreAllMocks();

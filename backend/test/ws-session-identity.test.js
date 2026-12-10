@@ -18,8 +18,7 @@ let srv;
 test.before(async () => { srv = await h.startServer(); });
 test.after(() => { srv.server.closeAllConnections?.(); srv.server.close(); });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
-const status = (meetingId, body) => h.postJson(`${srv.base}/api/rtms/status`, { meetingId, ...body }, internal);
+const { internal, status, access, cookies, url, panel } = h.meetingKit({ server: () => srv });
 const say = (meetingId, text) => h.postJson(
   `${srv.base}/api/rtms/broadcast`,
   { meetingId, streamId: 's1', segment: { seqNo: 1, text, speakerId: '7', speakerLabel: 'Ana', tStartMs: 1000, tEndMs: 1000 } },
@@ -34,27 +33,11 @@ function person(displayName, { expiresInMs } = {}) {
   const token = generateToken({ userId: user.id, zoomUserId, ...(expiresInMs && { exp: Date.now() + expiresInMs }) });
   return { user, zoomUserId, session: `sessionToken=${token}` };
 }
-const cookies = (...parts) => ({ cookie: parts.filter(Boolean).join('; ') });
-/** A meeting-access cookie; with `session`, one issued to that signed-in user (their user id is in it). */
-async function access(meetingId, session) {
-  const { cookie } = await h.postJson(
-    `${srv.base}/api/auth/meeting-access`,
-    { appContext: h.makeAppContext(h.meetingPayload({ mid: meetingId })) },
-    session ? { cookie: session } : {},
-  );
-  return cookie;
-}
-const url = (meetingId, path) => `${srv.base}/api/meetings/by-zoom-id/${encodeURIComponent(meetingId)}/arlo/${path}`;
 const post = (meetingId, path, headers, body) => h.postJson(url(meetingId, path), body, headers);
 const put = async (meetingId, path, headers, body) => (await fetch(url(meetingId, path), {
   method: 'PUT', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
 })).status;
 
-const panel = async (meetingId, headers) => {
-  const ws = await h.openWs(`${srv.wsBase}?meeting_id=${encodeURIComponent(meetingId)}`, headers);
-  assert.equal(ws.open, true);
-  return ws;
-};
 const ofType = (ws, type) => ws.messages.filter((msg) => msg.type === type).map((msg) => msg.data);
 const lastRole = (ws) => ofType(ws, 'arlo.state').pop()?.role;
 const NOTES = { summary: 'They ship Friday.', decisions: [], actionItems: [], updatedAt: 1, throughSeqNo: 1 };

@@ -6,8 +6,6 @@ h.setTestEnv({ RTMS_SERVICE_URL: 'http://127.0.0.1:9', APPROVAL_EXPIRY_MS: '400'
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { userStore } = require('../src/lib/memoryStore');
-const { generateToken } = require('../src/services/auth');
 
 let srv;
 test.before(async () => { srv = await h.startServer(); });
@@ -16,15 +14,7 @@ test.after(() => {
   srv.server.close();
 });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
-let people = 0;
-function person(displayName) {
-  people += 1;
-  const zoomUserId = `zoom-approval-expiry-${people}`;
-  const user = userStore.upsert(zoomUserId, { email: `${zoomUserId}@example.test`, displayName, avatarUrl: null });
-  return { user, zoomUserId, session: `sessionToken=${generateToken({ userId: user.id, zoomUserId })}` };
-}
-const url = (meetingId, path) => `${srv.base}/api/meetings/by-zoom-id/${encodeURIComponent(meetingId)}/arlo/${path}`;
+const { internal, person, url } = h.meetingKit({ server: () => srv, idPrefix: 'approval-expiry' });
 const approvalMessages = (ws) => ws.messages.filter((msg) => msg.type.startsWith('arlo.approval'));
 
 test('an unanswered request closes as "expired" for the owner and the asker only', async () => {

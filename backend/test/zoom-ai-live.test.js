@@ -49,8 +49,6 @@ globalThis.fetch = async (url, init = {}) => {
 };
 
 const openrouter = require('../src/services/openrouter');
-const { userStore } = require('../src/lib/memoryStore');
-const { generateToken } = require('../src/services/auth');
 const { getNotesEngine } = require('../src/services/notesEngine');
 const { getMeetingStore } = require('../src/storage');
 
@@ -85,7 +83,7 @@ test.after(() => {
   srv.server.close();
 });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
+const { internal, status, person, access } = h.meetingKit({ server: () => srv, idPrefix: 'ai-live' });
 let lineNo = 0;
 const say = (meetingId, text, speakerLabel = 'Ana') => {
   lineNo += 1;
@@ -95,18 +93,6 @@ const say = (meetingId, text, speakerLabel = 'Ana') => {
     internal,
   );
 };
-const status = (meetingId, body) => h.postJson(`${srv.base}/api/rtms/status`, { meetingId, ...body }, internal);
-let people = 0;
-function person(displayName) {
-  people += 1;
-  const zoomUserId = `zoom-ai-live-${people}`;
-  const user = userStore.upsert(zoomUserId, { email: `${zoomUserId}@example.test`, displayName, avatarUrl: null });
-  return { user, zoomUserId, session: `sessionToken=${generateToken({ userId: user.id, zoomUserId })}` };
-}
-async function access(meetingId) {
-  const { cookie } = await h.postJson(`${srv.base}/api/auth/meeting-access`, { appContext: h.makeAppContext(h.meetingPayload({ mid: meetingId })) });
-  return cookie;
-}
 async function openPanel(meetingId, pass, session) {
   const ws = await h.openWs(`${srv.wsBase}?meeting_id=${encodeURIComponent(meetingId)}`, { cookie: [pass, session].filter(Boolean).join('; ') });
   assert.equal(ws.open, true);

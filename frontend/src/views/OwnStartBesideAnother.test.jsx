@@ -2,8 +2,8 @@ import { screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage,
-  arloPath, ARLO_ABSENT,
+  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, arloPath,
+  ARLO_ABSENT, server, send, ANA_BROUGHT_ARLO,
 } from '../test/harness';
 import { STALLED_MESSAGE } from '../lib/rtmsMachine';
 
@@ -14,13 +14,10 @@ import { STALLED_MESSAGE } from '../lib/rtmsMachine';
 // Driven through the real app in a fake Zoom meeting.
 
 const OWNER = { present: true, role: 'owner', ownerName: 'Ana' };
-const ANA_BROUGHT_ARLO = { present: true, role: 'participant', ownerName: 'Ana' };
 const ME_TOO = { ...OWNER, myStreamLive: true };
 const MINE_STOPPED = { ...OWNER, myStreamLive: false };
 const USE = 'Take notes yourself';
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const startCalls = (sdk) => sdk.callZoomApi.mock.calls.filter(([name]) => name === 'startRTMS');
 const lastIndicator = (sdk) => sdk.setDynamicIndicator.mock.calls.at(-1)?.[0]?.text;
 const alreadyRunning = async () => { throw Object.assign(new Error('RTMS is already running'), { code: '10308' }); };

@@ -1073,15 +1073,18 @@ export function ArloProvider({ children }) {
     }).catch(() => {});
   }, [role, identity, identityJson, serverMeetingId, accessVerified]);
 
-  const setWhoCanAsk = useCallback(async (value) => {
+  // One setting of this meeting, sent by an owner. Resolves true when the
+  // server took it; its answer is the caller's new state, applied unless the
+  // panel has moved to another meeting meanwhile.
+  const putSetting = useCallback(async (body) => {
     const id = serverMeetingIdRef.current;
-    if (!id || !WHO_CAN_ASK.has(value)) return false;
+    if (!id) return false;
     try {
       const res = await fetch(arloUrl(id, 'settings'), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ whoCanAsk: value }),
+        body: JSON.stringify(body),
       });
       if (!res.ok) return false;
       const data = await res.json().catch(() => null);
@@ -1091,54 +1094,22 @@ export function ArloProvider({ children }) {
       return false;
     }
   }, [applyState]);
+
+  const setWhoCanAsk = useCallback(async (value) => (WHO_CAN_ASK.has(value) ? putSetting({ whoCanAsk: value }) : false), [putSetting]);
 
   /**
    * An owner chooses who writes this meeting's notes and summaries: 'zoom' or
    * 'openrouter' (only a deployment with Zoom AI Services takes it). Resolves
    * true when the server took it.
    */
-  const setNotesBy = useCallback(async (value) => {
-    const id = serverMeetingIdRef.current;
-    if (!id || !NOTES_WRITERS.has(value)) return false;
-    try {
-      const res = await fetch(arloUrl(id, 'settings'), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ notesBy: value }),
-      });
-      if (!res.ok) return false;
-      const data = await res.json().catch(() => null);
-      if (serverMeetingIdRef.current === id) applyState(data);
-      return true;
-    } catch {
-      return false;
-    }
-  }, [applyState]);
+  const setNotesBy = useCallback(async (value) => (NOTES_WRITERS.has(value) ? putSetting({ notesBy: value }) : false), [putSetting]);
 
   /**
    * The owner shares the notes with everyone in the meeting who has Arlo open
    * (true), or stops (false). Resolves true when the server took it; the
    * caller says so when it did not.
    */
-  const setShareNotes = useCallback(async (value) => {
-    const id = serverMeetingIdRef.current;
-    if (!id || typeof value !== 'boolean') return false;
-    try {
-      const res = await fetch(arloUrl(id, 'settings'), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ shareNotes: value }),
-      });
-      if (!res.ok) return false;
-      const data = await res.json().catch(() => null);
-      if (serverMeetingIdRef.current === id) applyState(data);
-      return true;
-    } catch {
-      return false;
-    }
-  }, [applyState]);
+  const setShareNotes = useCallback(async (value) => (typeof value === 'boolean' ? putSetting({ shareNotes: value }) : false), [putSetting]);
 
   /**
    * The owner is about to open the notes for everyone (Zoom's Collaborate

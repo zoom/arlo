@@ -23,8 +23,7 @@
     "setup:backend": "cd backend && npm install",
     "setup:frontend": "cd frontend && npm install",
     "setup:rtms": "cd rtms && npm install",
-    "test:smoke": "node tests/smoke.test.js",
-    "test": "npm run test:smoke"
+    "test": "npm test -w backend && npm test -w frontend && npm test -w rtms"
   },
   "keywords": [
     "zoom",

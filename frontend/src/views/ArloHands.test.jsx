@@ -4,14 +4,13 @@ import { vi } from 'vitest';
 import { indicatorTimer } from '../lib/indicatorTimer';
 import {
   createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, serverMessagesFor,
-  arloPath, ARLO_ABSENT, arloAction,
+  arloPath, ARLO_ABSENT, arloAction, server, send, settle, OWNER,
 } from '../test/harness';
 
 // The panel as Arlo's hands: an owner's panel tells the server what it can do
 // with the Zoom Apps SDK, runs the actions the server sends it, once each,
 // and reports how each went. Driven through the real app in a fake meeting.
 
-const OWNER = { present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true };
 const ANA_BROUGHT_ARLO = { present: true, role: 'participant', ownerName: 'Ana', whoCanAsk: 'anyone' };
 const A1 = 'aaaaaaaa-1111-4111-8111-111111111111';
 const A2 = 'aaaaaaaa-2222-4222-8222-222222222222';
@@ -40,15 +39,12 @@ const ATTENDEE_HANDS = ['post_to_chat', 'invite_everyone', 'send_reaction', ...T
 const IDLE = { collaborate: false, sharingScreen: false, sharingArlo: false, timerRunning: false };
 const CHAT = { tool: 'post_to_chat', args: { message: 'The beta moves to March 3.' } };
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const hands = (socket = server()) => socket.sent.filter((message) => message.type === 'arlo.hands');
 const lastHands = () => hands().at(-1)?.payload;
 /** What the panel reported for its actions: [{ actionId, body }]. */
 const results = (fetchMock) => fetchMock.mock.calls
   .filter(([url, init]) => String(url).startsWith(arloPath('actions/')) && init?.method === 'POST')
   .map(([url, init]) => ({ actionId: String(url).split('/').at(-2), body: JSON.parse(init.body), init }));
-const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30); }); });
 
 async function open({ sdk, guest = false, state = OWNER, routes = {} } = {}) {
   const fetchMock = mockFetch({ [arloPath('state')]: () => json({ ...ARLO_ABSENT, ...state }), ...routes }, { signedIn: !guest });

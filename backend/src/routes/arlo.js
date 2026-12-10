@@ -53,6 +53,7 @@ const { userStore } = require('../lib/memoryStore');
 const { showableName, cleanName } = require('../lib/displayName');
 const { isTimeZone } = require('../lib/timeZone');
 const { readSourceHosts } = require('../lib/webSource');
+const { isPlainObject } = require('../lib/shape');
 
 const router = express.Router({ mergeParams: true });
 
@@ -67,9 +68,8 @@ const MAX_IDENTITY_CHARS = 200;
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const RATE_LIMITED_MESSAGE = 'The free AI models are rate limited right now. Try again in a minute.';
+const { RATE_LIMITED_MESSAGE } = require('../services/openrouter');
 
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 /** A JSON object whose keys are exactly `keys`. */
 const hasExactly = (body, keys) => isPlainObject(body)
   && Object.keys(body).length === keys.length

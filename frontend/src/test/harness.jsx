@@ -324,6 +324,30 @@ export const arloAction = ({
 /** The server's messages about the test meeting. */
 export const serverMessage = serverMessagesFor(MEETING);
 
+/** The panel's socket, as the server's end of it. */
+export const server = () => FakeWebSocket.last;
+/** The server sends one message, and React settles. */
+export const send = (message) => act(async () => { server().serverSend(message); });
+/** Lets what was started (a request, a timer of a few milliseconds) finish. */
+export const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30); }); });
+
+// What most screen tests start from. Frozen: a test that needs another form
+// spreads one of these into its own object.
+/** The state the server sends the person who brought Arlo in, with their stream live. */
+export const OWNER = Object.freeze({ present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true });
+/** The state the server sends someone else in a meeting Ana brought Arlo into. */
+export const ANA_BROUGHT_ARLO = Object.freeze({ present: true, role: 'participant', ownerName: 'Ana' });
+/** Notes as the server sends them. */
+export const NOTES = Object.freeze({
+  summary: 'The beta moves to March 3 so billing can finish first.',
+  decisions: ['Beta launch moves to March 3'],
+  actionItems: [{ text: 'Send the revised timeline', owner: 'Ana' }],
+  updatedAt: '2026-11-23T12:00:00.000Z',
+  throughSeqNo: 9,
+});
+/** An id in the form the server gives an approval or an action. */
+export const ID1 = '11111111-1111-4111-8111-111111111111';
+
 /**
  * Render the real app inside a (fake) Zoom meeting, on the in-meeting route:
  * the single-action Arlo screens. `page: 'record'` opens the meeting record,

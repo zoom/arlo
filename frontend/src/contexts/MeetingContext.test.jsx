@@ -2,7 +2,8 @@ import React, { useEffect } from 'react';
 import { render, waitFor, act } from '@testing-library/react';
 import { vi } from 'vitest';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, resetHarness, serverMessage, arloPath, ARLO_ABSENT,
+  createZoomSdk, FakeWebSocket, json, mockFetch, resetHarness, serverMessage, arloPath, ARLO_ABSENT, server,
+  send, ANA_BROUGHT_ARLO,
 } from '../test/harness';
 import { ZoomSdkProvider } from './ZoomSdkContext';
 import { AuthProvider } from './AuthContext';
@@ -12,8 +13,6 @@ import { MeetingProvider, useMeeting } from './MeetingContext';
 // The real providers in a fake Zoom meeting. The probe stands where a screen
 // would: it opens the meeting socket and calls what a screen (or a timer of
 // the provider itself) would call.
-
-const ANA_BROUGHT_ARLO = { present: true, role: 'participant', ownerName: 'Ana' };
 
 let meeting;
 function Probe() {
@@ -25,8 +24,6 @@ function Probe() {
   return null;
 }
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const startCalls = (sdk) => sdk.callZoomApi.mock.calls.filter(([name]) => name === 'startRTMS');
 const socketOpen = () => waitFor(() => expect(server()?.readyState).toBe(FakeWebSocket.OPEN));
 

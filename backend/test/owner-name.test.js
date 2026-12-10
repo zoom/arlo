@@ -180,22 +180,7 @@ test('the meeting store holds at most 20 supplied names, each bounded, and they 
 
 // --- the route ---------------------------------------------------------------------
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
-const status = (meetingId, body) => h.postJson(`${srv.base}/api/rtms/status`, { meetingId, ...body }, internal);
-let people = 0;
-function person(displayName) {
-  people += 1;
-  const zoomUserId = `zoom-owner-name-${people}`;
-  const user = userStore.upsert(zoomUserId, { email: `${zoomUserId}@example.test`, displayName, avatarUrl: null });
-  return { user, zoomUserId, session: `sessionToken=${generateToken({ userId: user.id, zoomUserId })}` };
-}
-async function access(meetingId) {
-  const { cookie } = await h.postJson(
-    `${srv.base}/api/auth/meeting-access`,
-    { appContext: h.makeAppContext(h.meetingPayload({ mid: meetingId })) },
-  );
-  return cookie;
-}
+const { status, person, access } = h.meetingKit({ server: () => srv, idPrefix: 'owner-name' });
 async function put(meetingId, who, pass, body) {
   const res = await fetch(`${srv.base}/api/meetings/by-zoom-id/${encodeURIComponent(meetingId)}/arlo/settings`, {
     method: 'PUT',

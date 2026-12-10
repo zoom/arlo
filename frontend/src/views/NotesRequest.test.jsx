@@ -2,8 +2,8 @@ import { screen, waitFor, act, within, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage,
-  arloPath, ARLO_ABSENT, pastSheetGuard,
+  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, arloPath,
+  ARLO_ABSENT, pastSheetGuard, server, send, OWNER, NOTES, ID1,
 } from '../test/harness';
 
 // A participant asks the owner to share the notes with everyone; the owner
@@ -11,22 +11,11 @@ import {
 // sharing then shows is in SharedNotes.test.jsx.
 // Driven through the real app in a fake meeting.
 
-const NOTES = {
-  summary: 'The beta moves to March 3 so billing can finish first.',
-  decisions: ['Beta launch moves to March 3'],
-  actionItems: [{ text: 'Send the revised timeline', owner: 'Ana' }],
-  updatedAt: '2026-11-23T12:00:00.000Z',
-  throughSeqNo: 9,
-};
-const OWNER = { present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true };
 const ANA_BROUGHT_ARLO = { present: true, role: 'participant', ownerName: 'Ana', whoCanAsk: 'owner' };
-const ID1 = '11111111-1111-4111-8111-111111111111';
 const ID2 = '22222222-2222-4222-8222-222222222222';
 const QUESTION = 'Share the notes with everyone in the meeting?';
 const ASKED = 'Asked. The notes appear here if they agree.';
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const sheet = () => screen.queryByRole('dialog', { name: QUESTION });
 const findSheet = () => screen.findByRole('dialog', { name: QUESTION });
 /** The sheet, once it takes an answer (it takes none for the first 700 ms). */

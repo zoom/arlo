@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import App from '../App';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, resetHarness, arloPath, ARLO_ABSENT, MEETING,
+  createZoomSdk, FakeWebSocket, json, mockFetch, resetHarness, arloPath, ARLO_ABSENT, MEETING, server, send,
 } from '../test/harness';
 
 // Settings → Connectors → GitHub, through the real app inside a (fake) Zoom
@@ -16,8 +16,6 @@ const NOT_SET_UP = { available: false, connected: false, login: null };
 const NOT_CONNECTED = { available: true, connected: false, login: null };
 const CONNECTED = { available: true, connected: true, login: 'octo-ana' };
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const CONNECTORS_UPDATED = { type: 'connectors.updated', data: { github: { connected: true } } };
 
 /**

@@ -4,24 +4,15 @@ import { vi } from 'vitest';
 import { INDICATOR_STYLES, INDICATOR_STRINGS } from '../lib/dynamicIndicator';
 import {
   createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, serverMessagesFor,
-  arloPath, arloAction, ARLO_ABSENT, pastSheetGuard,
+  arloPath, arloAction, ARLO_ABSENT, pastSheetGuard, server, send, OWNER, NOTES, ID1,
 } from '../test/harness';
 
 // Arlo does what it is asked: the owner approves what other people ask for in
 // a sheet, sees that Arlo is working on something, and reads what Arlo did at
 // the end of the notes. Driven through the real app in a fake meeting.
 
-const NOTES = {
-  summary: 'The beta moves to March 3 so billing can finish first.',
-  decisions: ['Beta launch moves to March 3'],
-  actionItems: [{ text: 'Send the revised timeline', owner: 'Ana' }],
-  updatedAt: '2026-11-23T12:00:00.000Z',
-  throughSeqNo: 9,
-};
-const OWNER = { present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true };
 const ANA_BROUGHT_ARLO = { present: true, role: 'participant', ownerName: 'Ana', whoCanAsk: 'owner' };
 const SHARED = { ...ANA_BROUGHT_ARLO, notesShared: true };
-const ID1 = '11111111-1111-4111-8111-111111111111';
 const ID2 = '22222222-2222-4222-8222-222222222222';
 const OTHER = serverMessagesFor('OTHER-MEETING==');
 const MEETING_2 = 'MEETING-2==';
@@ -47,8 +38,6 @@ const WAITING = 'Waiting for approval…';
 const NO_ANSWER = 'No answer to that request.';
 const PLACEHOLDER = 'Ask Arlo, or say “Arlo, …”';
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const attendee = (extra = {}) => createZoomSdk({ role: 'attendee', screenName: 'Ben', ...extra });
 const posted = (fetchMock, name) => fetchMock.mock.calls
   .filter(([url, init]) => String(url) === arloPath(name) && init?.method === 'POST')

@@ -2,7 +2,8 @@ import React, { useEffect } from 'react';
 import { render, waitFor, act } from '@testing-library/react';
 import { vi } from 'vitest';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, resetHarness, serverMessage, serverMessagesFor, arloPath, ARLO_ABSENT,
+  createZoomSdk, FakeWebSocket, json, mockFetch, resetHarness, serverMessage, serverMessagesFor, arloPath,
+  ARLO_ABSENT, server, send,
 } from '../test/harness';
 import { STEP_TEXT } from '../lib/dynamicIndicator';
 import { ZoomSdkProvider } from './ZoomSdkContext';
@@ -35,8 +36,6 @@ function Probe() {
   return null;
 }
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const wait = (ms = 50) => act(async () => { await new Promise((resolve) => { setTimeout(resolve, ms); }); });
 const task = () => given.last.inputs.task;
 const inputs = () => given.last.inputs;

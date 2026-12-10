@@ -4,7 +4,7 @@ import { vi } from 'vitest';
 import { INDICATOR_STYLES } from '../lib/dynamicIndicator';
 import {
   createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, serverMessagesFor,
-  arloPath, ARLO_ABSENT, pastSheetGuard,
+  arloPath, ARLO_ABSENT, pastSheetGuard, server, send, OWNER, ID1,
 } from '../test/harness';
 
 // Arlo asks which of two or three things was meant ('agent_choice'): a sheet
@@ -16,9 +16,7 @@ const NOTES = {
   summary: 'The beta moves to March 3 so billing can finish first.', decisions: [], actionItems: [],
   updatedAt: '2026-11-23T12:00:00.000Z', throughSeqNo: 9,
 };
-const OWNER = { present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true };
 const PARTICIPANT = { present: true, role: 'participant', ownerName: 'Ana', whoCanAsk: 'anyone', notesShared: true };
-const ID1 = '11111111-1111-4111-8111-111111111111';
 const ID2 = '22222222-2222-4222-8222-222222222222';
 const QUESTION = 'What should Arlo do?';
 const STOP_SHARING = 'Stop sharing the notes';
@@ -32,8 +30,6 @@ const CHOICE = {
 };
 const OTHER = serverMessagesFor('OTHER-MEETING==');
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const wait = (ms) => act(async () => { await new Promise((resolve) => { setTimeout(resolve, ms); }); });
 const posted = (fetchMock, name) => fetchMock.mock.calls
   .filter(([url, init]) => String(url) === arloPath(name) && init?.method === 'POST')

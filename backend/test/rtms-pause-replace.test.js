@@ -15,8 +15,7 @@ let srv;
 test.before(async () => { srv = await h.startServer(); });
 test.after(() => { srv.server.closeAllConnections?.(); srv.server.close(); });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
-const status = (meetingId, body) => h.postJson(`${srv.base}/api/rtms/status`, { meetingId, ...body }, internal);
+const { internal, status } = h.meetingKit({ server: () => srv });
 let lineNo = 0;
 function say(meetingId, streamId, text) {
   lineNo += 1;

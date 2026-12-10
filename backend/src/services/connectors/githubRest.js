@@ -30,6 +30,8 @@
  * 'invalid' (not one of the calls above; nothing was sent).
  */
 const { TOKEN } = require('./githubAuth');
+const { isPlainObject } = require('../../lib/shape');
+const { readBounded, discard } = require('../../lib/boundedBody');
 
 const API_ORIGIN = 'https://api.github.com';
 const API_VERSION = '2026-03-10';
@@ -50,43 +52,6 @@ class GithubRestError extends Error {
     super(code);
     this.name = 'GithubRestError';
     this.code = code;
-  }
-}
-
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-
-/** The body as text, or a 'bad_response' when it is longer than `max` bytes. */
-async function readBounded(response, max) {
-  const declared = Number(response.headers && typeof response.headers.get === 'function' ? response.headers.get('content-length') : NaN);
-  if (Number.isFinite(declared) && declared > max) throw new GithubRestError('bad_response');
-  const reader = response.body && typeof response.body.getReader === 'function' ? response.body.getReader() : null;
-  if (!reader) {
-    const text = await response.text();
-    if (Buffer.byteLength(text, 'utf8') > max) throw new GithubRestError('bad_response');
-    return text;
-  }
-  const chunks = [];
-  let size = 0;
-  for (;;) {
-    // eslint-disable-next-line no-await-in-loop
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > max) {
-      // Not read to its end: whatever is still on its way is dropped
-      reader.cancel().catch(() => {});
-      throw new GithubRestError('bad_response');
-    }
-    chunks.push(Buffer.from(value));
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
-
-function discard(response) {
-  try {
-    if (response.body && typeof response.body.cancel === 'function') response.body.cancel().catch(() => {});
-  } catch {
-    // Not reading an answer is best effort
   }
 }
 
@@ -160,6 +125,7 @@ function createGithubRest({
         return { status, json: null };
       }
       const text = await readBounded(response, limit);
+      if (text === null) throw new GithubRestError('bad_response');
       try {
         return { status, json: JSON.parse(text) };
       } catch {

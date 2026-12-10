@@ -18,6 +18,8 @@
  * Nothing is logged here.
  */
 
+const { isPlainObject } = require('./shape');
+
 // Control characters, invisible format characters (a direction override, a
 // zero-width space), private use, unassigned, lone surrogates. The two
 // joiners that names and emoji sequences need stay, as in
@@ -28,8 +30,6 @@ const UNSHOWN = /(?![\u200C\u200D])[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}]/gu;
 const MAX_PIECE_CHARS = 4000;
 const MAX_LIST_ENTRIES = 100;
 const ELLIPSIS = '…';
-
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /** One line of plain text ('' when nothing is left, or `value` is not text). */
 function plainLine(value) {

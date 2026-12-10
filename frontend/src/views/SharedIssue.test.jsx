@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import {
   createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, serverMessagesFor,
-  arloPath, ARLO_ABSENT, arloAction, pastSheetGuard,
+  arloPath, ARLO_ABSENT, arloAction, pastSheetGuard, server, send, settle, OWNER, NOTES,
 } from '../test/harness';
 
 // A GitHub issue shown to the meeting from inside Zoom: "Show to the meeting"
@@ -12,15 +12,7 @@ import {
 // fake meeting.
 
 const REPO = 'acme/arlo-app';
-const OWNER = { present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true };
 const PARTICIPANT = { present: true, role: 'participant', ownerName: 'Ana', whoCanAsk: 'anyone', notesShared: true };
-const NOTES = {
-  summary: 'The beta moves to March 3 so billing can finish first.',
-  decisions: ['Beta launch moves to March 3'],
-  actionItems: [{ text: 'Send the revised timeline', owner: 'Ana' }],
-  updatedAt: '2026-11-23T12:00:00.000Z',
-  throughSeqNo: 9,
-};
 const BODY = 'Steps:\n1. Open the page\n2. Click "Sign in"';
 const ISSUE = {
   kind: 'github_issue', repo: REPO, issue: { number: 12, title: 'Login fails on Safari', state: 'open', labels: ['bug', 'p1'], body: BODY },
@@ -33,9 +25,6 @@ const WARNING = 'Everyone in the meeting will see this issue on your screen.';
 const STOP = 'Stop showing';
 const PAGE_TITLE = '#12 Login fails on Safari';
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
-const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30); }); });
 const result = (value) => ({ type: 'arlo.result', data: { meetingId: 'MEETING-1==', actionId: A1, result: value } });
 const button = (name) => screen.queryByRole('button', { name });
 const card = () => screen.queryByRole('region', { name: 'From GitHub' });

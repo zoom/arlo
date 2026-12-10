@@ -221,16 +221,6 @@
   text-decoration: underline;
 }
 
-.home-upcoming-empty {
-  padding: 32px 16px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  gap: 8px;
-}
-
 .home-upcoming-card {
   transition: background-color 0.15s;
 }

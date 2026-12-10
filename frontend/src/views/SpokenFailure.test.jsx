@@ -3,7 +3,7 @@ import { vi } from 'vitest';
 import { INDICATOR_STRINGS } from '../lib/dynamicIndicator';
 import {
   createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, serverMessagesFor,
-  arloPath, arloAction, ARLO_ABSENT,
+  arloPath, arloAction, ARLO_ABSENT, server, send, settle, OWNER,
 } from '../test/harness';
 
 // A request said aloud that Arlo could not do: the owner's notes screen says
@@ -17,15 +17,11 @@ const NOTES = {
   updatedAt: '2026-11-23T12:00:00.000Z',
   throughSeqNo: 9,
 };
-const OWNER = { present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true };
 const PARTICIPANT = { present: true, role: 'participant', ownerName: 'Ana', whoCanAsk: 'anyone', notesShared: true };
 const LABEL = 'Could not understand a request';
 const HEARD = 'share the nodes with every one';
 const OTHER = serverMessagesFor('OTHER-MEETING==');
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
-const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30); }); });
 /** A spoken request no tool fits, as the server tells an owner: private, failed, with what was heard. */
 const notUnderstood = (id = 'act-1', extra = {}) => ({
   ...arloAction({

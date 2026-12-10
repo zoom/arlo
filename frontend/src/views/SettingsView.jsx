@@ -25,6 +25,7 @@ import { useServerSettings, useNotesProvider } from '../contexts/ServerSettingsC
 import { useArlo } from '../contexts/ArloContext';
 import { useVoicePreference } from '../hooks/useVoicePreference';
 import WhoCanAsk from '../components/arlo/WhoCanAsk';
+import SettingsToggle from '../components/SettingsToggle';
 import { useComplianceSettings } from '../hooks/useComplianceSettings';
 import { useMeeting } from '../contexts/MeetingContext';
 import { useZoomSdk } from '../contexts/ZoomSdkContext';
@@ -394,16 +395,11 @@ export default function SettingsView() {
                   Turn off to only see real data from your meetings.
                 </p>
               </div>
-              <label className="settings-toggle">
-                <input
-                  type="checkbox"
-                  id="demo-data"
-                  checked={showDemoData}
-                  onChange={(e) => setShowDemoData(e.target.checked)}
-                />
-                <span className="settings-toggle-track" />
-                <span className="settings-toggle-thumb" />
-              </label>
+              <SettingsToggle
+                id="demo-data"
+                checked={showDemoData}
+                onChange={(e) => setShowDemoData(e.target.checked)}
+              />
             </div>
           </div>
         </Card>
@@ -443,16 +439,11 @@ export default function SettingsView() {
                   Automatically open Arlo when your Zoom meetings start
                 </p>
               </div>
-              <label className="settings-toggle">
-                <input
-                  type="checkbox"
-                  id="auto-open"
-                  checked={autoOpen}
-                  onChange={(e) => setAutoOpen(e.target.checked)}
-                />
-                <span className="settings-toggle-track" />
-                <span className="settings-toggle-thumb" />
-              </label>
+              <SettingsToggle
+                id="auto-open"
+                checked={autoOpen}
+                onChange={(e) => setAutoOpen(e.target.checked)}
+              />
             </div>
 
             {autoOpen && (
@@ -470,15 +461,11 @@ export default function SettingsView() {
                           {formatSettingsDate(meeting.date)}
                         </p>
                       </div>
-                      <label className="settings-toggle settings-toggle-sm">
-                        <input
-                          type="checkbox"
-                          checked={meeting.autoOpenEnabled}
-                          onChange={() => toggleSettingsUpcoming(meeting.id)}
-                        />
-                        <span className="settings-toggle-track" />
-                        <span className="settings-toggle-thumb" />
-                      </label>
+                      <SettingsToggle
+                        small
+                        checked={meeting.autoOpenEnabled}
+                        onChange={() => toggleSettingsUpcoming(meeting.id)}
+                      />
                     </div>
                   ))}
                 </div>
@@ -508,16 +495,11 @@ export default function SettingsView() {
                   With auto-open enabled, transcription starts as soon as you join.
                 </p>
               </div>
-              <label className="settings-toggle">
-                <input
-                  type="checkbox"
-                  id="auto-start"
-                  checked={autoStart}
-                  onChange={(e) => setAutoStart(e.target.checked)}
-                />
-                <span className="settings-toggle-track" />
-                <span className="settings-toggle-thumb" />
-              </label>
+              <SettingsToggle
+                id="auto-start"
+                checked={autoStart}
+                onChange={(e) => setAutoStart(e.target.checked)}
+              />
             </div>
             </>)}
           </div>
@@ -557,17 +539,12 @@ export default function SettingsView() {
                     <p className="text-sans text-sm text-muted" role="alert">Could not change that. Try again.</p>
                   )}
                 </div>
-                <label className="settings-toggle">
-                  <input
-                    type="checkbox"
-                    id="act-on-voice"
-                    checked={voice.on}
-                    disabled={voice.busy}
-                    onChange={(e) => voice.set(e.target.checked)}
-                  />
-                  <span className="settings-toggle-track" />
-                  <span className="settings-toggle-thumb" />
-                </label>
+                <SettingsToggle
+                  id="act-on-voice"
+                  checked={voice.on}
+                  disabled={voice.busy}
+                  onChange={(e) => voice.set(e.target.checked)}
+                />
               </div>
             </div>
           </Card>
@@ -599,17 +576,12 @@ export default function SettingsView() {
                     </p>
                   )}
                 </div>
-                <label className="settings-toggle">
-                  <input
-                    type="checkbox"
-                    id="notes-by-zoom"
-                    checked={notesBy !== 'openrouter'}
-                    disabled={notesByBusy}
-                    onChange={(e) => chooseNotesWriter(e.target.checked)}
-                  />
-                  <span className="settings-toggle-track" />
-                  <span className="settings-toggle-thumb" />
-                </label>
+                <SettingsToggle
+                  id="notes-by-zoom"
+                  checked={notesBy !== 'openrouter'}
+                  disabled={notesByBusy}
+                  onChange={(e) => chooseNotesWriter(e.target.checked)}
+                />
               </div>
             )}
             {/* Which models run is the deployment's own setting (OPENROUTER_MODELS on the
@@ -664,16 +636,11 @@ export default function SettingsView() {
                   Send automatic Zoom chat messages when transcription events occur
                 </p>
               </div>
-              <label className="settings-toggle">
-                <input
-                  type="checkbox"
-                  id="chat-notifications"
-                  checked={chatNotificationsEnabled}
-                  onChange={(e) => setChatNotificationsEnabled(e.target.checked)}
-                />
-                <span className="settings-toggle-track" />
-                <span className="settings-toggle-thumb" />
-              </label>
+              <SettingsToggle
+                id="chat-notifications"
+                checked={chatNotificationsEnabled}
+                onChange={(e) => setChatNotificationsEnabled(e.target.checked)}
+              />
             </div>
 
             {chatNotificationsEnabled && (
@@ -687,43 +654,33 @@ export default function SettingsView() {
                   <div className="settings-event-list">
                     <div className="settings-event-row">
                       <label className="text-sans" htmlFor="notify-on-start">Starts</label>
-                      <label className="settings-toggle">
-                        <input type="checkbox" id="notify-on-start" checked={notifyOnStart} onChange={(e) => setNotifyOnStart(e.target.checked)} />
-                        <span className="settings-toggle-track" />
-                        <span className="settings-toggle-thumb" />
-                      </label>
+                      <SettingsToggle
+                        id="notify-on-start" checked={notifyOnStart} onChange={(e) => setNotifyOnStart(e.target.checked)}
+                      />
                     </div>
                     <div className="settings-event-row">
                       <label className="text-sans" htmlFor="notify-on-pause">Pauses</label>
-                      <label className="settings-toggle">
-                        <input type="checkbox" id="notify-on-pause" checked={notifyOnPause} onChange={(e) => setNotifyOnPause(e.target.checked)} />
-                        <span className="settings-toggle-track" />
-                        <span className="settings-toggle-thumb" />
-                      </label>
+                      <SettingsToggle
+                        id="notify-on-pause" checked={notifyOnPause} onChange={(e) => setNotifyOnPause(e.target.checked)}
+                      />
                     </div>
                     <div className="settings-event-row">
                       <label className="text-sans" htmlFor="notify-on-resume">Resumes</label>
-                      <label className="settings-toggle">
-                        <input type="checkbox" id="notify-on-resume" checked={notifyOnResume} onChange={(e) => setNotifyOnResume(e.target.checked)} />
-                        <span className="settings-toggle-track" />
-                        <span className="settings-toggle-thumb" />
-                      </label>
+                      <SettingsToggle
+                        id="notify-on-resume" checked={notifyOnResume} onChange={(e) => setNotifyOnResume(e.target.checked)}
+                      />
                     </div>
                     <div className="settings-event-row">
                       <label className="text-sans" htmlFor="notify-on-stop">Stops</label>
-                      <label className="settings-toggle">
-                        <input type="checkbox" id="notify-on-stop" checked={notifyOnStop} onChange={(e) => setNotifyOnStop(e.target.checked)} />
-                        <span className="settings-toggle-track" />
-                        <span className="settings-toggle-thumb" />
-                      </label>
+                      <SettingsToggle
+                        id="notify-on-stop" checked={notifyOnStop} onChange={(e) => setNotifyOnStop(e.target.checked)}
+                      />
                     </div>
                     <div className="settings-event-row">
                       <label className="text-sans" htmlFor="notify-on-restart">Restarts</label>
-                      <label className="settings-toggle">
-                        <input type="checkbox" id="notify-on-restart" checked={notifyOnRestart} onChange={(e) => setNotifyOnRestart(e.target.checked)} />
-                        <span className="settings-toggle-track" />
-                        <span className="settings-toggle-thumb" />
-                      </label>
+                      <SettingsToggle
+                        id="notify-on-restart" checked={notifyOnRestart} onChange={(e) => setNotifyOnRestart(e.target.checked)}
+                      />
                     </div>
                   </div>
                 </div>
@@ -868,15 +825,10 @@ export default function SettingsView() {
                   Turn off for cleaner demos.
                 </p>
               </div>
-              <label className="settings-toggle">
-                <input
-                  type="checkbox"
-                  checked={showVoiceResponses}
-                  onChange={(e) => setShowVoiceResponses(e.target.checked)}
-                />
-                <span className="settings-toggle-track" />
-                <span className="settings-toggle-thumb" />
-              </label>
+              <SettingsToggle
+                checked={showVoiceResponses}
+                onChange={(e) => setShowVoiceResponses(e.target.checked)}
+              />
             </div>
           </div>
         </Card>
@@ -954,16 +906,11 @@ export default function SettingsView() {
                   Useful for developers exploring how Arlo works.
                 </p>
               </div>
-              <label className="settings-toggle">
-                <input
-                  type="checkbox"
-                  id="show-ai-prompts"
-                  checked={showAIPrompts}
-                  onChange={(e) => setShowAIPrompts(e.target.checked)}
-                />
-                <span className="settings-toggle-track" />
-                <span className="settings-toggle-thumb" />
-              </label>
+              <SettingsToggle
+                id="show-ai-prompts"
+                checked={showAIPrompts}
+                onChange={(e) => setShowAIPrompts(e.target.checked)}
+              />
             </div>
 
             <hr className="settings-separator" />
@@ -985,16 +932,11 @@ export default function SettingsView() {
                   Healthcare: HIPAA/PHI • Legal: Privilege/Ethics • Sales: Promises/Pricing • Support: SLA/Refunds
                 </p>
               </div>
-              <label className="settings-toggle">
-                <input
-                  type="checkbox"
-                  id="compliance-advisor"
-                  checked={complianceEnabled}
-                  onChange={(e) => setComplianceEnabled(e.target.checked)}
-                />
-                <span className="settings-toggle-track" />
-                <span className="settings-toggle-thumb" />
-              </label>
+              <SettingsToggle
+                id="compliance-advisor"
+                checked={complianceEnabled}
+                onChange={(e) => setComplianceEnabled(e.target.checked)}
+              />
             </div>
           </div>
         </Card>

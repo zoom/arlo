@@ -87,6 +87,7 @@
 const crypto = require('node:crypto');
 const { PANEL_TOOL_NAMES, HOST_TOOL_NAMES, zoomDocsOn } = require('./tools');
 const { isTimeZone } = require('../../lib/timeZone');
+const { isPlainObject } = require('../../lib/shape');
 
 const MAX_ID_CHARS = 256;
 const MAX_ROLE_CHARS = 32;
@@ -123,7 +124,6 @@ function handNames(options) {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 const isId = (value) => typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_CHARS;
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const fail = (code) => ({ ok: false, code });
 
 const defaultSchedule = (fn, ms) => {
