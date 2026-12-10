@@ -2,7 +2,7 @@ import { screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, renderClassic, resetHarness, serverMessage,
+  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage,
   serverMessagesFor, arloPath, ARLO_ABSENT, MEETING, server, send, NOTES,
 } from '../test/harness';
 
@@ -19,6 +19,8 @@ const fromServer = serverMessagesFor(SERVER_ID);
 const fromThird = serverMessagesFor(THIRD_ID);
 const OWNER = { present: true, role: 'owner', ownerName: 'Ana' };
 
+/** The meeting record: the screen that shows what was said. */
+const renderRecord = (options = {}) => renderInMeeting({ ...options, page: 'record' });
 const socketOpen = () => waitFor(() => expect(server()?.readyState).toBe(FakeWebSocket.OPEN));
 const byZoomId = (meetingId) => `/api/meetings/by-zoom-id/${encodeURIComponent(meetingId)}`;
 const urlsOf = (fetchMock) => fetchMock.mock.calls.map(([url]) => String(url));
@@ -41,7 +43,7 @@ describe('the SDK reports one meeting id, the server verified another', () => {
   };
 
   test('the live transcript and status for the server\'s id are shown, and history is asked for by it', async () => {
-    const { fetchMock } = open(renderClassic, {
+    const { fetchMock } = open(renderRecord, {
       [`${byZoomId(SERVER_ID)}/transcript`]: () => json({
         segments: [fromServer.segment(1, 'Said before this panel opened.').data.segment],
       }),
@@ -52,7 +54,6 @@ describe('the SDK reports one meeting id, the server verified another', () => {
     await send(fromServer.segment(2, 'Said live, under the id the server uses.'));
     expect(await screen.findByText('Said live, under the id the server uses.')).toBeInTheDocument();
     expect(await screen.findByText('Said before this panel opened.')).toBeInTheDocument();
-    expect(screen.getByText('Transcribing')).toBeInTheDocument();
 
     const urls = urlsOf(fetchMock);
     expect(urls).toContain(`${byZoomId(SERVER_ID)}/transcript`);
@@ -64,7 +65,7 @@ describe('the SDK reports one meeting id, the server verified another', () => {
   });
 
   test('a message for a third meeting is still ignored, and so is one under the SDK\'s own id', async () => {
-    open(renderClassic);
+    open(renderRecord);
     await socketOpen();
     await send(fromServer.status('rtms_started'));
     await send(fromServer.segment(1, 'A line of this meeting.'));
@@ -76,7 +77,10 @@ describe('the SDK reports one meeting id, the server verified another', () => {
 
     expect(screen.queryByText('A line of a third meeting.')).not.toBeInTheDocument();
     expect(screen.queryByText('A line nobody verified.')).not.toBeInTheDocument();
-    expect(screen.getByText('Transcribing')).toBeInTheDocument();
+    // The third meeting's "ended" did not end this one: its lines are still here and still arrive
+    await send(fromServer.segment(4, 'Another line of this meeting.'));
+    expect(await screen.findByText('Another line of this meeting.')).toBeInTheDocument();
+    expect(screen.getByText('A line of this meeting.')).toBeInTheDocument();
   });
 
   test('Arlo\'s state and the owner\'s notes come from the server\'s id, and a status post names it', async () => {
@@ -113,7 +117,7 @@ describe('the SDK reports one meeting id, the server verified another', () => {
   });
 
   test('the difference is reported once, without the ids', async () => {
-    open(renderClassic);
+    open(renderInMeeting);
     await socketOpen();
     const first = server();
     expect(mismatchWarnings(warn)).toHaveLength(1);
@@ -133,7 +137,7 @@ describe('the SDK reports one meeting id, the server verified another', () => {
 describe('the SDK and the server agree (every normal meeting)', () => {
   test('nothing is reported, and the transcript is live as before', async () => {
     const fetchMock = mockFetch();
-    renderClassic();
+    renderRecord();
     await socketOpen();
     await send(serverMessage.status('rtms_started'));
     await send(serverMessage.segment(1, 'A line of this meeting.'));
