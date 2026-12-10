@@ -302,6 +302,13 @@
   margin-top: 4px;
 }
 
+/* The fixed line a mode puts under its notes ("Not a clinical record…") */
+.arlo-notes-notice {
+  margin-top: 12px;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
 .arlo-notes-empty {
   color: var(--muted-foreground);
 }

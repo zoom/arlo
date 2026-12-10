@@ -7,6 +7,9 @@ import NotesBy from './NotesBy';
 /**
  * The notes as one document: Summary, Decisions, Action items. A section with
  * nothing in it is not rendered. Only the summary is announced when it changes.
+ * Notes written in a mode (a kind of meeting; lib/notesText.js cleanNotes kept
+ * only well-formed sections) are shown in that mode's sections instead, with
+ * the mode's notice as the last line. Every heading and line is rendered as text.
  * `listening` is false when Arlo is not in the meeting (it left, or is on its way back).
  * `actions`: what Arlo was asked and did (ArloContext `actions`); the ones that
  * were done are listed last, under "Arlo did", also before the first notes.
@@ -21,7 +24,10 @@ export default function NotesDocument({ notes, listening = true, actions = null,
   const decisions = Array.isArray(notes?.decisions) ? notes.decisions : [];
   const actionItems = Array.isArray(notes?.actionItems) ? notes.actionItems : [];
 
-  const empty = !summary && decisions.length === 0 && actionItems.length === 0;
+  const sections = Array.isArray(notes?.sections) && notes.sections.length > 0 ? notes.sections : null;
+  const notice = sections && typeof notes?.notice === 'string' ? notes.notice : '';
+
+  const empty = !sections && !summary && decisions.length === 0 && actionItems.length === 0;
   const did = doneActions(actions).length > 0;
   const nothingYet = emptyText ?? (listening ? 'Arlo is listening. Notes appear after the first minute or so.' : 'No notes yet.');
 
@@ -42,13 +48,21 @@ export default function NotesDocument({ notes, listening = true, actions = null,
           {nothingYet}
         </p>
       )}
-      {summary && (
+      {sections && sections.map((section, at) => (
+        <section key={section.key}>
+          <h2 className="arlo-notes-heading">{section.heading}</h2>
+          {section.kind === 'text'
+            ? <p aria-live={at === 0 ? 'polite' : undefined}>{section.text}</p>
+            : <ul>{section.lines.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}</ul>}
+        </section>
+      ))}
+      {!sections && summary && (
         <section>
           <h2 className="arlo-notes-heading">Summary</h2>
           <p aria-live="polite">{summary}</p>
         </section>
       )}
-      {decisions.length > 0 && (
+      {!sections && decisions.length > 0 && (
         <section>
           <h2 className="arlo-notes-heading">Decisions</h2>
           <ul>
@@ -58,7 +72,7 @@ export default function NotesDocument({ notes, listening = true, actions = null,
           </ul>
         </section>
       )}
-      {actionItems.length > 0 && (
+      {!sections && actionItems.length > 0 && (
         <section>
           <h2 className="arlo-notes-heading">Action items</h2>
           <ul>
@@ -70,6 +84,7 @@ export default function NotesDocument({ notes, listening = true, actions = null,
       )}
       <ArloDid actions={actions} />
       {!empty && <NotesBy by={notes?.by ?? null} />}
+      {notice && <p className="arlo-notes-notice">{notice}</p>}
     </article>
   );
 }

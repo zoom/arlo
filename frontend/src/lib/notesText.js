@@ -3,9 +3,34 @@
  *
  * Notes shape (from the server):
  *   { summary, decisions: string[], actionItems: [{ text, owner | null }], updatedAt, throughSeqNo }
+ * Notes written in a mode (a kind of meeting, demo mode only) also carry
+ *   { mode, sections: [{ key, heading, kind: 'text', text } | { key, heading, kind: 'list', lines }], notice? }
+ * and are then shown, copied and posted section by section, the notice last.
  */
 
 const isText = (value) => typeof value === 'string' && value.trim().length > 0;
+
+const MAX_SECTIONS = 8;
+const MAX_NOTICE_CHARS = 200;
+const SECTION_KEY = /^[a-z][A-Za-z]{0,29}$/;
+const MODE_ID = /^[a-z]{1,20}$/;
+
+/** A mode's sections from the server, rebuilt from the known fields; [] when there are none. */
+function cleanSections(value) {
+  const sections = [];
+  for (const one of Array.isArray(value) ? value : []) {
+    if (sections.length >= MAX_SECTIONS) break;
+    if (one === null || typeof one !== 'object' || typeof one.key !== 'string' || !SECTION_KEY.test(one.key)) continue;
+    if (!isText(one.heading) || sections.some((kept) => kept.key === one.key)) continue;
+    if (one.kind === 'text' && isText(one.text)) {
+      sections.push({ key: one.key, heading: one.heading, kind: 'text', text: one.text });
+    } else if (one.kind === 'list') {
+      const lines = (Array.isArray(one.lines) ? one.lines : []).filter(isText);
+      if (lines.length > 0) sections.push({ key: one.key, heading: one.heading, kind: 'list', lines });
+    }
+  }
+  return sections;
+}
 
 /** Who can write a meeting's notes. */
 export const NOTES_WRITERS = new Set(['zoom', 'openrouter']);
@@ -21,6 +46,8 @@ export function cleanNotes(value) {
   const actionItems = (Array.isArray(value.actionItems) ? value.actionItems : [])
     .filter((item) => item !== null && typeof item === 'object' && isText(item.text))
     .map((item) => ({ text: item.text, owner: isText(item.owner) ? item.owner : null }));
+  // A mode's sections, only beside a mode id and only when one is well formed
+  const sections = typeof value.mode === 'string' && MODE_ID.test(value.mode) ? cleanSections(value.sections) : [];
   return {
     summary: value.summary,
     decisions,
@@ -29,6 +56,11 @@ export function cleanNotes(value) {
     throughSeqNo: Number.isFinite(value.throughSeqNo) ? value.throughSeqNo : null,
     // Who wrote them, when the server said so: one of two fixed words
     ...(NOTES_WRITERS.has(value.by) && { by: value.by }),
+    ...(sections.length > 0 && {
+      mode: value.mode,
+      sections,
+      ...(isText(value.notice) && { notice: value.notice.trim() }),
+    }),
   };
 }
 
@@ -37,6 +69,12 @@ export const actionItemText = (item) => (item.owner ? `${item.text} · ${item.ow
 
 /** The sections that have entries, in order: [{ heading, lines }]. */
 function noteSections(clean) {
+  if (clean.sections) {
+    return clean.sections.map((one) => ({
+      heading: one.heading,
+      lines: one.kind === 'text' ? one.text.trim().split('\n') : one.lines.map((line) => `- ${line}`),
+    }));
+  }
   const sections = [];
   if (isText(clean.summary)) sections.push({ heading: 'Summary', lines: clean.summary.trim().split('\n') });
   if (clean.decisions.length > 0) {
@@ -50,12 +88,14 @@ function noteSections(clean) {
 
 /**
  * The notes as plain text, for copying: the title, then Summary, Decisions
- * and Action items. Sections with no entries are left out.
+ * and Action items (or a mode's sections, then its notice). Sections with no
+ * entries are left out.
  */
 export function notesToText(notes, { title } = {}) {
   const clean = cleanNotes(notes);
   if (!clean) return '';
   const blocks = noteSections(clean).map(({ heading, lines }) => [heading, ...lines].join('\n'));
+  if (blocks.length > 0 && clean.notice) blocks.push(clean.notice);
   if (isText(title)) blocks.unshift(title.trim());
   return blocks.join('\n\n');
 }
@@ -82,7 +122,8 @@ function cutLine(text, room) {
  *
  * Never longer than CHAT_MESSAGE_MAX_CHARS. A longer text is cut after the
  * last whole line of notes that fits and ends with "… (shortened)". Only when
- * not even the first line of the notes fits is that line itself cut.
+ * not even the first line of the notes fits is that line itself cut. A mode's
+ * notice is always the last line, also of a shortened message.
  */
 export function notesToChatMessage(notes) {
   const clean = cleanNotes(notes);
@@ -95,11 +136,13 @@ export function notesToChatMessage(notes) {
     entries.push({ text: '', content: false }, { text: heading, content: false });
     lines.forEach((text) => entries.push({ text, content: text.trim().length > 0 }));
   });
-  const full = entries.map((entry) => entry.text).join('\n');
+  // The fixed line a mode puts under its notes: never cut away
+  const closing = clean.notice ? `\n\n${clean.notice.length > MAX_NOTICE_CHARS ? cutLine(clean.notice, MAX_NOTICE_CHARS) : clean.notice}` : '';
+  const full = `${entries.map((entry) => entry.text).join('\n')}${closing}`;
   if (full.length <= CHAT_MESSAGE_MAX_CHARS) return full;
 
   // Room for the lines, with the closing line and its line break taken off
-  const budget = CHAT_MESSAGE_MAX_CHARS - SHORTENED.length - 1;
+  const budget = CHAT_MESSAGE_MAX_CHARS - SHORTENED.length - 1 - closing.length;
   const kept = [];
   let length = 0;
   for (const entry of entries) {
@@ -118,5 +161,5 @@ export function notesToChatMessage(notes) {
     const first = cutLine(entries[3].text, budget - head.join('\n').length - 1);
     lines = first ? [...head, first] : [CHAT_TITLE];
   }
-  return [...lines, SHORTENED].join('\n');
+  return `${[...lines, SHORTENED].join('\n')}${closing}`;
 }
