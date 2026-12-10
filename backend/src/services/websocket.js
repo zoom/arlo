@@ -277,6 +277,9 @@ function initWebSocketServer(server) {
       ws.ping();
     });
   }, 30000);
+  // The listening server keeps the process running, not the heartbeat: a
+  // server that was closed can exit
+  heartbeat.unref();
 
   wss.on('close', () => {
     clearInterval(heartbeat);

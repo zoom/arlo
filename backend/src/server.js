@@ -203,6 +203,9 @@ checkFrontendHealth().then(ready => {
         clearInterval(healthCheckInterval);
       }
     }, 2000);
+    // The listening server keeps the process running, not this poll: a
+    // server that was closed can exit
+    healthCheckInterval.unref();
   }
 });
 
