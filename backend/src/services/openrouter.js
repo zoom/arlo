@@ -174,6 +174,8 @@ async function callOpenRouter(prompt, systemPrompt = '', options = {}) {
   return askModels({
     messages,
     model: options.model,
+    // false: only `model` is asked (measuring one model)
+    fallback: options.fallback !== false,
     maxTokens: options.maxTokens || 2048,
     timeoutMs: options.timeoutMs || 20000,
     signal: options.signal,
@@ -207,7 +209,10 @@ function buildModelChain(preferredModel) {
  * (services/notesEngine.js) validates and bounds it before it is kept.
  *
  * @param {object} input
- * @param {object|null} input.previous - { summary, decisions, actionItems } or null
+ * @param {object|null} input.previous - the notes so far in the profile's keys
+ *   ({ summary, decisions, actionItems } for general), or null
+ * @param {object} [input.profile] - the meeting's mode (services/modes); general when not given
+ * @param {boolean} [input.fallback=true] - false: only `model` is asked (measuring one model)
  * @param {string[]} input.lines - "<speaker>: <text>", one per new transcript line
  * @param {string} [input.model]
  * @returns {Promise<object>} The parsed JSON answer. Throws when the model
@@ -260,7 +265,9 @@ function transcriptBlock(lines) {
     .join('\n');
 }
 
-async function generateLiveNotes({ previous = null, lines = [], model, profile = GENERAL } = {}) {
+async function generateLiveNotes({
+  previous = null, lines = [], model, profile = GENERAL, fallback = true,
+} = {}) {
   const transcript = transcriptBlock(lines);
   const prompt = `Notes so far (JSON, null when there are none yet):
 ${JSON.stringify(previous ?? null)}
@@ -271,7 +278,7 @@ ${transcript}
 </transcript>`;
 
   // A mode's notes have up to eight parts: more room than general's three
-  const response = await callOpenRouter(prompt, notesSystemPrompt(profile), { maxTokens: profile.id === GENERAL.id ? 900 : 1200, model });
+  const response = await callOpenRouter(prompt, notesSystemPrompt(profile), { maxTokens: profile.id === GENERAL.id ? 900 : 1200, model, fallback });
   // Strip markdown code fences if present (e.g., \`\`\`json ... \`\`\`)
   const cleaned = stripCodeFence(response);
   try {

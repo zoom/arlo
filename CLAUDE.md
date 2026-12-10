@@ -15,6 +15,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Live notes** — Summary, decisions and action items, written from the stored transcript on a timer and shown to the people who brought Arlo in, and to everyone in the meeting who has Arlo open while one of them shares the notes
 - **Ask Arlo** — A typed question, answered from the stored transcript, private to the asker; a general question (a fact, a date, a conversion) is answered from what the model knows and marked "Not from this meeting. May be wrong.", or, with `WEB_SEARCH_ENABLED`, after a web search and marked "From a web search. May be wrong."
 - **Meeting record** — What was said and what happened since Arlo joined, for everyone in the meeting
+- **Kinds of meeting** — The person who brings Arlo in picks one of six (general, sales, clinical, interview, support, legal); the live notes take that kind's sections
 
 ### Not Available in Demo Mode:
 - Meeting history
@@ -161,6 +162,7 @@ Rules that hold everywhere (details in the files above):
 - `services/meetingStreams.js` — The streams of each meeting, which one the transcript is taken from, and who ran one
 - `services/arloPresence.js` — Who brought Arlo in (the owners), the "who can ask" setting, and what each panel is told
 - `services/notesEngine.js` — When the live notes are written again, and validation of the model's answer
+- `services/modes/` — The six kinds of meeting as profiles (demo mode only): the sections of their notes. See `docs/reference/notes-and-ai.md`
 - `services/aiProvider.js` — Which AI provider does which job (notes, summary, answer, tool choice): the one place that decides it. `services/zoomAi.js` — Zoom AI Services' Summarizer and Decisions API with the deployment's key. `services/zoomNotes.js` — the notes and a recap written by Zoom, and the grading of decisions. `lib/zoomSummary.js` — what is taken from the summarizer's Markdown
 - `services/agent/` — Arlo's agent: what happens to a request typed in a panel (`POST /ask`), heard in the transcript ("Arlo, …", `commandDetector.js`) or written in the public meeting chat ("Arlo, …"; `chatDetector.js` says whether a message is a request, `chatIntake.js` hands each one on once); `agent.js`, `policy.js`, `tools.js`, `texts.js`, `hands.js`, `meetingState.js` (the meeting's state as fixed sentences for the model that picks a tool). Every tool, sheet, label and limit: `docs/reference/agent.md`
 - `services/approvals.js` — Requests that an owner answers in their panel (`share_notes`, `agent_action`, `agent_choice`), in memory per meeting. See `docs/reference/agent.md`
