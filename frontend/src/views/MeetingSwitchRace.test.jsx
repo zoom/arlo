@@ -1,8 +1,8 @@
 import { screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
-  FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, serverMessagesFor,
-  arloPath, ARLO_ABSENT, MEETING,
+  FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, serverMessagesFor, arloPath,
+  ARLO_ABSENT, MEETING, server, send,
 } from '../test/harness';
 
 // The panel is bound to the meeting it is in now. An access check that was
@@ -21,8 +21,6 @@ const NOTES = {
 const OWNER = { present: true, role: 'owner', ownerName: 'Ana' };
 const fromSecond = serverMessagesFor(MEETING_2);
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const socketOpen = () => waitFor(() => expect(server()?.readyState).toBe(FakeWebSocket.OPEN));
 const urlsOf = (fetchMock) => fetchMock.mock.calls.map(([url]) => String(url));
 const socketsFor = (meetingId) => FakeWebSocket.instances

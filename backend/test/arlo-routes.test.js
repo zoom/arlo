@@ -8,8 +8,6 @@ h.setTestEnv({ RTMS_SERVICE_URL: 'http://127.0.0.1:9' });
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const openrouter = require('../src/services/openrouter');
-const { userStore } = require('../src/lib/memoryStore');
-const { generateToken } = require('../src/services/auth');
 const { getMeetingStore } = require('../src/storage');
 
 let srv;
@@ -40,30 +38,12 @@ test.after(() => {
   srv.server.close();
 });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
+const { internal, status, person, access, cookies, url } = h.meetingKit({ server: () => srv, idPrefix: 'arlo-routes' });
 const say = (meetingId, text, speakerLabel = 'Ana') => h.postJson(
   `${srv.base}/api/rtms/broadcast`,
   { meetingId, streamId: 's1', segment: { seqNo: 1, text, speakerId: '7', speakerLabel, tStartMs: 1000, tEndMs: 1000 } },
   internal,
 );
-const status = (meetingId, body) => h.postJson(`${srv.base}/api/rtms/status`, { meetingId, ...body }, internal);
-
-let people = 0;
-function person(displayName) {
-  people += 1;
-  const zoomUserId = `zoom-arlo-routes-${people}`;
-  const user = userStore.upsert(zoomUserId, { email: `${zoomUserId}@example.test`, displayName, avatarUrl: null });
-  return { user, zoomUserId, session: `sessionToken=${generateToken({ userId: user.id, zoomUserId })}` };
-}
-async function access(meetingId) {
-  const { cookie } = await h.postJson(
-    `${srv.base}/api/auth/meeting-access`,
-    { appContext: h.makeAppContext(h.meetingPayload({ mid: meetingId })) },
-  );
-  return cookie;
-}
-const cookies = (...parts) => ({ cookie: parts.filter(Boolean).join('; ') });
-const url = (meetingId, path) => `${srv.base}/api/meetings/by-zoom-id/${encodeURIComponent(meetingId)}/arlo/${path}`;
 
 async function call(method, meetingId, path, { headers = {}, body, raw } = {}) {
   const res = await fetch(url(meetingId, path), {

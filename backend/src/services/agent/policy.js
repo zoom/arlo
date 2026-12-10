@@ -63,7 +63,7 @@
  * from the words alone, and it never looks at the state.
  */
 const { isIssueNumber, onlyIssueIn } = require('../../lib/github');
-const { isTimerMinutes, isExtendMinutes } = require('./texts');
+const { isTimerMinutes, isExtendMinutes, TIMER_MAX_MINUTES } = require('./texts');
 
 const ASKERS = new Set(['owner', 'other']);
 const WHO_CAN_ASK = new Set(['owner', 'anyone']);
@@ -187,7 +187,6 @@ const HOURS_SAID = new RegExp(`${NOT_AFTER_NUMBER}(${NUMBER})[ \\-]?(?:hour|hour
 // that was not read ("twenty five minutes", "1.5 minutes", "a minute"), or one
 // in another unit
 const OTHER_AMOUNT = words('mins?|minutes?|hours?|hrs?|seconds?|secs?');
-const MAX_TIMER_MINUTES = 120;
 
 // The bare form of asking for a timer, without a verb: "5 minute timer",
 // "a ten minute timer", "timer for 5 minutes", "timer 5 minutes"
@@ -210,7 +209,7 @@ function minutesIn(text) {
   rest = rest.replace(/(?<![\p{L}\p{N}_])an hour(?![\p{L}\p{N}_]| and)/gu, () => { found.push(60); return ' | '; });
   rest = rest.replace(HOURS_SAID, (all, amount) => {
     const minutes = numberOf(amount) * 60;
-    found.push(minutes <= MAX_TIMER_MINUTES ? minutes : NaN);
+    found.push(minutes <= TIMER_MAX_MINUTES ? minutes : NaN);
     return ' | ';
   });
   rest = rest.replace(MINUTES_SAID, (all, amount) => {

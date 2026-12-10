@@ -186,7 +186,104 @@ async function postWebhook(base, body, { sign = true } = {}) {
   return postJson(`${base}/api/rtms/webhook`, body, headers);
 }
 
+/**
+ * What a route test needs around one server: people with a session, a
+ * meeting-access cookie, the RTMS service's reports, requests to Arlo's routes
+ * and a panel's socket. One definition, so a new route test does not copy
+ * them from another file.
+ *
+ *   server    () => what startServer gave (read on every call: a file assigns
+ *             it in test.before)
+ *   idPrefix  keeps this file's users apart from another file's
+ *   clientIp  () => the address this file's requests come from, when it uses
+ *             one (each file its own, so one file cannot use up another's
+ *             rate limit); left out, no address is sent
+ */
+function meetingKit({ server, idPrefix, clientIp = null }) {
+  const assert = require('node:assert/strict');
+  const internal = { 'x-arlo-internal-key': internalKey() };
+  let lineNo = 0;
+  let people = 0;
+
+  /** What the RTMS service reports about a stream. */
+  const status = (meetingId, body) => postJson(`${server().base}/api/rtms/status`, { meetingId, ...body }, internal);
+
+  /** One transcript line, each with the next sequence number. */
+  const say = (meetingId, text, { speakerId = '8', speakerLabel = 'Ben' } = {}) => {
+    lineNo += 1;
+    return postJson(
+      `${server().base}/api/rtms/broadcast`,
+      { meetingId, streamId: 's1', segment: { seqNo: lineNo, text, speakerId, speakerLabel, tStartMs: lineNo * 1000, tEndMs: lineNo * 1000 } },
+      internal,
+    );
+  };
+
+  /** A signed-in user: the record, their Zoom id and their session cookie. */
+  function person(displayName) {
+    const { userStore } = require('../src/lib/memoryStore');
+    const { generateToken } = require('../src/services/auth');
+    people += 1;
+    const zoomUserId = `zoom-${idPrefix}-${people}`;
+    const user = userStore.upsert(zoomUserId, { email: `${zoomUserId}@example.test`, displayName, avatarUrl: null });
+    return { user, zoomUserId, session: `sessionToken=${generateToken({ userId: user.id, zoomUserId })}` };
+  }
+
+  /** The meeting-access cookie for a meeting; `session` when a signed-in user asks for it. */
+  async function access(meetingId, session) {
+    const { cookie } = await postJson(
+      `${server().base}/api/auth/meeting-access`,
+      { appContext: makeAppContext(meetingPayload({ mid: meetingId })) },
+      session ? { cookie: session } : {},
+    );
+    return cookie;
+  }
+
+  const cookies = (...parts) => ({ cookie: parts.filter(Boolean).join('; ') });
+  const url = (meetingId, path) => `${server().base}/api/meetings/by-zoom-id/${encodeURIComponent(meetingId)}/arlo/${path}`;
+
+  /** A request to one of Arlo's routes for a meeting: { status, body } with the body read as JSON (null when it is not). */
+  async function call(method, meetingId, path, { headers = {}, body } = {}) {
+    const res = await fetch(url(meetingId, path), {
+      method,
+      headers: {
+        ...(clientIp ? { 'x-forwarded-for': clientIp() } : {}),
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+        ...headers,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const text = await res.text();
+    let parsed = null;
+    try { parsed = JSON.parse(text); } catch { /* not JSON */ }
+    return { status: res.status, body: parsed };
+  }
+
+  /** A panel's socket, open. */
+  const panel = async (meetingId, headers) => {
+    const ws = await openWs(`${server().wsBase}?meeting_id=${encodeURIComponent(meetingId)}`, headers);
+    assert.equal(ws.open, true);
+    return ws;
+  };
+
+  /** A panel's socket that has subscribed to the meeting and, with `hands`, said what it can do. */
+  async function subscribedPanel(meetingId, headers, hands) {
+    const ws = await panel(meetingId, headers);
+    ws.socket.send(JSON.stringify({ type: 'subscribe', payload: { meetingId } }));
+    if (hands) ws.socket.send(JSON.stringify({ type: 'arlo.hands', payload: hands }));
+    await wait(50);
+    return ws;
+  }
+
+  /** The messages of one type a socket has received. */
+  const of = (ws, type) => ws.messages.filter((msg) => msg.type === type);
+  const closeAll = (...panels) => panels.forEach((ws) => ws.socket.close());
+
+  return {
+    internal, status, say, person, access, cookies, url, call, panel, subscribedPanel, of, closeAll,
+  };
+}
+
 module.exports = {
   setTestEnv, startServer, internalKey, makeAppContext, meetingPayload,
-  postJson, postWebhook, openWs, wsRejection, wait, watchConsole, TEST_CLIENT_SECRET,
+  postJson, postWebhook, openWs, wsRejection, wait, watchConsole, meetingKit, TEST_CLIENT_SECRET,
 };

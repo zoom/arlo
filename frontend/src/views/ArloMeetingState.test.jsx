@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { indicatorTimer } from '../lib/indicatorTimer';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage,
-  arloPath, ARLO_ABSENT,
+  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, arloPath,
+  ARLO_ABSENT, server, send, OWNER,
 } from '../test/harness';
 
 // What an owner's panel tells the server about the meeting with its tools
@@ -14,7 +14,6 @@ import {
 // fake meeting.
 
 const REPO = 'acme/arlo-app';
-const OWNER = { present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true };
 const PARTICIPANT = { present: true, role: 'participant', ownerName: 'Ana', whoCanAsk: 'anyone' };
 const NOTES = {
   summary: 'The beta moves to March 3 so billing can finish first.', decisions: [], actionItems: [],
@@ -28,8 +27,6 @@ const A1 = 'aaaaaaaa-1111-4111-8111-111111111111';
 const A2 = 'aaaaaaaa-2222-4222-8222-222222222222';
 const IDLE = { collaborate: false, sharingScreen: false, sharingArlo: false, timerRunning: false };
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const settle = (ms = 30) => act(async () => { await new Promise((resolve) => { setTimeout(resolve, ms); }); });
 const hands = () => server().sent.filter((message) => message.type === 'arlo.hands');
 const lastHands = () => hands().at(-1)?.payload;

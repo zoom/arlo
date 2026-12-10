@@ -2,8 +2,8 @@ import { render, screen, waitFor, act } from '@testing-library/react';
 import { vi } from 'vitest';
 import App from '../App';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage,
-  arloPath, ARLO_ABSENT,
+  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, arloPath,
+  ARLO_ABSENT, server, send, OWNER, NOTES,
 } from '../test/harness';
 
 // On a deployment where Zoom AI Services write the notes (the server's
@@ -12,20 +12,10 @@ import {
 // to any screen. Driven through the real app in a fake meeting.
 
 const BY_ZOOM = 'Notes by Zoom AI Services';
-const NOTES = {
-  summary: 'The beta moves to March 3 so billing can finish first.',
-  decisions: ['Beta launch moves to March 3'],
-  actionItems: [{ text: 'Send the revised timeline', owner: 'Ana' }],
-  updatedAt: '2026-11-23T12:00:00.000Z',
-  throughSeqNo: 9,
-};
-const OWNER = { present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true };
 const PARTICIPANT = { present: true, role: 'participant', ownerName: 'Ana', whoCanAsk: 'owner' };
 const SHARED = { ...PARTICIPANT, notesShared: true };
 const ZOOM = { provider: 'zoom' };
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const settings = (ai) => () => json({ demoMode: true, features: { autoStart: true, ownStream: true, ...(ai === undefined ? {} : { ai }) } });
 
 async function open({ ai, sdk, guest = false, state = OWNER, notes = NOTES } = {}) {

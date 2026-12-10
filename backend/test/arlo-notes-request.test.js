@@ -9,8 +9,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const openrouter = require('../src/services/openrouter');
-const { userStore } = require('../src/lib/memoryStore');
-const { generateToken } = require('../src/services/auth');
 const { getApprovals } = require('../src/services/approvals');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -27,30 +25,12 @@ test.after(() => {
   srv.server.close();
 });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
-const status = (meetingId, body) => h.postJson(`${srv.base}/api/rtms/status`, { meetingId, ...body }, internal);
+const { internal, status, person, access, cookies, url, panel, closeAll } = h.meetingKit({ server: () => srv, idPrefix: 'notes-request' });
 const say = (meetingId, seqNo, text) => h.postJson(
   `${srv.base}/api/rtms/broadcast`,
   { meetingId, streamId: 's1', segment: { seqNo, text, speakerId: '7', speakerLabel: 'Ana', tStartMs: 1000, tEndMs: 1000 } },
   internal,
 );
-
-let people = 0;
-function person(displayName) {
-  people += 1;
-  const zoomUserId = `zoom-notes-request-${people}`;
-  const user = userStore.upsert(zoomUserId, { email: `${zoomUserId}@example.test`, displayName, avatarUrl: null });
-  return { user, zoomUserId, session: `sessionToken=${generateToken({ userId: user.id, zoomUserId })}` };
-}
-async function access(meetingId) {
-  const { cookie } = await h.postJson(
-    `${srv.base}/api/auth/meeting-access`,
-    { appContext: h.makeAppContext(h.meetingPayload({ mid: meetingId })) },
-  );
-  return cookie;
-}
-const cookies = (...parts) => ({ cookie: parts.filter(Boolean).join('; ') });
-const url = (meetingId, path) => `${srv.base}/api/meetings/by-zoom-id/${encodeURIComponent(meetingId)}/arlo/${path}`;
 
 async function call(method, meetingId, path, { headers = {}, body, raw } = {}) {
   const res = await fetch(url(meetingId, path), {
@@ -90,13 +70,7 @@ async function meetingWith(meetingId, { secondOwner = false, benName = 'Ben Okaf
   };
 }
 
-const panel = async (meetingId, headers) => {
-  const ws = await h.openWs(`${srv.wsBase}?meeting_id=${encodeURIComponent(meetingId)}`, headers);
-  assert.equal(ws.open, true);
-  return ws;
-};
 const approvalMessages = (ws) => ws.messages.filter((msg) => msg.type.startsWith('arlo.approval'));
-const closeAll = (...panels) => panels.forEach((ws) => ws.socket.close());
 const requestNotes = (m, headers = m.participant) => call('POST', m.meetingId, 'notes-request', { headers, body: {} });
 const answer = (m, id, body, headers = m.owner) => call('POST', m.meetingId, `approvals/${id}`, { headers, body });
 

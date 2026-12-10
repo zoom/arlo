@@ -2,7 +2,7 @@ import { screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, renderClassic, resetHarness, serverMessage,
-  arloPath, ARLO_ABSENT, MEETING,
+  arloPath, ARLO_ABSENT, MEETING, server, send, ANA_BROUGHT_ARLO, NOTES,
 } from '../test/harness';
 
 // Where one meeting stops and the next begins: messages for another meeting
@@ -13,18 +13,8 @@ const ID = encodeURIComponent(MEETING);
 const OTHER = 'OTHER-MEETING==';
 const MEETING_2 = 'MEETING-2==';
 const ID_2 = encodeURIComponent(MEETING_2);
-const NOTES = {
-  summary: 'The beta moves to March 3 so billing can finish first.',
-  decisions: ['Beta launch moves to March 3'],
-  actionItems: [{ text: 'Send the revised timeline', owner: 'Ana' }],
-  updatedAt: '2026-11-23T12:00:00.000Z',
-  throughSeqNo: 9,
-};
 const OWNER = { present: true, role: 'owner', ownerName: 'Ana' };
-const ANA_BROUGHT_ARLO = { present: true, role: 'participant', ownerName: 'Ana' };
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 /** The same message, as the server would send it about another meeting. */
 const forMeeting = (message, meetingId) => ({ ...message, data: { ...message.data, meetingId } });
 const socketOpen = () => waitFor(() => expect(server()?.readyState).toBe(FakeWebSocket.OPEN));

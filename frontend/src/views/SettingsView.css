@@ -172,51 +172,6 @@
   color: var(--muted-foreground);
 }
 
-.settings-select {
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  padding: 8px 12px;
-  border: 1px solid var(--input);
-  border-radius: var(--radius-md);
-  background: var(--input-background);
-  color: var(--foreground);
-  width: 100%;
-  cursor: pointer;
-  appearance: auto;
-}
-
-.settings-select:focus {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
-/* API Key input wrapper */
-.settings-api-key-wrapper {
-  position: relative;
-}
-
-.settings-api-key-wrapper .input {
-  padding-right: 40px;
-}
-
-.settings-api-key-toggle {
-  position: absolute;
-  right: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  background: none;
-  border: none;
-  color: var(--muted-foreground);
-  cursor: pointer;
-  padding: 0;
-  display: flex;
-  transition: color 0.15s;
-}
-
-.settings-api-key-toggle:hover {
-  color: var(--foreground);
-}
-
 /* Test connection */
 .settings-test-row {
   display: flex;

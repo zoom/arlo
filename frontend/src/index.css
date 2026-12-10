@@ -231,27 +231,6 @@ select option {
    SHARED BASE UI OVERRIDES
    ============================================================================= */
 
-/* Tooltip */
-.tooltip-popup {
-  background: var(--foreground);
-  color: var(--background);
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-family: var(--font-sans);
-  line-height: 1.4;
-  max-width: 200px;
-  pointer-events: none;
-  z-index: 100;
-}
-
-.tooltip-arrow {
-  width: 8px;
-  height: 8px;
-  background: var(--foreground);
-  transform: rotate(45deg);
-}
-
 /* Tabs (Base UI) */
 .tabs-list {
   display: flex;
@@ -293,10 +272,6 @@ select option {
 }
 
 /* ScrollArea (Base UI) */
-.scroll-area-viewport {
-  overflow: auto;
-}
-
 .scroll-area-scrollbar {
   width: 6px;
   padding: 1px;

@@ -315,6 +315,7 @@ const {
   STEPS, toolStep, isFixedStep, publicToolStep, indicatorToolStep, DOC_LINK_LINE, zoomFailure, choiceLabel, notRunning, saysNotRunning, NEEDS_OWN_STREAM, CHOICE_QUESTION, CHOICE_ASKED_LABEL,
   plainAnswer, generalChatBody, MAX_GENERAL_ANSWER_CHARS,
 } = require('./texts');
+const { isPlainObject } = require('../../lib/shape');
 
 const MAX_ID_CHARS = 256;
 const MAX_REQUEST_CHARS = 1000;
@@ -403,7 +404,6 @@ const GONE = Object.freeze({ status: 'refused', reason: 'gone' });
 const refused = (reason) => ({ status: 'refused', reason });
 
 const isId = (value) => typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_CHARS;
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const cut = (value, max) => (value.length > max ? value.slice(0, max).replace(/[\uD800-\uDBFF]$/, '') : value);
 const stringOrNull = (value) => (typeof value === 'string' && value.length > 0 ? cut(value, MAX_NAME_CHARS) : null);
 
@@ -454,6 +454,19 @@ function readRequest(raw) {
   }
   return null;
 }
+
+// The line the meeting record keeps for a request: which tool, its fixed label,
+// who asked and where. Never the words that were said. `isPublic` false keeps
+// it to the asker.
+const recordOf = (req, tool, args, status, isPublic) => ({
+  tool: tool.name, label: TOOL_TEXTS[tool.name].asked(args), askedBy: req.name, channel: req.channel, status, public: isPublic,
+});
+
+// The same for a request no tool was found for. `heard` goes to the asker
+// alone: the line is not public.
+const notUnderstoodRecord = (req, heardText) => ({
+  tool: NO_TOOL_NAME, label: NOT_UNDERSTOOD_LABEL, askedBy: req.name, channel: req.channel, status: 'failed', public: false, heard: heardText,
+});
 
 function createAgent({
   store,
@@ -1598,16 +1611,12 @@ function createAgent({
     if (why !== null) {
       // No sheet: nobody could do it, or the owners have as many open as they take
       if (answer !== null) return ended(ctx, answer.action, { ok: false, code: why });
-      const dropped = store.appendAction(meetingId, {
-        tool: tool.name, label: texts.asked(args), askedBy: req.name, channel: req.channel, status: 'pending', public: true,
-      });
+      const dropped = store.appendAction(meetingId, recordOf(req, tool, args, 'pending', true));
       return dropped ? ended(ctx, dropped, { ok: false, code: why }) : refused('busy');
     }
     const action = answer !== null
       ? store.updateAction(meetingId, answer.action.id, { status: 'waiting_approval' })
-      : store.appendAction(meetingId, {
-        tool: tool.name, label: texts.asked(args), askedBy: req.name, channel: req.channel, status: 'waiting_approval', public: true,
-      });
+      : store.appendAction(meetingId, recordOf(req, tool, args, 'waiting_approval', true));
     if (!action) return refused('busy');
     // What will be posted: the answer a model wrote, or the message asked for.
     // For a new GitHub issue: its title and description, all of what is sent
@@ -1760,9 +1769,7 @@ function createAgent({
       meetingId, state, req, tool, args,
     } = ctx;
     const isPublic = isPublicChannel(req.channel);
-    const action = store.appendAction(meetingId, {
-      tool: tool.name, label: TOOL_TEXTS[tool.name].asked(args), askedBy: req.name, channel: req.channel, status: 'pending', public: isPublic,
-    });
+    const action = store.appendAction(meetingId, recordOf(req, tool, args, 'pending', isPublic));
     if (action && !isPublic) {
       if (state.privateAskers.size >= MAX_PRIVATE_ANSWERS) state.privateAskers.delete(state.privateAskers.keys().next().value);
       state.privateAskers.set(action.id, req.userId);
@@ -1778,9 +1785,7 @@ function createAgent({
     const {
       meetingId, state, req, tool, args, alive,
     } = ctx;
-    const action = store.appendAction(meetingId, {
-      tool: tool.name, label: TOOL_TEXTS[tool.name].asked(args), askedBy: req.name, channel: req.channel, status: 'pending', public: true,
-    });
+    const action = store.appendAction(meetingId, recordOf(req, tool, args, 'pending', true));
     // Nothing the meeting sees is prepared without a record of it
     if (!action) return refused('busy');
     // The owners have as many sheets open as they take: dropped before a model is asked
@@ -1814,9 +1819,7 @@ function createAgent({
       meetingId, req, tool, args, alive,
     } = ctx;
     if (!isId(ownerId) || !connected(ownerId, tool)) return askOwners(ctx);
-    const action = store.appendAction(meetingId, {
-      tool: tool.name, label: TOOL_TEXTS[tool.name].asked(args), askedBy: req.name, channel: req.channel, status: 'pending', public: true,
-    });
+    const action = store.appendAction(meetingId, recordOf(req, tool, args, 'pending', true));
     if (!action) return refused('busy');
     // The owners have as many sheets open as they take: dropped before Zoom or a model is asked
     if (!roomForSheet(meetingId)) return ended(ctx, action, { ok: false, code: 'busy' });
@@ -1865,9 +1868,7 @@ function createAgent({
     const {
       meetingId, req, tool, args, alive,
     } = ctx;
-    const action = store.appendAction(meetingId, {
-      tool: tool.name, label: TOOL_TEXTS[tool.name].asked(args), askedBy: req.name, channel: req.channel, status: 'pending', public: true,
-    });
+    const action = store.appendAction(meetingId, recordOf(req, tool, args, 'pending', true));
     if (!action) return refused('busy');
     const result = await runTool(ctx, ownerId, action);
     if (!alive()) return GONE;
@@ -1941,9 +1942,7 @@ function createAgent({
     if (pickFailed) {
       if (isPublicChannel(req.channel)) {
         // Dropped without a word in the meeting; the owners can see that it happened
-        const stored = store.appendAction(meetingId, {
-          tool: NO_TOOL_NAME, label: NOT_UNDERSTOOD_LABEL, askedBy: req.name, channel: req.channel, status: 'failed', public: false, heard: heardText,
-        });
+        const stored = store.appendAction(meetingId, notUnderstoodRecord(req, heardText));
         if (stored) tellDid(meetingId, state, stored);
         return {
           status: 'failed', tool: NO_TOOL_NAME, code: 'chooser', action: stored,
@@ -1998,9 +1997,7 @@ function createAgent({
       const tail = req.channel === 'voice' ? `${count}, closed by ${req.closedBy ?? 'unknown'}` : count;
       const how = req.channel === 'voice' ? 'spoken' : 'chat';
       log.log(`Arlo agent: nothing to do for a ${how} request (${named ? `invalid call of ${picked.tool}` : `no tool fits: ${why}`}; ${tail})`);
-      const stored = store.appendAction(meetingId, {
-        tool: NO_TOOL_NAME, label: NOT_UNDERSTOOD_LABEL, askedBy: req.name, channel: req.channel, status: 'failed', public: false, heard: heardText,
-      });
+      const stored = store.appendAction(meetingId, notUnderstoodRecord(req, heardText));
       if (stored) tellDid(meetingId, state, stored);
       return {
         status: 'failed', tool: NO_TOOL_NAME, code: 'no_tool', action: stored,
@@ -2092,9 +2089,7 @@ function createAgent({
     if (outcome === 'sheet' || asksFirst) return askOwners(ctx);
 
     const isPublic = tool.changesMeeting;
-    const action = store.appendAction(meetingId, {
-      tool: tool.name, label: TOOL_TEXTS[tool.name].asked(args), askedBy: req.name, channel: req.channel, status: 'pending', public: isPublic,
-    });
+    const action = store.appendAction(meetingId, recordOf(req, tool, args, 'pending', isPublic));
     // Nothing the meeting sees is done without a record of it
     if (!action && isPublic) return refused('busy');
     if (action && !isPublic) {

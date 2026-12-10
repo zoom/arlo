@@ -37,6 +37,10 @@
  * (services/aiProvider.js does that for the running server), and `fetch` and
  * the limits are passed in so tests run without a network and without waiting.
  */
+
+const { isPlainObject } = require('../lib/shape');
+const { readBounded, discard } = require('../lib/boundedBody');
+
 const API_ORIGIN = 'https://api.zoom.us';
 const SUMMARIZE_URL = `${API_ORIGIN}/v2/aiservices/summarizer/summarize`;
 const DECIDE_URL = `${API_ORIGIN}/v2/aiservices/decisions/decide`;
@@ -61,7 +65,6 @@ const MODELS = new Set(['zoom-decisions', 'zoom-decisions-pro']);
 const LANGUAGE = /^[a-z]{2,3}(?:-[A-Z]{2})?$/;
 const QUESTION_NAME = /^[A-Za-z0-9_]{1,60}$/;
 
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const isProbability = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
 const failed = (code, more) => ({ ok: false, code, ...more });
@@ -76,40 +79,6 @@ function readZoomAiKey(raw) {
   if (raw === undefined || raw === null || raw === '') return { key: null, known: true };
   if (typeof raw !== 'string' || !KEY.test(raw)) return { key: null, known: false };
   return { key: raw, known: true };
-}
-
-/** The body as text, or null when it is longer than `max` bytes. */
-async function readBounded(response, max) {
-  const declared = Number(response.headers && typeof response.headers.get === 'function' ? response.headers.get('content-length') : NaN);
-  if (Number.isFinite(declared) && declared > max) return null;
-  const reader = response.body && typeof response.body.getReader === 'function' ? response.body.getReader() : null;
-  if (!reader) {
-    const text = await response.text();
-    return Buffer.byteLength(text, 'utf8') > max ? null : text;
-  }
-  const chunks = [];
-  let size = 0;
-  for (;;) {
-    // eslint-disable-next-line no-await-in-loop
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > max) {
-      // Not read to its end: whatever is still on its way is dropped
-      reader.cancel().catch(() => {});
-      return null;
-    }
-    chunks.push(Buffer.from(value));
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
-
-function discard(response) {
-  try {
-    if (response && response.body && typeof response.body.cancel === 'function') response.body.cancel().catch(() => {});
-  } catch {
-    // Not reading an answer is best effort
-  }
 }
 
 /** Retry-After as whole seconds (1 to an hour), or null when it is not written as a plain number. */

@@ -17,6 +17,7 @@
 const crypto = require('crypto');
 const { cleanName } = require('../lib/displayName');
 const { ALL_TOOL_NAMES, NO_TOOL_NAME } = require('../services/agent/tools');
+const { isPlainObject } = require('../lib/shape');
 
 const DEFAULTS = Object.freeze({
   maxMeetings: 500,
@@ -66,7 +67,6 @@ const clip = (value, max) => (typeof value === 'string' ? bounded(value, max) : 
 const isTime = (value) => Number.isFinite(value) && value >= 0;
 const isSeqNo = (value) => Number.isSafeInteger(value) && value >= 0 && value < MAX_SEQ_NO;
 const isText = (value) => typeof value === 'string' && value.length > 0;
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
 // Who can write a meeting's notes

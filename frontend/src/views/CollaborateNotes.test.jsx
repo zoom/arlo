@@ -2,9 +2,8 @@ import { screen, waitFor, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage,
-  arloPath, ARLO_ABSENT, arloAction,
- openShare,
+  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, arloPath,
+  ARLO_ABSENT, arloAction, openShare, server, send, settle, OWNER, NOTES,
 } from '../test/harness';
 
 // Arlo's notes opened for everyone in Zoom's Collaborate mode: the button on
@@ -12,23 +11,12 @@ import {
 // document everyone sees while the app runs in Collaborate. Driven through
 // the real app in a fake meeting.
 
-const NOTES = {
-  summary: 'The beta moves to March 3 so billing can finish first.',
-  decisions: ['Beta launch moves to March 3'],
-  actionItems: [{ text: 'Send the revised timeline', owner: 'Ana' }],
-  updatedAt: '2026-11-23T12:00:00.000Z',
-  throughSeqNo: 9,
-};
-const OWNER = { present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true };
 const PARTICIPANT = { present: true, role: 'participant', ownerName: 'Ana', whoCanAsk: 'anyone', notesShared: true };
 const OPEN = 'Open notes for everyone';
 const WARNING = 'Everyone in the meeting will see your Arlo view. The notes stay shared until you stop sharing.';
 const CLOSE = 'Close for everyone';
 const A1 = 'aaaaaaaa-1111-4111-8111-111111111111';
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
-const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30); }); });
 const button = (name) => screen.queryByRole('button', { name });
 const calls = (fetchMock, path, method = 'POST') => fetchMock.mock.calls
   .filter(([url, init]) => String(url).startsWith(arloPath(path)) && (init?.method || 'GET') === method);

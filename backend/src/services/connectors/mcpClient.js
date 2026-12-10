@@ -32,6 +32,8 @@
  * made: a deployment without a connector never loads it.
  */
 
+const { isPlainObject } = require('../../lib/shape');
+
 const CODES = Object.freeze(['unreachable', 'unauthorized', 'forbidden', 'timeout', 'bad_response']);
 
 const SENTENCES = Object.freeze({
@@ -63,8 +65,6 @@ class McpClientError extends Error {
     Object.defineProperty(this, 'delivered', { value: delivered, enumerable: false });
   }
 }
-
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
  * What a failure is, as one of the five codes. The SDK's error is read for

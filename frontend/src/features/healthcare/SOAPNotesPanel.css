@@ -30,12 +30,6 @@
   color: var(--healthcare-accent, #0d9488);
 }
 
-.soap-header-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .soap-processing {
   display: flex;
   align-items: center;

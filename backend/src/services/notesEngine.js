@@ -40,6 +40,7 @@
  * carry an error code at most.
  */
 const { newestLines } = require('../lib/transcriptLines');
+const { isPlainObject } = require('../lib/shape');
 
 const MAX_ID_CHARS = 256;
 const RATE_LIMIT_WAIT_MS = 2 * 60 * 1000;
@@ -52,7 +53,6 @@ const MAX_FAILED_RUNS = 5;
 const NOBODY = new Set(['null', 'none', 'n/a', 'unknown']);
 
 const isMeetingId = (value) => typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_CHARS;
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 /** An own property that is a string with something in it, trimmed; otherwise null. */
 const textOf = (object, key) => {

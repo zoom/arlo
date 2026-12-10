@@ -1,14 +1,13 @@
 import { screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
-  FakeWebSocket, mockFetch, renderClassic as renderInMeeting, resetHarness, serverMessage,
+  FakeWebSocket, mockFetch, renderClassic as renderInMeeting, resetHarness, serverMessage, server,
 } from '../test/harness';
 
 // UI state tests for a stream that drops: reconnecting, back again, or ended
 // by Zoom because of a connection problem (then restarted).
 
 const FAULT_MESSAGE = 'Transcription stopped because of a connection problem.';
-const server = () => FakeWebSocket.last;
 const send = (message) => act(() => { server().serverSend(message); });
 const startCalls = (sdk) => sdk.callZoomApi.mock.calls.filter(([name]) => name === 'startRTMS').length;
 const pause = (ms) => act(() => new Promise((resolve) => { setTimeout(resolve, ms); }));

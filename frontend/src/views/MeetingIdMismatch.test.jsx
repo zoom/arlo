@@ -2,8 +2,8 @@ import { screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, renderClassic, resetHarness,
-  serverMessage, serverMessagesFor, arloPath, ARLO_ABSENT, MEETING,
+  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, renderClassic, resetHarness, serverMessage,
+  serverMessagesFor, arloPath, ARLO_ABSENT, MEETING, server, send, NOTES,
 } from '../test/harness';
 
 // The Zoom SDK and the server can know one meeting by two ids: the panel reads
@@ -17,17 +17,8 @@ const SERVER_ID = 'SERVER-UUID/abc+1==';
 const THIRD_ID = 'THIRD-MEETING==';
 const fromServer = serverMessagesFor(SERVER_ID);
 const fromThird = serverMessagesFor(THIRD_ID);
-const NOTES = {
-  summary: 'The beta moves to March 3 so billing can finish first.',
-  decisions: ['Beta launch moves to March 3'],
-  actionItems: [{ text: 'Send the revised timeline', owner: 'Ana' }],
-  updatedAt: '2026-11-23T12:00:00.000Z',
-  throughSeqNo: 9,
-};
 const OWNER = { present: true, role: 'owner', ownerName: 'Ana' };
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const socketOpen = () => waitFor(() => expect(server()?.readyState).toBe(FakeWebSocket.OPEN));
 const byZoomId = (meetingId) => `/api/meetings/by-zoom-id/${encodeURIComponent(meetingId)}`;
 const urlsOf = (fetchMock) => fetchMock.mock.calls.map(([url]) => String(url));

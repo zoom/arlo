@@ -227,7 +227,6 @@ module.exports = {
   zoomClientId: process.env.ZOOM_CLIENT_ID,
   zoomClientSecret: process.env.ZOOM_CLIENT_SECRET,
   zoomWebhookToken: process.env.ZOOM_WEBHOOK_TOKEN,
-  zoomAppId: process.env.ZOOM_APP_ID || null,
   publicUrl: resolvedPublicUrl,
   // Secure cookies whenever the app is served over HTTPS (ngrok, Render, etc.),
   // not only when NODE_ENV=production.
@@ -302,9 +301,6 @@ module.exports = {
   // Security
   sessionSecret: process.env.SESSION_SECRET,
   encryptionKey: encryptionKey,
-
-  // Redis
-  redisUrl: process.env.REDIS_URL || null,
 
   // AI Configuration
   aiEnabled: process.env.AI_ENABLED === 'true',
@@ -400,19 +396,11 @@ module.exports = {
   // docs:write:import, and without the flag Arlo has no such tool
   zoomMcpEnabled: process.env.ZOOM_MCP_ENABLED === 'true',
 
-  // Feature Flags
-  extractionEnabled: process.env.EXTRACTION_ENABLED === 'true',
-  publicLinksEnabled: process.env.PUBLIC_LINKS_ENABLED === 'true',
-  disableMeetingPersistence: process.env.DISABLE_MEETING_PERSISTENCE === 'true',
-
   // Server
   port: parseInt(process.env.PORT || '3000', 10),
   nodeEnv: process.env.NODE_ENV || 'development',
   // Default matches docker-compose service name; override with FRONTEND_URL when split across hosts.
   frontendUrl: process.env.FRONTEND_URL || 'http://frontend:3000',
-
-  // RTMS
-  rtmsPort: parseInt(process.env.RTMS_PORT || '3002', 10),
 
   // Logging
   logLevel: process.env.LOG_LEVEL || 'info',
@@ -422,15 +410,4 @@ module.exports = {
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean),
-
-  // Rate Limiting
-  rateLimitFree: parseInt(process.env.RATE_LIMIT_FREE || '10', 10),
-  rateLimitPremium: parseInt(process.env.RATE_LIMIT_PREMIUM || '100', 10),
-
-  // File Storage
-  vttStoragePath: process.env.VTT_STORAGE_PATH || './storage/vtt',
-  s3Bucket: process.env.S3_BUCKET || null,
-  s3Region: process.env.S3_REGION || null,
-  s3AccessKey: process.env.S3_ACCESS_KEY || null,
-  s3SecretKey: process.env.S3_SECRET_KEY || null,
 };

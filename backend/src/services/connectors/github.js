@@ -42,6 +42,7 @@
 const {
   readGithubRepo, normalizeIssueNumber, isIssueNumber, issueUrl,
 } = require('../../lib/github');
+const { isPlainObject } = require('../../lib/shape');
 
 const TOOL_NAMES = Object.freeze(['github_list_issues', 'github_get_issue', 'github_create_issue']);
 const READ_TOOLS = new Set(['github_list_issues', 'github_get_issue']);
@@ -65,7 +66,6 @@ const PAGE_SIZE = 100;
 // out), so its answer may be longer than the 200 KB of the other calls
 const MAX_LIST_BYTES = 2 * 1024 * 1024;
 
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
 // Control characters, invisible format characters, private use, unassigned,

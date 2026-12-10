@@ -3,24 +3,6 @@ const config = require('../config');
 const deauthorized = require('../lib/deauthorized');
 
 /**
- * Generate PKCE code verifier and challenge
- *
- * NOTE: For Zoom in-client OAuth (Zoom Apps), the SDK defaults to "plain" PKCE method,
- * not S256. This means code_verifier === code_challenge.
- * See: https://devforum.zoom.us/t/pkce-does-not-work-but-is-obligatory-while-using-sdk-v0-16-x/76414
- */
-function generatePKCE() {
-  // Generate random code verifier (43-128 characters)
-  const codeVerifier = base64URLEncode(crypto.randomBytes(32));
-
-  // For Zoom in-client OAuth, use "plain" method: code_challenge = code_verifier
-  // The S256 method doesn't work with the Zoom SDK's authorize() for in-client apps
-  const codeChallenge = codeVerifier;
-
-  return { codeVerifier, codeChallenge };
-}
-
-/**
  * Base64 URL encode (RFC 7636)
  */
 function base64URLEncode(buffer) {
@@ -29,13 +11,6 @@ function base64URLEncode(buffer) {
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
     .replace(/=/g, '');
-}
-
-/**
- * Generate random state parameter
- */
-function generateState() {
-  return base64URLEncode(crypto.randomBytes(32));
 }
 
 const TOKEN_CIPHER = 'aes-256-gcm';
@@ -154,8 +129,6 @@ function verifySessionToken(token) {
 
 module.exports = {
   verifySessionToken,
-  generatePKCE,
-  generateState,
   encryptToken,
   decryptToken,
   generateToken,

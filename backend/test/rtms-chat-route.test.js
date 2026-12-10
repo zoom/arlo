@@ -13,8 +13,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const openrouter = require('../src/services/openrouter');
 const config = require('../src/config');
-const { userStore } = require('../src/lib/memoryStore');
-const { generateToken } = require('../src/services/auth');
 const { getMeetingStore } = require('../src/storage');
 const { getAgentRuntime } = require('../src/services/agent');
 const { sendArloThinking } = require('../src/services/websocket');
@@ -44,17 +42,7 @@ test.after(() => {
   srv.server.close();
 });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
-const status = (meetingId, body) => h.postJson(`${srv.base}/api/rtms/status`, { meetingId, ...body }, internal);
-let lineNo = 0;
-const say = (meetingId, text, { speakerId = '8', speakerLabel = 'Ben' } = {}) => {
-  lineNo += 1;
-  return h.postJson(
-    `${srv.base}/api/rtms/broadcast`,
-    { meetingId, streamId: 's1', segment: { seqNo: lineNo, text, speakerId, speakerLabel, tStartMs: lineNo * 1000, tEndMs: lineNo * 1000 } },
-    internal,
-  );
-};
+const { internal, status, say, person, access, cookies, panel, of, closeAll } = h.meetingKit({ server: () => srv, idPrefix: 'chat-route' });
 let messageNo = 0;
 const message = (meetingId, overrides = {}) => {
   messageNo += 1;
@@ -64,21 +52,6 @@ const message = (meetingId, overrides = {}) => {
 };
 const chat = (meetingId, overrides = {}, headers = internal) => h.postJson(`${srv.base}/api/rtms/chat`, message(meetingId, overrides), headers);
 
-let people = 0;
-function person(displayName) {
-  people += 1;
-  const zoomUserId = `zoom-chat-route-${people}`;
-  const user = userStore.upsert(zoomUserId, { email: `${zoomUserId}@example.test`, displayName, avatarUrl: null });
-  return { user, zoomUserId, session: `sessionToken=${generateToken({ userId: user.id, zoomUserId })}` };
-}
-async function access(meetingId) {
-  const { cookie } = await h.postJson(
-    `${srv.base}/api/auth/meeting-access`,
-    { appContext: h.makeAppContext(h.meetingPayload({ mid: meetingId })) },
-  );
-  return cookie;
-}
-const cookies = (...parts) => ({ cookie: parts.filter(Boolean).join('; ') });
 const url = (meetingId, path) => `${srv.base}/api/meetings/by-zoom-id/${encodeURIComponent(meetingId)}/${path}`;
 async function call(method, meetingId, path, { headers = {}, body } = {}) {
   const res = await fetch(url(meetingId, path), {
@@ -103,13 +76,6 @@ async function meetingWith(meetingId) {
     owner: cookies(pass, ana.session), owner2: cookies(pass, cy.session), participant: cookies(pass, ben.session), guest: cookies(pass),
   };
 }
-const panel = async (meetingId, headers) => {
-  const ws = await h.openWs(`${srv.wsBase}?meeting_id=${encodeURIComponent(meetingId)}`, headers);
-  assert.equal(ws.open, true);
-  return ws;
-};
-const of = (ws, type) => ws.messages.filter((msg) => msg.type === type);
-const closeAll = (...panels) => panels.forEach((ws) => ws.socket.close());
 const transcript = async (m) => (await call('GET', m.meetingId, 'transcript', { headers: m.owner })).body.segments.map((s) => s.text);
 const actions = async (m, headers = m.owner) => (await call('GET', m.meetingId, 'arlo/actions', { headers })).body.actions;
 /** Everything the store holds of a meeting, as one string. */

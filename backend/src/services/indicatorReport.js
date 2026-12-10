@@ -45,6 +45,8 @@
  * without a word.
  */
 
+const { isPlainObject } = require('../lib/shape');
+
 const MAX_EVENTS = 20;
 const CAP_EVENTS = 200;
 const CAP_WINDOW_MS = 10 * 60 * 1000;
@@ -61,7 +63,6 @@ const PANEL = /^[0-9a-f]{4}$/;
 const CALL_FIELDS = ['op', 'key', 'styled', 'ok', 'code', 'lateMs', 'ctx', 'visible', 'panel'];
 const HOLDER_FIELDS = [...CALL_FIELDS, 'holds', 'supported', 'phase', 'startedHere', 'guest'];
 
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const oneOf = (list, value) => typeof value === 'string' && list.includes(value);
 const isBoolean = (value) => value === true || value === false;

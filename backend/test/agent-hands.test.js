@@ -10,8 +10,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const openrouter = require('../src/services/openrouter');
-const { userStore } = require('../src/lib/memoryStore');
-const { generateToken } = require('../src/services/auth');
 const { createHands, readHandsAnnouncement, RESULT_CODES } = require('../src/services/agent/hands');
 const { getAgentRuntime } = require('../src/services/agent');
 
@@ -501,33 +499,9 @@ test.after(() => {
   srv.server.close();
 });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
-const status = (meetingId, body) => h.postJson(`${srv.base}/api/rtms/status`, { meetingId, ...body }, internal);
-let lineNo = 0;
-const say = (meetingId, text, { speakerId = '8', speakerLabel = 'Ben' } = {}) => {
-  lineNo += 1;
-  return h.postJson(
-    `${srv.base}/api/rtms/broadcast`,
-    { meetingId, streamId: 's1', segment: { seqNo: lineNo, text, speakerId, speakerLabel, tStartMs: lineNo * 1000, tEndMs: lineNo * 1000 } },
-    internal,
-  );
-};
-let people = 0;
-function person(displayName) {
-  people += 1;
-  const zoomUserId = `zoom-agent-hands-${people}`;
-  const user = userStore.upsert(zoomUserId, { email: `${zoomUserId}@example.test`, displayName, avatarUrl: null });
-  return { user, zoomUserId, session: `sessionToken=${generateToken({ userId: user.id, zoomUserId })}` };
-}
-async function access(meetingId) {
-  const { cookie } = await h.postJson(
-    `${srv.base}/api/auth/meeting-access`,
-    { appContext: h.makeAppContext(h.meetingPayload({ mid: meetingId })) },
-  );
-  return cookie;
-}
-const cookies = (...parts) => ({ cookie: parts.filter(Boolean).join('; ') });
-const url = (meetingId, path) => `${srv.base}/api/meetings/by-zoom-id/${encodeURIComponent(meetingId)}/arlo/${path}`;
+const {
+  status, say, person, access, cookies, url, subscribedPanel: panel, of, closeAll,
+} = h.meetingKit({ server: () => srv, idPrefix: 'agent-hands' });
 async function call(method, meetingId, path, { headers = {}, body, raw, type = 'application/json' } = {}) {
   const res = await fetch(url(meetingId, path), {
     method,
@@ -555,17 +529,6 @@ async function meetingWith(meetingId, { secondOwner = false } = {}) {
     guest: cookies(pass),
   };
 }
-/** A panel; with `hands` it announces them after subscribing, as the app does. */
-async function panel(meetingId, headers, hands) {
-  const ws = await h.openWs(`${srv.wsBase}?meeting_id=${encodeURIComponent(meetingId)}`, headers);
-  assert.equal(ws.open, true);
-  ws.socket.send(JSON.stringify({ type: 'subscribe', payload: { meetingId } }));
-  if (hands) ws.socket.send(JSON.stringify({ type: 'arlo.hands', payload: hands }));
-  await h.wait(50);
-  return ws;
-}
-const of = (ws, type) => ws.messages.filter((msg) => msg.type === type);
-const closeAll = (...panels) => panels.forEach((ws) => ws.socket.close());
 const ask = (m, question, headers = m.owner) => call('POST', m.meetingId, 'ask', { headers, body: { question } });
 const report = (m, actionId, body, headers = m.owner) => call('POST', m.meetingId, `actions/${actionId}/result`, { headers, body });
 async function until(check, ms = 2000) {
@@ -969,7 +932,6 @@ test('forgetting a meeting through the runtime ends what its hands and its detec
   assert.equal(chosenCount, 0);
   closeAll(ownerPanel);
 });
-
 
 // --- inviting everyone, a reaction, muting: through the running server -----------
 

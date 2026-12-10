@@ -189,15 +189,6 @@ const tokenStore = {
   delete(userId) {
     tokens.delete(userId);
   },
-
-  /**
-   * Check if tokens exist and are not expired
-   */
-  isValid(userId) {
-    const tokenData = tokens.get(userId);
-    if (!tokenData) return false;
-    return new Date(tokenData.expiresAt) > new Date();
-  },
 };
 
 /**
@@ -210,20 +201,8 @@ function clearAll() {
   console.log('Memory store cleared');
 }
 
-/**
- * Get store statistics (for debugging)
- */
-function getStats() {
-  return {
-    users: users.size,
-    tokens: tokens.size,
-  };
-}
-
 module.exports = {
   userStore,
   tokenStore,
   clearAll,
-  getStats,
-  generateId,
 };

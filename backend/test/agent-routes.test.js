@@ -8,8 +8,6 @@ h.setTestEnv({ RTMS_SERVICE_URL: 'http://127.0.0.1:9' });
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const openrouter = require('../src/services/openrouter');
-const { userStore } = require('../src/lib/memoryStore');
-const { generateToken } = require('../src/services/auth');
 const { getMeetingStore } = require('../src/storage');
 const { getAgentRuntime } = require('../src/services/agent');
 
@@ -41,34 +39,7 @@ test.after(() => {
   srv.server.close();
 });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
-const status = (meetingId, body) => h.postJson(`${srv.base}/api/rtms/status`, { meetingId, ...body }, internal);
-let lineNo = 0;
-const say = (meetingId, text, { speakerId = '8', speakerLabel = 'Ben' } = {}) => {
-  lineNo += 1;
-  return h.postJson(
-    `${srv.base}/api/rtms/broadcast`,
-    { meetingId, streamId: 's1', segment: { seqNo: lineNo, text, speakerId, speakerLabel, tStartMs: lineNo * 1000, tEndMs: lineNo * 1000 } },
-    internal,
-  );
-};
-
-let people = 0;
-function person(displayName) {
-  people += 1;
-  const zoomUserId = `zoom-agent-routes-${people}`;
-  const user = userStore.upsert(zoomUserId, { email: `${zoomUserId}@example.test`, displayName, avatarUrl: null });
-  return { user, zoomUserId, session: `sessionToken=${generateToken({ userId: user.id, zoomUserId })}` };
-}
-async function access(meetingId) {
-  const { cookie } = await h.postJson(
-    `${srv.base}/api/auth/meeting-access`,
-    { appContext: h.makeAppContext(h.meetingPayload({ mid: meetingId })) },
-  );
-  return cookie;
-}
-const cookies = (...parts) => ({ cookie: parts.filter(Boolean).join('; ') });
-const url = (meetingId, path) => `${srv.base}/api/meetings/by-zoom-id/${encodeURIComponent(meetingId)}/arlo/${path}`;
+const { status, say, person, access, cookies, url, panel, of, closeAll } = h.meetingKit({ server: () => srv, idPrefix: 'agent-routes' });
 
 async function call(method, meetingId, path, { headers = {}, body } = {}) {
   const res = await fetch(url(meetingId, path), {
@@ -99,13 +70,6 @@ async function meetingWith(meetingId, { secondOwner = false } = {}) {
     guest: cookies(pass),
   };
 }
-const panel = async (meetingId, headers) => {
-  const ws = await h.openWs(`${srv.wsBase}?meeting_id=${encodeURIComponent(meetingId)}`, headers);
-  assert.equal(ws.open, true);
-  return ws;
-};
-const of = (ws, type) => ws.messages.filter((msg) => msg.type === type);
-const closeAll = (...panels) => panels.forEach((ws) => ws.socket.close());
 const ask = (m, question, headers = m.owner) => call('POST', m.meetingId, 'ask', { headers, body: { question } });
 const actions = (m, headers) => call('GET', m.meetingId, 'actions', { headers });
 const ACTION_KEYS = ['id', 'at', 'tool', 'label', 'askedBy', 'channel', 'status', 'public'];

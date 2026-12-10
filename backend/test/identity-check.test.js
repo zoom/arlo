@@ -6,8 +6,6 @@ h.setTestEnv({ RTMS_SERVICE_URL: 'http://127.0.0.1:9', MEETING_FLUSH_GRACE_MS: '
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { userStore } = require('../src/lib/memoryStore');
-const { generateToken } = require('../src/services/auth');
 const { getMeetingStore } = require('../src/storage');
 const { createMemoryMeetingStore } = require('../src/storage/memoryMeetingStore');
 const { createMeetingStreams } = require('../src/services/meetingStreams');
@@ -134,28 +132,12 @@ test('a stored line is compared with every stored identity, and only counters ar
 
 // --- the routes -------------------------------------------------------------------
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
-const status = (meetingId, body) => h.postJson(`${srv.base}/api/rtms/status`, { meetingId, ...body }, internal);
+const { internal, status, person, access, url } = h.meetingKit({ server: () => srv, idPrefix: 'identity' });
 const say = (meetingId, speakerId, speakerLabel, text = 'a line') => h.postJson(
   `${srv.base}/api/rtms/broadcast`,
   { meetingId, streamId: 's1', segment: { seqNo: 1, text, speakerId, speakerLabel, tStartMs: Date.now(), tEndMs: Date.now() } },
   internal,
 );
-let people = 0;
-function person(displayName) {
-  people += 1;
-  const zoomUserId = `zoom-identity-${people}`;
-  const user = userStore.upsert(zoomUserId, { email: `${zoomUserId}@example.test`, displayName, avatarUrl: null });
-  return { user, zoomUserId, session: `sessionToken=${generateToken({ userId: user.id, zoomUserId })}` };
-}
-async function access(meetingId) {
-  const { cookie } = await h.postJson(
-    `${srv.base}/api/auth/meeting-access`,
-    { appContext: h.makeAppContext(h.meetingPayload({ mid: meetingId })) },
-  );
-  return cookie;
-}
-const url = (meetingId, path) => `${srv.base}/api/meetings/by-zoom-id/${encodeURIComponent(meetingId)}/arlo/${path}`;
 const cookie = (pass, who) => [pass, who?.session].filter(Boolean).join('; ');
 async function report(meetingId, who, pass, body, contentType = 'application/json') {
   const res = await fetch(url(meetingId, 'identity'), {

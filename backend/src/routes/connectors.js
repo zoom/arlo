@@ -65,6 +65,7 @@ const {
 } = require('../services/connectors/githubAuth');
 const { getGithubConnections, disconnectGithubUser, tellPanels } = require('../services/connectors/githubConnections');
 const { zoomStatusFor } = require('../services/connectors');
+const { isPlainObject } = require('../lib/shape');
 
 const router = express.Router();
 
@@ -102,7 +103,6 @@ const PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'se
 // Safari) would stop it there, so GitHub is named for this one page
 const START_PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://github.com; frame-ancestors 'none'";
 
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 /** An object whose keys are exactly `keys`. */
 const hasExactly = (body, keys) => isPlainObject(body)
   && Object.keys(body).length === keys.length

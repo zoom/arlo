@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import {
   createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, serverMessagesFor,
-  arloPath, ARLO_ABSENT,
+  arloPath, ARLO_ABSENT, server, send, settle, OWNER,
 } from '../test/harness';
 
 // What Arlo found or did on GitHub, on the owner's notes screen: from the
@@ -14,7 +14,6 @@ import {
 // fake meeting. Also: the approval sheet for creating an issue.
 
 const REPO = 'acme/arlo-app';
-const OWNER = { present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true };
 const PARTICIPANT = { present: true, role: 'participant', ownerName: 'Ana', whoCanAsk: 'anyone', notesShared: true };
 const NOTES = { summary: 'The beta moves to March 3.', decisions: [], actionItems: [], updatedAt: '2026-11-23T12:00:00.000Z', throughSeqNo: 9 };
 const LIST = {
@@ -32,9 +31,6 @@ const A1 = 'aaaaaaaa-1111-4111-8111-111111111111';
 
 // A stylesheet as written (the tests run without CSS): from the frontend workspace, where the tests are run
 const cssOf = (path) => readFileSync(resolve(path), 'utf8');
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
-const settle = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 30); }); });
 const result = (value, meetingId) => ({ type: 'arlo.result', data: { meetingId: meetingId ?? 'MEETING-1==', actionId: A1, result: value } });
 const card = () => screen.queryByRole('region', { name: 'From GitHub' });
 

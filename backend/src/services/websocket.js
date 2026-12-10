@@ -797,30 +797,6 @@ function notesReaderConnected(ws, meetingId) {
 }
 
 /**
- * Broadcast message to all connections for a user
- */
-function broadcastToUser(userId, message) {
-  if (!userConnections.has(userId)) {
-    console.log('📡 No active connections for this user');
-    return 0;
-  }
-
-  const clients = userConnections.get(userId);
-  const messageStr = JSON.stringify(message);
-  let sentCount = 0;
-
-  clients.forEach((ws) => {
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.send(messageStr);
-      sentCount++;
-    }
-  });
-
-  console.log(`📡 Broadcast to ${sentCount} of the user's client(s)`);
-  return sentCount;
-}
-
-/**
  * Tell a user's own panels that what they have connected changed (they
  * connected GitHub in their browser): `connectors.updated`, with no content.
  * The panel reads GET /api/connectors again. Only to sockets that are this
@@ -1036,7 +1012,6 @@ module.exports = {
   messageTypeForLog,
   initWebSocketServer,
   broadcastToMeeting,
-  broadcastToUser,
   broadcastPresence,
   broadcastTranscriptSegment,
   broadcastParticipantEvent,

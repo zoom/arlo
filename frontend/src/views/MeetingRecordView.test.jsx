@@ -1,15 +1,13 @@
-import { screen, waitFor, act, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, MEETING,
-  arloPath, arloAction,
+  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, MEETING, arloPath,
+  arloAction, server, send,
 } from '../test/harness';
 
 // The meeting record: what was said and what happened, in order, for everyone
 // in the meeting. Driven through the real app in a fake Zoom meeting.
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const base = `/api/meetings/by-zoom-id/${encodeURIComponent(MEETING)}`;
 const T0 = Date.UTC(2026, 10, 23, 12, 0, 0);
 const line = (seqNo, text, offsetMs, speakerLabel = 'Ana') => ({

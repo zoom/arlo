@@ -46,6 +46,7 @@
 const { ZOOM_MEETING_SEARCH_SCOPE, ZOOM_MEETING_ASSETS_SCOPE } = require('./zoomConfig');
 const { plainLine, cutText } = require('../../lib/notesText');
 const { plainFromMarkdown } = require('../../lib/zoomSummary');
+const { isPlainObject } = require('../../lib/shape');
 
 const MEETING_TOOLS = Object.freeze(['zoom_find_meetings', 'zoom_meeting_summary']);
 const SEARCH_TOOL = 'search_meetings';
@@ -77,7 +78,6 @@ const MAX_DURATION_MINUTES = 24 * 60;
 
 const PASSED_ON = Object.freeze(['not_signed_in', 'busy', 'unreachable', 'unauthorized', 'forbidden', 'timeout', 'bad_response']);
 
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const isUserId = (value) => typeof value === 'string' && value.length > 0 && value.length <= MAX_USER_ID_CHARS;
 const absent = (value) => value === undefined || value === null || value === '';

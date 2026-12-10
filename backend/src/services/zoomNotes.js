@@ -44,6 +44,7 @@
 const crypto = require('node:crypto');
 const { readFullSummary, plainFromMarkdown, sentencesOf } = require('../lib/zoomSummary');
 const { cutText } = require('../lib/notesText');
+const { isPlainObject } = require('../lib/shape');
 
 // Under Zoom's limit of 96 KB for the summarizer's input
 const MAX_TRANSCRIPT_BYTES = 90000;
@@ -65,7 +66,6 @@ const DECISION_QUESTION = Object.freeze({
   instructions: 'The text states a decision that the people in the meeting made.',
 });
 
-const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isMeetingId = (value) => typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_CHARS;
 /** An error that says its code and nothing else: a message could quote a meeting. */
 const fail = (code, more) => Object.assign(new Error(code), { code }, more);

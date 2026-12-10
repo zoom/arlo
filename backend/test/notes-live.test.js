@@ -30,13 +30,12 @@ test.after(() => {
   srv.server.close();
 });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
+const { internal, status } = h.meetingKit({ server: () => srv });
 const say = (meetingId, streamId, text) => h.postJson(
   `${srv.base}/api/rtms/broadcast`,
   { meetingId, streamId, segment: { seqNo: 1, text, speakerId: '7', speakerLabel: 'Ana', tStartMs: 1000, tEndMs: 1000 } },
   internal,
 );
-const status = (meetingId, body) => h.postJson(`${srv.base}/api/rtms/status`, { meetingId, ...body }, internal);
 
 function person(zoomUserId, displayName) {
   const user = userStore.upsert(zoomUserId, { email: `${zoomUserId}@example.test`, displayName, avatarUrl: null });

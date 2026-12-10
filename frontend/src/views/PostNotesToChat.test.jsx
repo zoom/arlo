@@ -2,9 +2,8 @@ import { screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage,
-  arloPath, ARLO_ABSENT,
- openShare,
+  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, arloPath,
+  ARLO_ABSENT, openShare, server, send,
 } from '../test/harness';
 
 // "Post notes to chat": the owner posts the current notes into the Zoom
@@ -39,8 +38,6 @@ const ANA_BROUGHT_ARLO = { present: true, role: 'participant', ownerName: 'Ana',
 const ACTION = 'Post notes to chat';
 const QUESTION = 'Post these notes to everyone in the chat?';
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const action = () => screen.queryByRole('button', { name: ACTION });
 
 async function open({ sdk, guest = false, state = OWNER, notes = NOTES } = {}) {

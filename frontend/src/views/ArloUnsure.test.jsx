@@ -4,7 +4,7 @@ import { vi } from 'vitest';
 import { INDICATOR_STYLES, INDICATOR_STRINGS } from '../lib/dynamicIndicator';
 import {
   createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, serverMessagesFor,
-  arloPath, arloAction, ARLO_ABSENT,
+  arloPath, arloAction, ARLO_ABSENT, server, send, OWNER,
 } from '../test/harness';
 
 // A request said aloud that Arlo could do nothing with: everyone reads "Arlo
@@ -13,7 +13,6 @@ import {
 // what was asked." Never what was heard. Driven through the real app in a
 // fake meeting.
 
-const OWNER = { present: true, role: 'owner', ownerName: 'Ana', myStreamLive: true };
 const PARTICIPANT = { present: true, role: 'participant', ownerName: 'Ana', whoCanAsk: 'anyone', notesShared: true };
 const NOTES = {
   summary: 'The beta moves to March 3 so billing can finish first.', decisions: [], actionItems: [],
@@ -24,8 +23,6 @@ const NOTICE = 'Arlo isn\'t sure what was asked.';
 const HEARD = 'share the nodes with every one';
 const OTHER = serverMessagesFor('OTHER-MEETING==');
 
-const server = () => FakeWebSocket.last;
-const send = (message) => act(async () => { server().serverSend(message); });
 const wait = (ms) => act(async () => { await new Promise((resolve) => { setTimeout(resolve, ms); }); });
 const lastIndicator = (sdk) => sdk.setDynamicIndicator.mock.calls.at(-1)?.[0]?.text;
 const indicatorTexts = (sdk) => sdk.setDynamicIndicator.mock.calls.map((call) => call[0]?.text);

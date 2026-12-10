@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
-    "test": "node --test test/sessions.test.js test/chat.test.js test/chatPayload.test.js test/sdkGlue.test.js test/sdk-contract.test.js"
+    "test": "node --test \"test/*.test.js\""
   },
   "dependencies": {
     "@zoom/rtms": "^1.2.0",

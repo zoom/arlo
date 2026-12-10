@@ -78,17 +78,7 @@ test.after(() => {
   srv.server.close();
 });
 
-const internal = { 'x-arlo-internal-key': h.internalKey() };
-const status = (meetingId, body) => h.postJson(`${srv.base}/api/rtms/status`, { meetingId, ...body }, internal);
-let lineNo = 0;
-const say = (meetingId, text, { speakerId = '8', speakerLabel = 'Ben' } = {}) => {
-  lineNo += 1;
-  return h.postJson(
-    `${srv.base}/api/rtms/broadcast`,
-    { meetingId, streamId: 's1', segment: { seqNo: lineNo, text, speakerId, speakerLabel, tStartMs: lineNo * 1000, tEndMs: lineNo * 1000 } },
-    internal,
-  );
-};
+const { status, say, access, cookies, url, of } = h.meetingKit({ server: () => srv });
 
 let people = 0;
 const userIds = [];
@@ -103,12 +93,6 @@ function person(displayName, scopes = ['zoomapp:inmeeting']) {
   });
   return { user, zoomUserId, session: `sessionToken=${generateToken({ userId: user.id, zoomUserId })}` };
 }
-async function access(meetingId) {
-  const { cookie } = await h.postJson(`${srv.base}/api/auth/meeting-access`, { appContext: h.makeAppContext(h.meetingPayload({ mid: meetingId })) });
-  return cookie;
-}
-const cookies = (...parts) => ({ cookie: parts.filter(Boolean).join('; ') });
-const url = (meetingId, path) => `${srv.base}/api/meetings/by-zoom-id/${encodeURIComponent(meetingId)}/arlo/${path}`;
 async function request(method, address, { headers = {}, body } = {}) {
   const res = await fetch(address, {
     method,
@@ -157,7 +141,6 @@ async function meeting(meetingId, { anaScopes = ['zoomapp:inmeeting', DOCS] } = 
   await h.wait(50);
   return m;
 }
-const of = (ws, type) => ws.messages.filter((msg) => msg.type === type);
 const closeAll = (m) => Object.values(m.panels).forEach((ws) => ws.socket.close());
 const ask = (m, question, headers = m.owner) => call('POST', m.meetingId, 'ask', { headers, body: { question } });
 // What Arlo told one panel, as text. Not the transcript (the spoken request, with the title someone

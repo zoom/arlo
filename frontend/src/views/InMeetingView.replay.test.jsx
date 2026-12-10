@@ -1,11 +1,10 @@
 import { screen, waitFor, act } from '@testing-library/react';
 import {
-  FakeWebSocket, json, mockFetch, renderClassic as renderInMeeting, resetHarness, serverMessage, MEETING,
+  FakeWebSocket, json, mockFetch, renderClassic as renderInMeeting, resetHarness, serverMessage, MEETING, server,
 } from '../test/harness';
 
 // A panel that opens late, or loses its connection, catches up from the server.
 
-const server = () => FakeWebSocket.last;
 const send = (message) => act(() => { server().serverSend(message); });
 const stored = (seqNo, text) => ({
   seqNo, text, speakerId: '1', speakerLabel: 'Ana', tStartMs: 1000 * seqNo, tEndMs: 1000 * seqNo,

@@ -6,6 +6,7 @@
  */
 
 const config = require('../config');
+const { CLASSIC_PROMPTS } = require('./classicPrompts');
 // The fixed sentences that say what is happening in a meeting: the only state the tool picker is shown
 const { isStateLine, MAX_STATE_LINES } = require('./agent/meetingState');
 // A zone name the runtime knows (lib/timeZone.js): the only thing of a client's that is written into a prompt as it is
@@ -29,6 +30,15 @@ const deadModels = new Set();
 
 function fail(message, code) {
   return Object.assign(new Error(message), { code });
+}
+
+/**
+ * What a model wrote, without the Markdown code fence some models put around
+ * JSON (```json … ```). The caller parses it and decides what stands in for an
+ * answer that is not JSON.
+ */
+function stripCodeFence(text) {
+  return text.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
 }
 
 /**
@@ -194,16 +204,7 @@ function buildModelChain(preferredModel) {
  * @returns {Promise<object>} Summary object with sections
  */
 async function generateSummary(transcript, meetingTitle = 'Meeting', options = {}) {
-  const systemPrompt = `You are an expert meeting assistant. Your job is to create clear, concise meeting summaries.
-Focus on the key points, decisions made, and important discussions.
-Format your response as JSON with the following structure:
-{
-  "overview": "2-3 sentence high-level summary",
-  "keyPoints": ["point 1", "point 2", ...],
-  "decisions": ["decision 1", "decision 2", ...],
-  "nextSteps": ["next step 1", "next step 2", ...]
-}
-Only output valid JSON, no markdown or explanation.`;
+  const systemPrompt = CLASSIC_PROMPTS.summary;
 
   const prompt = `Please summarize this meeting transcript from "${meetingTitle}":
 
@@ -213,7 +214,7 @@ ${transcript}`;
     const response = await callOpenRouter(prompt, systemPrompt, { maxTokens: 1024, model: options.model });
 
     // Strip markdown code fences if present (e.g., ```json ... ```)
-    const cleaned = response.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
+    const cleaned = stripCodeFence(response);
 
     // Try to parse as JSON
     try {
@@ -235,48 +236,6 @@ ${transcript}`;
 }
 
 /**
- * Extract action items from transcript
- * @param {string} transcript - Full transcript text
- * @returns {Promise<array>} Array of action items
- */
-async function extractActionItems(transcript, options = {}) {
-  const systemPrompt = `You are an expert at identifying action items from meeting transcripts.
-Extract specific, actionable tasks that were mentioned or assigned during the meeting.
-For each action item, identify who it was assigned to if mentioned.
-
-Format your response as a JSON array:
-[
-  {"task": "description of task", "owner": "person name or null", "priority": "high|medium|low"},
-  ...
-]
-Only output valid JSON array, no markdown or explanation.`;
-
-  const prompt = `Extract all action items from this meeting transcript:
-
-${transcript}`;
-
-  try {
-    const response = await callOpenRouter(prompt, systemPrompt, { maxTokens: 1024, model: options.model });
-
-    // Strip markdown code fences if present (e.g., ```json ... ```)
-    const cleaned = response.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
-
-    // Try to parse as JSON
-    try {
-      const parsed = JSON.parse(cleaned);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      // If JSON parsing fails, return empty array
-      console.warn('⚠️ Could not parse action items JSON');
-      return [];
-    }
-  } catch (error) {
-    console.error('❌ Action items extraction failed:', error.message);
-    throw error;
-  }
-}
-
-/**
  * Chat with transcript (RAG-style Q&A)
  * @param {string} question - User's question
  * @param {string} transcript - Relevant transcript context
@@ -284,10 +243,7 @@ ${transcript}`;
  * @returns {Promise<string>} AI response
  */
 async function chatWithTranscript(question, transcript, meetingTitle = 'Meeting', options = {}) {
-  const systemPrompt = `You are a helpful meeting assistant. Answer questions about the meeting based on the transcript provided.
-Be specific and cite relevant parts of the conversation when possible.
-If the answer is not in the transcript, say so clearly.
-Keep answers concise but informative.`;
+  const systemPrompt = CLASSIC_PROMPTS.chat;
 
   const prompt = `Meeting: "${meetingTitle}"
 
@@ -355,7 +311,7 @@ ${transcript}
 
   const response = await callOpenRouter(prompt, LIVE_NOTES_SYSTEM_PROMPT, { maxTokens: 900, model });
   // Strip markdown code fences if present (e.g., \`\`\`json ... \`\`\`)
-  const cleaned = response.replace(/^\`\`\`(?:json)?\s*\n?/i, '').replace(/\n?\`\`\`\s*$/i, '').trim();
+  const cleaned = stripCodeFence(response);
   try {
     return JSON.parse(cleaned);
   } catch {
@@ -859,16 +815,13 @@ ${asked}
  * @returns {Promise<array>} Array of suggestion objects
  */
 async function generateSuggestions(recentTranscript, options = {}) {
-  const systemPrompt = `You are a real-time meeting assistant. Based on the recent transcript, generate 1-2 brief, actionable suggestions or observations.
-Examples: "Clarify the timeline for the feature release", "Assign an owner for the database migration task"
-Format as JSON array: [{"type": "suggestion", "text": "brief text"}]
-Only output valid JSON array.`;
+  const systemPrompt = CLASSIC_PROMPTS.suggestions;
 
   const prompt = `Recent transcript:\n\n${recentTranscript}`;
 
   try {
     const response = await callOpenRouter(prompt, systemPrompt, { maxTokens: 256, model: options.model });
-    const cleaned = response.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
+    const cleaned = stripCodeFence(response);
     try {
       const parsed = JSON.parse(cleaned);
       return Array.isArray(parsed) ? parsed : [];
@@ -888,14 +841,7 @@ Only output valid JSON array.`;
  * @returns {Promise<string>} Generated title (under 60 chars)
  */
 async function generateTitle(content, currentTitle = 'Meeting', options = {}) {
-  const systemPrompt = `You are an expert at creating concise, descriptive meeting titles.
-Given the meeting content, generate a short, meaningful title that captures the main topic or purpose.
-Rules:
-- Maximum 60 characters
-- No quotes around the title
-- Use title case
-- Be specific — avoid generic titles like "Team Meeting" or "Weekly Sync"
-- Output ONLY the title, nothing else`;
+  const systemPrompt = CLASSIC_PROMPTS.title;
 
   const prompt = `Current title: "${currentTitle}"
 
@@ -921,31 +867,7 @@ Generate a better, more descriptive title:`;
  * @returns {Promise<object>} SOAP notes object with subjective, objective, assessment, plan
  */
 async function extractSOAPNotes(transcript, currentSoap = {}, options = {}) {
-  const systemPrompt = `You are a clinical documentation assistant helping healthcare providers document patient encounters.
-Extract SOAP notes from the transcript. Be accurate and use clinical terminology.
-
-SOAP Format:
-- Subjective (S): Patient's own words about symptoms, concerns, history. Include chief complaint, history of present illness, and patient statements.
-- Objective (O): Observable, measurable findings discussed. Include vital signs, physical exam findings, test results mentioned.
-- Assessment (A): Clinical interpretation and diagnoses discussed. Include differential diagnoses if mentioned.
-- Plan (P): Treatment plan and next steps. Include medications, referrals, follow-up appointments, patient education.
-
-Format your response as JSON:
-{
-  "subjective": "text content or empty string",
-  "objective": "text content or empty string",
-  "assessment": "text content or empty string",
-  "plan": "text content or empty string",
-  "confidence": {
-    "subjective": 0.0-1.0,
-    "objective": 0.0-1.0,
-    "assessment": 0.0-1.0,
-    "plan": 0.0-1.0
-  }
-}
-
-Confidence scores indicate how certain you are about the extracted content (1.0 = very confident, 0.5 = moderate, 0.0 = guessing).
-Only output valid JSON, no markdown or explanation.`;
+  const systemPrompt = CLASSIC_PROMPTS.soapNotes;
 
   const prompt = `Extract SOAP notes from this clinical encounter transcript:
 
@@ -963,7 +885,7 @@ P: ${currentSoap.plan || '(empty)'}
     const response = await callOpenRouter(prompt, systemPrompt, { maxTokens: 1536, model: options.model });
 
     // Strip markdown code fences if present
-    const cleaned = response.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
+    const cleaned = stripCodeFence(response);
 
     try {
       const parsed = JSON.parse(cleaned);
@@ -996,33 +918,13 @@ P: ${currentSoap.plan || '(empty)'}
  * @returns {Promise<object>} Sentiment analysis result
  */
 async function analyzeSentiment(text, options = {}) {
-  const systemPrompt = `You are an expert sentiment analyzer for customer support calls.
-Analyze the customer's emotional state from their speech.
-
-Return ONLY a JSON object with:
-- sentiment: one of "angry", "frustrated", "neutral", "satisfied", "happy"
-- confidence: number 0-100
-- reason: brief explanation (under 20 words)
-
-Consider:
-- Negation ("not happy" = negative, "not angry" = less negative)
-- Sarcasm and tone
-- Overall context and meaning
-- Intensity words ("very", "extremely", "a bit")
-
-Examples:
-"I am not happy with this" → frustrated or angry
-"Thanks, that's not bad" → satisfied
-"This is unacceptable!" → angry
-"I guess that works" → neutral/satisfied
-
-Output ONLY valid JSON, no markdown.`;
+  const systemPrompt = CLASSIC_PROMPTS.sentiment;
 
   const prompt = `Analyze sentiment: "${text}"`;
 
   try {
     const response = await callOpenRouter(prompt, systemPrompt, { maxTokens: 100, model: options.model });
-    const cleaned = response.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
+    const cleaned = stripCodeFence(response);
 
     try {
       const parsed = JSON.parse(cleaned);
@@ -1047,33 +949,13 @@ Output ONLY valid JSON, no markdown.`;
  * @returns {Promise<object|null>} Key moment object or null if no significant moment
  */
 async function extractKeyMoment(text, options = {}) {
-  const systemPrompt = `You are an expert at identifying key moments in meetings.
-Analyze the text and determine if it contains a significant moment worth highlighting.
-
-Key moment types:
-- announcement: Important news, decisions, or policy changes
-- agreement: Consensus reached, commitments made
-- concern: Risks, issues, or problems raised
-- insight: Valuable observations or creative ideas
-- milestone: Progress updates, completions, or achievements
-
-Return ONLY a JSON object if this is a key moment:
-{
-  "type": "announcement|agreement|concern|insight|milestone",
-  "text": "the significant quote (keep it concise, under 100 chars)",
-  "confidence": 0-100
-}
-
-Return {"skip": true} if the text is not significant enough to be a key moment.
-Examples of what to skip: small talk, filler phrases, routine updates, repetition.
-
-Output ONLY valid JSON, no markdown.`;
+  const systemPrompt = CLASSIC_PROMPTS.keyMoment;
 
   const prompt = `Is this a key moment? "${text}"`;
 
   try {
     const response = await callOpenRouter(prompt, systemPrompt, { maxTokens: 150, model: options.model });
-    const cleaned = response.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
+    const cleaned = stripCodeFence(response);
 
     try {
       const parsed = JSON.parse(cleaned);
@@ -1093,14 +975,17 @@ Output ONLY valid JSON, no markdown.`;
   }
 }
 
+// What a person is told when every model in the chain is rate limited
+const RATE_LIMITED_MESSAGE = 'The free AI models are rate limited right now. Try again in a minute.';
+
 module.exports = {
+  RATE_LIMITED_MESSAGE,
   // Test hook: forget which models were marked gone
   _resetForTests: () => { deadModels.clear(); toolDeadModels.clear(); searchDeadModels.clear(); },
   callOpenRouter,
   chooseTool,
   generateSummary,
   generateTitle,
-  extractActionItems,
   chatWithTranscript,
   generateLiveNotes,
   answerFromTranscript,
