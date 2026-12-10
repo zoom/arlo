@@ -855,20 +855,6 @@ function broadcastParticipantEvent(meetingId, event) {
 }
 
 /**
- * Broadcast AI suggestion
- */
-function broadcastAiSuggestion(meetingId, suggestion) {
-  return broadcastToMeeting(meetingId, {
-    type: 'ai.suggestion',
-    data: {
-      meetingId,
-      suggestion,
-      timestamp: new Date().toISOString(),
-    },
-  });
-}
-
-/**
  * Broadcast meeting status change
  */
 function broadcastMeetingStatus(meetingId, status, { fault = false, meetingEnded = false } = {}) {
@@ -1018,7 +1004,6 @@ module.exports = {
   broadcastPresence,
   broadcastTranscriptSegment,
   broadcastParticipantEvent,
-  broadcastAiSuggestion,
   broadcastMeetingStatus,
   broadcastArloState,
   sendToMeetingSockets,

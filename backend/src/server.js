@@ -131,10 +131,6 @@ const authPollLimiter = rateLimit({
 });
 app.use('/api/auth/poll-code', authPollLimiter);
 
-// Stricter rate limit for AI endpoints (also applied to Arlo's ask route, in routes/arlo.js)
-const { aiLimiter } = require('./middleware/aiLimiter');
-app.use('/api/ai/', aiLimiter);
-
 // =============================================================================
 // ROUTES
 // =============================================================================
@@ -154,11 +150,7 @@ app.use('/api/auth', require('./routes/auth'));
 // Before the generic meetings router, whose /:id routes would otherwise answer
 app.use('/api/meetings/by-zoom-id/:zoomMeetingId/arlo', require('./routes/arlo'));
 app.use('/api/meetings', require('./routes/meetings'));
-app.use('/api/search', require('./routes/search'));
-app.use('/api/ai', require('./routes/ai'));
 app.use('/api/rtms', require('./routes/rtms'));
-app.use('/api/highlights', require('./routes/highlights'));
-app.use('/api/home', require('./routes/home'));
 app.use('/api/preferences', require('./routes/preferences'));
 app.use('/api/zoom-meetings', require('./routes/zoom-meetings'));
 app.use('/api/tokens', require('./routes/tokens'));

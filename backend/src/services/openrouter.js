@@ -6,7 +6,6 @@
  */
 
 const config = require('../config');
-const { CLASSIC_PROMPTS } = require('./classicPrompts');
 // The fixed sentences that say what is happening in a meeting: the only state the tool picker is shown
 const { isStateLine, MAX_STATE_LINES } = require('./agent/meetingState');
 // A zone name the runtime knows (lib/timeZone.js): the only thing of a client's that is written into a prompt as it is
@@ -195,69 +194,6 @@ function buildModelChain(preferredModel) {
     config.defaultModel,
     ...config.fallbackModels,
   ].filter(Boolean))];
-}
-
-/**
- * Generate meeting summary
- * @param {string} transcript - Full transcript text
- * @param {string} meetingTitle - Meeting title for context
- * @returns {Promise<object>} Summary object with sections
- */
-async function generateSummary(transcript, meetingTitle = 'Meeting', options = {}) {
-  const systemPrompt = CLASSIC_PROMPTS.summary;
-
-  const prompt = `Please summarize this meeting transcript from "${meetingTitle}":
-
-${transcript}`;
-
-  try {
-    const response = await callOpenRouter(prompt, systemPrompt, { maxTokens: 1024, model: options.model });
-
-    // Strip markdown code fences if present (e.g., ```json ... ```)
-    const cleaned = stripCodeFence(response);
-
-    // Try to parse as JSON
-    try {
-      const parsed = JSON.parse(cleaned);
-      return parsed;
-    } catch {
-      // If JSON parsing fails, return structured response
-      return {
-        overview: cleaned,
-        keyPoints: [],
-        decisions: [],
-        nextSteps: [],
-      };
-    }
-  } catch (error) {
-    console.error('❌ Summary generation failed:', error.message);
-    throw error;
-  }
-}
-
-/**
- * Chat with transcript (RAG-style Q&A)
- * @param {string} question - User's question
- * @param {string} transcript - Relevant transcript context
- * @param {string} meetingTitle - Meeting title for context
- * @returns {Promise<string>} AI response
- */
-async function chatWithTranscript(question, transcript, meetingTitle = 'Meeting', options = {}) {
-  const systemPrompt = CLASSIC_PROMPTS.chat;
-
-  const prompt = `Meeting: "${meetingTitle}"
-
-Transcript:
-${transcript}
-
-Question: ${question}`;
-
-  try {
-    return await callOpenRouter(prompt, systemPrompt, { maxTokens: 512, model: options.model });
-  } catch (error) {
-    console.error('❌ Chat failed:', error.message);
-    throw error;
-  }
 }
 
 /**
@@ -809,172 +745,6 @@ ${asked}
   return { ...picked };
 }
 
-/**
- * Generate real-time meeting suggestions
- * @param {string} recentTranscript - Last few minutes of transcript
- * @returns {Promise<array>} Array of suggestion objects
- */
-async function generateSuggestions(recentTranscript, options = {}) {
-  const systemPrompt = CLASSIC_PROMPTS.suggestions;
-
-  const prompt = `Recent transcript:\n\n${recentTranscript}`;
-
-  try {
-    const response = await callOpenRouter(prompt, systemPrompt, { maxTokens: 256, model: options.model });
-    const cleaned = stripCodeFence(response);
-    try {
-      const parsed = JSON.parse(cleaned);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  } catch (error) {
-    console.error('Suggestions generation failed:', error.message);
-    return [];
-  }
-}
-
-/**
- * Generate a concise meeting title from transcript or summary content
- * @param {string} content - Transcript text or summary overview
- * @param {string} currentTitle - Current meeting title for context
- * @returns {Promise<string>} Generated title (under 60 chars)
- */
-async function generateTitle(content, currentTitle = 'Meeting', options = {}) {
-  const systemPrompt = CLASSIC_PROMPTS.title;
-
-  const prompt = `Current title: "${currentTitle}"
-
-Meeting content:
-${content.substring(0, 3000)}
-
-Generate a better, more descriptive title:`;
-
-  try {
-    const response = await callOpenRouter(prompt, systemPrompt, { maxTokens: 64, model: options.model });
-    // Clean up: remove quotes, trim whitespace, truncate if needed
-    return response.replace(/^["']|["']$/g, '').trim().substring(0, 60);
-  } catch (error) {
-    console.error('❌ Title generation failed:', error.message);
-    throw error;
-  }
-}
-
-/**
- * Extract SOAP notes from healthcare transcript
- * @param {string} transcript - Full transcript text
- * @param {object} currentSoap - Current SOAP data (for incremental updates)
- * @returns {Promise<object>} SOAP notes object with subjective, objective, assessment, plan
- */
-async function extractSOAPNotes(transcript, currentSoap = {}, options = {}) {
-  const systemPrompt = CLASSIC_PROMPTS.soapNotes;
-
-  const prompt = `Extract SOAP notes from this clinical encounter transcript:
-
-${transcript}
-
-${Object.values(currentSoap).some(v => v) ? `
-Current SOAP notes (update or enhance these):
-S: ${currentSoap.subjective || '(empty)'}
-O: ${currentSoap.objective || '(empty)'}
-A: ${currentSoap.assessment || '(empty)'}
-P: ${currentSoap.plan || '(empty)'}
-` : ''}`;
-
-  try {
-    const response = await callOpenRouter(prompt, systemPrompt, { maxTokens: 1536, model: options.model });
-
-    // Strip markdown code fences if present
-    const cleaned = stripCodeFence(response);
-
-    try {
-      const parsed = JSON.parse(cleaned);
-      return {
-        subjective: parsed.subjective || '',
-        objective: parsed.objective || '',
-        assessment: parsed.assessment || '',
-        plan: parsed.plan || '',
-        confidence: parsed.confidence || {},
-      };
-    } catch {
-      console.warn('⚠️ Could not parse SOAP notes JSON');
-      return {
-        subjective: '',
-        objective: '',
-        assessment: '',
-        plan: '',
-        confidence: {},
-      };
-    }
-  } catch (error) {
-    console.error('❌ SOAP notes extraction failed:', error.message);
-    throw error;
-  }
-}
-
-/**
- * Analyze sentiment of customer speech in a support call
- * @param {string} text - The text to analyze
- * @returns {Promise<object>} Sentiment analysis result
- */
-async function analyzeSentiment(text, options = {}) {
-  const systemPrompt = CLASSIC_PROMPTS.sentiment;
-
-  const prompt = `Analyze sentiment: "${text}"`;
-
-  try {
-    const response = await callOpenRouter(prompt, systemPrompt, { maxTokens: 100, model: options.model });
-    const cleaned = stripCodeFence(response);
-
-    try {
-      const parsed = JSON.parse(cleaned);
-      return {
-        sentiment: parsed.sentiment || 'neutral',
-        confidence: parsed.confidence || 50,
-        reason: parsed.reason || '',
-      };
-    } catch {
-      // Fallback if JSON parsing fails
-      return { sentiment: 'neutral', confidence: 0, reason: 'Could not parse response' };
-    }
-  } catch (error) {
-    console.error('❌ Sentiment analysis failed:', error.message);
-    return { sentiment: 'neutral', confidence: 0, reason: 'Analysis failed' };
-  }
-}
-
-/**
- * Extract key moments from recent transcript segments
- * @param {string} text - Recent transcript text to analyze
- * @returns {Promise<object|null>} Key moment object or null if no significant moment
- */
-async function extractKeyMoment(text, options = {}) {
-  const systemPrompt = CLASSIC_PROMPTS.keyMoment;
-
-  const prompt = `Is this a key moment? "${text}"`;
-
-  try {
-    const response = await callOpenRouter(prompt, systemPrompt, { maxTokens: 150, model: options.model });
-    const cleaned = stripCodeFence(response);
-
-    try {
-      const parsed = JSON.parse(cleaned);
-      if (parsed.skip) return null;
-      if (!parsed.type || !parsed.text) return null;
-      return {
-        type: parsed.type,
-        text: parsed.text,
-        confidence: parsed.confidence || 50,
-      };
-    } catch {
-      return null;
-    }
-  } catch (error) {
-    console.error('❌ Key moment extraction failed:', error.message);
-    return null;
-  }
-}
-
 // What a person is told when every model in the chain is rate limited
 const RATE_LIMITED_MESSAGE = 'The free AI models are rate limited right now. Try again in a minute.';
 
@@ -984,9 +754,6 @@ module.exports = {
   _resetForTests: () => { deadModels.clear(); toolDeadModels.clear(); searchDeadModels.clear(); },
   callOpenRouter,
   chooseTool,
-  generateSummary,
-  generateTitle,
-  chatWithTranscript,
   generateLiveNotes,
   answerFromTranscript,
   answerFromPastMeetings,
@@ -994,8 +761,4 @@ module.exports = {
   buildGeneralPrompt,
   buildPastMeetingsPrompt,
   buildAskPrompt,
-  generateSuggestions,
-  extractSOAPNotes,
-  analyzeSentiment,
-  extractKeyMoment,
 };

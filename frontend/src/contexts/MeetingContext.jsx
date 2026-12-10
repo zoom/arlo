@@ -543,7 +543,7 @@ export function MeetingProvider({ children }) {
       // Every message the server sends about a meeting carries data.meetingId
       // (backend/src/services/websocket.js): connected, subscribed,
       // unsubscribed, meeting.presence, meeting.status, transcript.segment,
-      // participant.event, ai.suggestion, rtms.request_status, arlo.state and
+      // participant.event, rtms.request_status, arlo.state and
       // notes.updated. Only `error` and `pong` carry none: they are about the
       // connection, have no `data`, and nothing here acts on them.
       const message = readMeetingMessage(event, meetingId);

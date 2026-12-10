@@ -60,14 +60,10 @@ test('webhook url_validation without plainToken is rejected', async () => {
   assert.equal(res.status, 400);
 });
 
-test('AI endpoints require a session (no ?userId bypass)', async () => {
-  assert.equal((await h.postJson(url('/api/ai/suggest'), { recentTranscript: 'hi' })).status, 401);
-  assert.equal((await h.postJson(url('/api/ai/suggest?userId=1'), { recentTranscript: 'hi' })).status, 401);
-});
-
-test('AI endpoints reject oversized transcripts', async () => {
-  const res = await h.postJson(url('/api/ai/suggest'), { recentTranscript: 'x'.repeat(250_000) }, sessionCookie());
-  assert.equal(res.status, 413);
+test('a signed-in user\'s routes require a session (no ?userId bypass)', async () => {
+  assert.equal((await fetch(url('/api/preferences'))).status, 401);
+  assert.equal((await fetch(url('/api/preferences?userId=1'))).status, 401);
+  assert.equal((await h.postJson(url('/api/zoom-meetings/1/auto-open?userId=1'), {})).status, 401);
 });
 
 test('WebSocket rejects missing or bogus tokens with 1008', async () => {
@@ -117,14 +113,10 @@ test('WebSocket ignores a session token passed in the URL', async () => {
   assert.equal(viaCookie.messages.find((m) => m.type === 'connected')?.data?.isGuest, false);
 });
 
-// Per-user data routes are stubs in demo mode, but they must already refuse
-// anonymous callers, so that turning storage on later cannot expose data.
+// Per-user routes (one of them a stub in demo mode) must refuse anonymous
+// callers, so that turning storage on later cannot expose data.
 test('per-user data routes require a session', async () => {
-  const paths = [
-    '/api/meetings', '/api/meetings/some-id', '/api/meetings/some-id/transcript',
-    '/api/meetings/some-id/participant-events', '/api/highlights',
-    '/api/home/highlights', '/api/home/reminders', '/api/search?q=x',
-  ];
+  const paths = ['/api/zoom-meetings', '/api/preferences'];
   for (const path of paths) {
     assert.equal((await fetch(url(path))).status, 401, `${path} without a session`);
     assert.equal((await fetch(url(path), { headers: sessionCookie() })).status, 200, `${path} with a session`);

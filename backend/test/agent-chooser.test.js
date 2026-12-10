@@ -466,7 +466,7 @@ test('a model that cannot use tools (404) is skipped for tool choice only, not f
   assert.deepEqual(calls.map((call) => call.body.model), ['a/one:free', 'b/two:free', 'b/two:free']);
   // the same model still answers ordinary questions
   stubModels(() => ({ message: { content: 'answer' } }));
-  assert.equal(await openrouter.chatWithTranscript('q', 't'), 'answer');
+  assert.equal(await openrouter.answerFromTranscript({ question: 'q', lines: ['Ana: t'] }), 'answer');
   assert.deepEqual(calls.map((call) => call.body.model), ['a/one:free']);
   assert.equal(calls[0].body.tools, undefined);
   assert.equal(calls[0].body.temperature, 0.7);

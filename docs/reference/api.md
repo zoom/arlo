@@ -36,23 +36,7 @@ All under `/api/meetings/by-zoom-id/:zoomMeetingId/arlo`. Every route needs the 
 - The routes above that take a body take JSON only (415 otherwise) and exactly the fields listed (400 otherwise)
 - `GET /api/meetings/by-zoom-id/:id/transcript` and `/participant-events` — what the server holds so far (catch-up and the meeting record)
 
-### Meetings (Demo Mode - Returns empty/disabled responses)
-- `GET /api/meetings` — Returns empty list with demo mode message
-- `GET /api/meetings/:id` — Returns demo mode response
-- All meeting CRUD operations return demo mode responses
-
-### AI (Some Available in Demo Mode)
-- `POST /api/ai/suggest` — Real-time AI suggestions (AVAILABLE)
-- `POST /api/ai/summary-live` — Generate summary from provided transcript (AVAILABLE)
-- `POST /api/ai/sentiment` — Sentiment analysis (AVAILABLE)
-- `POST /api/ai/key-moment` — Key moment detection (AVAILABLE)
-- `POST /api/ai/extract-soap` — SOAP notes extraction (AVAILABLE)
-- `GET /api/ai/status` — Check AI service status (AVAILABLE)
-- `POST /api/ai/summary` — Returns demo mode response (requires stored meeting)
-- `POST /api/ai/chat` — Returns demo mode response (requires stored meetings)
-
-### Search (Demo Mode - Disabled)
-- `GET /api/search` — Returns empty results with demo mode message
+There is no route for a list of meetings, one stored meeting, an export, search or highlights, and none under `/api/ai`: they went with the old dashboard and the stored-meeting views (2026-12-10). What a model writes for a meeting is asked for through Arlo's routes above. `GET /api/zoom-meetings` and `POST`/`DELETE /api/zoom-meetings/:id/auto-open` (the welcome page and Settings) still answer with demo-mode stubs.
 
 ## WebSocket Protocol
 
@@ -66,7 +50,6 @@ Client → Server: { type: 'subscribe', meetingId: 'uuid' }
 Client → Server: { type: 'arlo.hands', payload: { zoomRole, can: [tool names], state?: { collaborate, sharingScreen, sharingArlo, timerRunning }, timeZone? } }   (an owner's panel: what it can do for Arlo, what it says is running on it, and its time zone)
 Client → Server: { type: 'arlo.indicator.report', payload: { events: [1 to 20 events] } }   (an owner's panel: how its calls to Zoom's Dynamic Indicator ended; logged, never answered)
 Server → Client: { type: 'transcript.segment', data: { meetingId, segment: {...} } }
-Server → Client: { type: 'ai.suggestion', data: { meetingId, suggestion: {...} } }
 Server → Client: { type: 'meeting.status', data: { meetingId, status: '...', fault?: true, meetingEnded?: true } }
 Server → Client: { type: 'arlo.state', data: { meetingId, present, paused, myStreamPaused?, myStreamLive?, role, ownerName, whoCanAsk, notesShared, notesBy? } }
 Server → Client: { type: 'notes.updated', data: { meetingId, notes } }
