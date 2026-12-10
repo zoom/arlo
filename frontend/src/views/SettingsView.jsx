@@ -13,6 +13,8 @@ import { useServerSettings, useNotesProvider } from '../contexts/ServerSettingsC
 import { useArlo } from '../contexts/ArloContext';
 import { useVoicePreference } from '../hooks/useVoicePreference';
 import WhoCanAsk from '../components/arlo/WhoCanAsk';
+import ModeChoice from '../components/arlo/ModeChoice';
+import { rememberMode } from '../lib/savedMode';
 import SettingsToggle from '../components/SettingsToggle';
 import { useMeeting } from '../contexts/MeetingContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -39,7 +41,27 @@ export default function SettingsView() {
   const notesProvider = useNotesProvider();
   // On such a deployment an owner chooses for their meeting: Zoom AI Services
   // (when nobody chose) or OpenRouter. The server decides who is an owner
-  const { role: arloRole, present: arloPresent, notesBy, setNotesBy, whoCanAsk, setWhoCanAsk } = useArlo();
+  const {
+    role: arloRole, present: arloPresent, notesBy, setNotesBy, whoCanAsk, setWhoCanAsk, mode, modes, setMode,
+  } = useArlo();
+  // The kind of meeting (demo mode only): the owner's to change while Arlo is
+  // in it. The choice shown is what the server holds, so a failed change reads as it was
+  const [modeBusy, setModeBusy] = useState(false);
+  const [modeFailed, setModeFailed] = useState(false);
+  const chooseMode = async (id) => {
+    if (modeBusy || id === mode) return;
+    setModeBusy(true);
+    setModeFailed(false);
+    try {
+      const taken = await setMode(id);
+      if (taken) rememberMode(id);
+      else setModeFailed(true);
+    } catch {
+      setModeFailed(true);
+    } finally {
+      setModeBusy(false);
+    }
+  };
   // "Who can ask Arlo": the owner's setting for this meeting, shown while Arlo is in it
   const [whoCanAskFailed, setWhoCanAskFailed] = useState(false);
   const saveWhoCanAsk = async (value) => {
@@ -336,7 +358,7 @@ export default function SettingsView() {
         </Card>
       </section>
 
-      {/* This meeting: who may ask Arlo, the owner's to choose while Arlo is in it */}
+      {/* This meeting: who may ask Arlo and, in demo mode, the kind of meeting; the owner's to choose while Arlo is in it */}
       {isAuthenticated && arloRole === 'owner' && arloPresent === true && (
         <section className="settings-section">
           <h2 className="text-serif text-xl">This meeting</h2>
@@ -345,6 +367,21 @@ export default function SettingsView() {
               <WhoCanAsk value={whoCanAsk} onChange={saveWhoCanAsk} />
               {whoCanAskFailed && (
                 <p className="text-sans text-sm text-muted" role="alert">Could not change who can ask. Try again.</p>
+              )}
+              {modes.length > 0 && mode !== null && (
+                <>
+                  <hr className="settings-separator" />
+                  <ModeChoice
+                    value={mode}
+                    modes={modes}
+                    disabled={modeBusy}
+                    zoomWrites={notesProvider === 'zoom' && notesBy !== 'openrouter'}
+                    onChange={chooseMode}
+                  />
+                  {modeFailed && (
+                    <p className="text-sans text-sm text-muted" role="alert">Could not change the kind of meeting. Try again.</p>
+                  )}
+                </>
               )}
             </div>
           </Card>

@@ -182,7 +182,7 @@ const STATE_AFTER_START_MS = 3000;
 // `present` and `role` are null until the server answered: "not known" is not "not here"
 const NOT_LOADED = Object.freeze({
   loaded: false, present: null, paused: false, myStreamPaused: false, myStreamLive: null, role: null, ownerName: null, whoCanAsk: 'owner',
-  notesShared: false, notesBy: null,
+  notesShared: false, notesBy: null, mode: null, modes: [],
 });
 
 /** Who holds notes: an owner, and everyone while the owners share them. */
@@ -219,6 +219,31 @@ const ASK_MESSAGES = {
   failed: 'Arlo could not answer right now.',
 };
 
+const MODE_ID = /^[a-z]{1,20}$/;
+const MAX_MODES = 12;
+const MAX_MODE_LABEL_CHARS = 40;
+
+/**
+ * The kinds of meeting the server offers (demo mode only) and, for an owner,
+ * this meeting's own: { mode, modes }. Ids and labels are the server's fixed
+ * words, rebuilt here. A list with anything in it that is not a mode is no
+ * list: { mode: null, modes: [] }. `mode` is null for anyone but an owner, and
+ * when it is not one of the list.
+ */
+function readModes(data) {
+  const none = { mode: null, modes: [] };
+  if (!Array.isArray(data.modes) || data.modes.length === 0 || data.modes.length > MAX_MODES) return none;
+  const modes = [];
+  for (const one of data.modes) {
+    if (one === null || typeof one !== 'object' || typeof one.id !== 'string' || !MODE_ID.test(one.id)) return none;
+    if (typeof one.label !== 'string' || one.label.trim().length === 0 || one.label.length > MAX_MODE_LABEL_CHARS) return none;
+    if (modes.some((mode) => mode.id === one.id)) return none;
+    modes.push({ id: one.id, label: one.label.trim() });
+  }
+  const mode = data.role === 'owner' && modes.some((one) => one.id === data.mode) ? data.mode : null;
+  return { mode, modes };
+}
+
 /** The state object the server sends, rebuilt from known fields. null when it is not one. */
 function parseState(data) {
   if (data === null || typeof data !== 'object') return null;
@@ -238,6 +263,7 @@ function parseState(data) {
     // Who writes the notes, once an owner chose for the meeting. null: nobody
     // chose, the deployment's own writer does
     notesBy: NOTES_WRITERS.has(data.notesBy) ? data.notesBy : null,
+    ...readModes(data),
   };
 }
 
@@ -552,7 +578,7 @@ export function ArloProvider({ children }) {
     // ended can still be told "owner": that is no longer this panel's role.
     const next = signedInRef.current || parsed.role !== 'owner'
       ? parsed
-      : { ...parsed, role: 'participant', myStreamPaused: false, myStreamLive: null };
+      : { ...parsed, role: 'participant', myStreamPaused: false, myStreamLive: null, mode: null };
     const prev = stateRef.current;
     // After the meeting ended the server has nothing left to say about it:
     // Arlo is gone, and who this person was to it stays as it was.
@@ -1105,6 +1131,15 @@ export function ArloProvider({ children }) {
   const setNotesBy = useCallback(async (value) => (NOTES_WRITERS.has(value) ? putSetting({ notesBy: value }) : false), [putSetting]);
 
   /**
+   * An owner chooses the kind of meeting (one of `modes`; demo mode only): the
+   * notes are then written again in that kind's sections. Resolves true when
+   * the server took it.
+   */
+  const setMode = useCallback(async (value) => (
+    typeof value === 'string' && MODE_ID.test(value) ? putSetting({ mode: value }) : false
+  ), [putSetting]);
+
+  /**
    * The owner shares the notes with everyone in the meeting who has Arlo open
    * (true), or stops (false). Resolves true when the server took it; the
    * caller says so when it did not.
@@ -1368,6 +1403,9 @@ export function ArloProvider({ children }) {
     notesShared: shown.notesShared,
     notesBy: shown.notesBy,
     setNotesBy,
+    mode: shown.mode,
+    modes: shown.modes,
+    setMode,
     everPresent: everPresent && !switchingMeeting,
     notes: shownNotes,
     notesPending,
@@ -1397,7 +1435,7 @@ export function ArloProvider({ children }) {
     spokenFailure: shownSpokenFailure,
     notUnderstood: shownNotUnderstood,
     reportSharedView,
-  }), [shownNotUnderstood, reportSharedView, shownZoomMeetingsResult, dismissZoomMeetingsResult, shownSpokenFailure, shownGithubResult, dismissGithubResult, shownZoomDocResult, dismissZoomDocResult, shownActions, thinking, thinkingStep, thinkingChannel, shown, everPresent, switchingMeeting, shownNotes, notesPending, awaitingState, meetingOver, afterNotesMeetingId, setWhoCanAsk, setShareNotes, setNotesBy, shareNotesForOpening, ask, asking,
+  }), [shownNotUnderstood, reportSharedView, shownZoomMeetingsResult, dismissZoomMeetingsResult, shownSpokenFailure, shownGithubResult, dismissGithubResult, shownZoomDocResult, dismissZoomDocResult, shownActions, thinking, thinkingStep, thinkingChannel, shown, everPresent, switchingMeeting, shownNotes, notesPending, awaitingState, meetingOver, afterNotesMeetingId, setWhoCanAsk, setShareNotes, setNotesBy, setMode, shareNotesForOpening, ask, asking,
     shownApprovals, answerApproval, shownNotesRequest, requestNotes, requestingNotes]);
 
   return (

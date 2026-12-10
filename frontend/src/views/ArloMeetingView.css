@@ -123,6 +123,14 @@
   accent-color: var(--accent);
 }
 
+/* Under the kinds of meeting: why a choice does not change the notes */
+.arlo-choice-hint {
+  max-width: 34em;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
 /* Waiting on the host */
 .arlo-waiting {
   display: flex;
