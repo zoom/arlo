@@ -33,6 +33,15 @@
  * fields (validNotes) and bounded again by the store before anything is kept
  * or sent.
  *
+ * Modes (services/modes, demo mode only): before every run the engine asks
+ * for the meeting's mode and has the writer fill that profile's sections;
+ * only the profile's keys are read from the answer, and headings and the
+ * notice are the profile's own words. General notes are what they always
+ * were. Zoom's summarizer has its own shape, so notes it writes are general
+ * whatever the mode. When an owner changes the mode (modeChanged) the notes
+ * are written again from the first line, not sooner than ten seconds after
+ * the last run started; the notes there are stay until then.
+ *
  * Per meeting this module holds counters and a timer, no content. That state
  * goes when the meeting's data goes: forget() is called by the meeting
  * lifecycle at a flush, and every timer tick checks that the store still holds
@@ -41,6 +50,7 @@
  */
 const { newestLines } = require('../lib/transcriptLines');
 const { isPlainObject } = require('../lib/shape');
+const { GENERAL, profileOf } = require('./modes');
 
 const MAX_ID_CHARS = 256;
 const RATE_LIMIT_WAIT_MS = 2 * 60 * 1000;
@@ -49,6 +59,8 @@ const MAX_RETRY_AFTER_SECONDS = 60 * 60;
 const MAX_LIST_ENTRIES = 100;
 const DEFAULT_INTERVAL_MS = 45000;
 const MAX_FAILED_RUNS = 5;
+// After a change of mode: the earliest a rewrite starts, counted from the start of the last run
+const MIN_REWRITE_GAP_MS = 10000;
 // What models write in an owner field when nobody was named
 const NOBODY = new Set(['null', 'none', 'n/a', 'unknown']);
 
@@ -82,7 +94,7 @@ const defaultSchedule = (fn, ms) => {
  * fields are read, and only entries of the right shape are kept. An answer
  * that says nothing (no summary, no decisions, no action items) is not notes.
  */
-function validNotes(answer) {
+function validGeneralNotes(answer) {
   if (!isPlainObject(answer) || !hasOwn(answer, 'summary') || typeof answer.summary !== 'string') return null;
   const list = (key) => (hasOwn(answer, key) && Array.isArray(answer[key]) ? answer[key].slice(0, MAX_LIST_ENTRIES) : []);
   const decisions = list('decisions')
@@ -95,6 +107,40 @@ function validNotes(answer) {
   const summary = answer.summary.trim();
   if (summary.length === 0 && decisions.length === 0 && actionItems.length === 0) return null;
   return { summary, decisions, actionItems };
+}
+
+/** A model's answer as notes in a mode's sections, or null. Only the profile's keys are read. */
+function validModeNotes(answer, profile) {
+  if (!isPlainObject(answer)) return null;
+  const sections = [];
+  for (const { key, heading, kind } of profile.sections) {
+    if (kind === 'text') {
+      const text = textOf(answer, key);
+      if (text !== null) sections.push({ key, heading, kind, text });
+    } else {
+      const lines = (hasOwn(answer, key) && Array.isArray(answer[key]) ? answer[key].slice(0, MAX_LIST_ENTRIES) : [])
+        .filter((line) => typeof line === 'string')
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0);
+      if (lines.length > 0) sections.push({ key, heading, kind, lines });
+    }
+  }
+  if (sections.length === 0) return null;
+  const summary = sections.find((one) => one.key === 'summary' && one.kind === 'text');
+  return {
+    // What reads only the summary ("summarize so far") still has one
+    summary: summary ? summary.text : '',
+    decisions: [],
+    actionItems: [],
+    mode: profile.id,
+    sections,
+    ...(profile.notice !== null && { notice: profile.notice }),
+  };
+}
+
+/** The model's answer as notes for this profile (general when none is given), or null when it is not usable. */
+function validNotes(answer, profile = GENERAL) {
+  return profile.id === GENERAL.id ? validGeneralNotes(answer) : validModeNotes(answer, profile);
 }
 
 function createNotesEngine({
@@ -133,6 +179,8 @@ function createNotesEngine({
   //   attempted: a run was tried, so the "five lines" start no longer applies,
   //   running: a run is in progress,
   //   failures: failed runs in a row,
+  //   startedAt: when the last run started (0: none yet),
+  //   rewrite: the mode changed during a run, so another follows it,
   //   cancel: cancels the timer, or null }
   const meetings = new Map();
 
@@ -150,7 +198,7 @@ function createNotesEngine({
       // A backstop only: a meeting normally leaves through forget()
       if (meetings.size >= maxMeetings) forget(meetings.keys().next().value);
       state = {
-        waiting: 0, dueAt: now() + interval, attempted: false, running: false, failures: 0, cancel: null,
+        waiting: 0, dueAt: now() + interval, attempted: false, running: false, failures: 0, cancel: null, startedAt: 0, rewrite: false,
       };
       meetings.set(meetingId, state);
     }
@@ -216,6 +264,25 @@ function createNotesEngine({
     }
   }
 
+  /** The profile this run writes in. Zoom's summarizer has its own shape, so its notes are general. */
+  function profileFor(meetingId, writer) {
+    if (writer.provider === 'zoom' || typeof presence.modeOf !== 'function') return GENERAL;
+    try {
+      return profileOf(presence.modeOf(meetingId));
+    } catch {
+      return GENERAL;
+    }
+  }
+
+  /** The notes so far as the writer is given them, or null when they are in another shape than this run's. */
+  function previousFor(previous, profile) {
+    if (!previous || (previous.mode ?? GENERAL.id) !== profile.id) return null;
+    if (profile.id === GENERAL.id) {
+      return { summary: previous.summary, decisions: previous.decisions, actionItems: previous.actionItems };
+    }
+    return Object.fromEntries(previous.sections.map((one) => [one.key, one.kind === 'text' ? one.text : one.lines]));
+  }
+
   function arm(meetingId, state, delayMs) {
     if (state.cancel) return;
     state.cancel = schedule(() => {
@@ -249,7 +316,10 @@ function createNotesEngine({
       consider(meetingId);
       return false;
     }
-    const { lines, through } = inputFor(meetingId, previous ? previous.throughSeqNo : 0, writer);
+    const profile = profileFor(meetingId, writer);
+    const soFar = previousFor(previous, profile);
+    // Notes in another shape (the mode changed): this run starts from the first line
+    const { lines, through } = inputFor(meetingId, soFar ? previous.throughSeqNo : 0, writer);
     if (lines.length === 0) {
       state.waiting = 0;
       return false;
@@ -258,6 +328,8 @@ function createNotesEngine({
     const taken = state.waiting;
     state.waiting = 0;
     state.running = true;
+    state.startedAt = now();
+    state.rewrite = false;
     state.attempted = true;
     if (state.cancel) {
       state.cancel();
@@ -266,13 +338,8 @@ function createNotesEngine({
     let wait = interval;
     let stored = null;
     try {
-      const answer = await writer.generate({
-        previous: previous
-          ? { summary: previous.summary, decisions: previous.decisions, actionItems: previous.actionItems }
-          : null,
-        lines,
-      }, { meetingId });
-      const notes = validNotes(answer);
+      const answer = await writer.generate({ previous: soFar, lines }, { meetingId, profile });
+      const notes = validNotes(answer, profile);
       if (!notes) throw Object.assign(new Error('not notes'), { code: 'bad_answer' });
       // Flushed while the model worked (and perhaps running again under the
       // same id): this answer is about a meeting whose data is gone
@@ -294,6 +361,13 @@ function createNotesEngine({
     } finally {
       state.running = false;
       state.dueAt = now() + wait;
+    }
+    // The mode changed while this run worked: what it wrote is in the old
+    // shape, so another run follows (after a failed run, when its wait is over)
+    if (state.rewrite && meetings.get(meetingId) === state) {
+      state.rewrite = false;
+      state.waiting = Math.max(state.waiting, 1);
+      if (stored) state.dueAt = Math.max(now(), state.startedAt + MIN_REWRITE_GAP_MS);
     }
 
     if (stored) {
@@ -362,8 +436,38 @@ function createNotesEngine({
     }
   }
 
+  /**
+   * An owner changed the meeting's mode: the notes are written again from the
+   * first line as soon as a run may start (not sooner than ten seconds after
+   * the last one started). The notes there are stay until then. With no notes
+   * yet there is nothing to write again: the first run comes by itself.
+   * Never throws.
+   */
+  function modeChanged(meetingId) {
+    if (!enabled || !isMeetingId(meetingId)) return;
+    try {
+      const state = meetings.get(meetingId);
+      if (!state || !store.has(meetingId)) return;
+      if (state.running) {
+        state.rewrite = true;
+        return;
+      }
+      if (store.getNotes(meetingId) === null) return;
+      state.waiting = Math.max(state.waiting, 1);
+      state.failures = 0;
+      state.dueAt = Math.max(now(), state.startedAt + MIN_REWRITE_GAP_MS);
+      if (state.cancel) {
+        state.cancel();
+        state.cancel = null;
+      }
+      consider(meetingId);
+    } catch {
+      // A setting must never fail because of the notes
+    }
+  }
+
   return {
-    segmentStored, ownerPanelConnected, runNow, forget, size: () => meetings.size,
+    segmentStored, ownerPanelConnected, modeChanged, runNow, forget, size: () => meetings.size,
   };
 }
 
