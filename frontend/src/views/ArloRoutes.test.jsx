@@ -154,43 +154,8 @@ describe('home', () => {
   });
 });
 
-describe('the classic dashboard', () => {
-  test('Settings in a meeting has one row that opens it', async () => {
-    mockFetch();
-    openApp({ hash: '#/settings' });
-    expect(await screen.findByText('The earlier dashboard, kept while the new screens are tried.')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('link', { name: 'Classic dashboard' }));
-
-    expect(await screen.findByText('Transcription not started')).toBeInTheDocument();
-    expect(window.location.hash).toBe(`#/meeting/${ID}/classic`);
-    expect(screen.queryByRole('heading', { name: 'Bring Arlo into this meeting' })).not.toBeInTheDocument();
-  });
-
-  test('Settings outside a meeting has no such row', async () => {
-    mockFetch();
-    openApp({ sdk: createZoomSdk({ runningContext: 'inMainClient' }), hash: '#/settings' });
-    await screen.findByRole('heading', { name: 'Settings' });
-    expect(screen.queryByRole('link', { name: 'Classic dashboard' })).not.toBeInTheDocument();
-    expect(screen.queryByText(/The earlier dashboard/)).not.toBeInTheDocument();
-  });
-
-  test('it stays put while the meeting goes on, and its back arrow returns to the Arlo screen', async () => {
-    mockFetch();
-    renderInMeeting({ page: 'classic' });
-    await screen.findByText('Transcription not started');
-    await socketOpen();
-    await send(serverMessage.status('rtms_started'));
-    await send(serverMessage.arloState({ present: true, role: 'owner', ownerName: 'Ana' }));
-    await send(serverMessage.segment(1, 'Said in the meeting.'));
-    await screen.findByText('Transcribing');
-    expect(window.location.hash).toBe(`#/meeting/${ID}/classic`);
-
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(await screen.findByText('Arlo is in the meeting')).toBeInTheDocument();
-    expect(window.location.hash).toBe(`#/meeting/${ID}`);
-  });
-
-  test('the "live meeting" banner leads to the Arlo screen, never the classic dashboard', async () => {
+describe('the "live meeting" banner in Settings', () => {
+  test('leads to the Arlo screen', async () => {
     mockFetch({ [arloPath('state')]: () => json({ ...ANA_BROUGHT_ARLO, role: 'owner' }) });
     renderInMeeting();
     await socketOpen();

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   CheckCircle2,
   XCircle,
@@ -7,28 +7,16 @@ import {
   ExternalLink,
   Moon,
   Sun,
-  ChevronRight,
-  FileText,
-  Stethoscope,
-  Scale,
-  TrendingUp,
-  Headphones,
   Terminal,
-  Volume2,
-  Code,
-  Shield,
 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
-import { useVertical } from '../contexts/VerticalContext';
 import { useDemoData } from '../hooks/useDemoData';
 import { useServerSettings, useNotesProvider } from '../contexts/ServerSettingsContext';
 import { useArlo } from '../contexts/ArloContext';
 import { useVoicePreference } from '../hooks/useVoicePreference';
 import WhoCanAsk from '../components/arlo/WhoCanAsk';
 import SettingsToggle from '../components/SettingsToggle';
-import { useComplianceSettings } from '../hooks/useComplianceSettings';
 import { useMeeting } from '../contexts/MeetingContext';
-import { useZoomSdk } from '../contexts/ZoomSdkContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useConnectors } from '../contexts/ConnectorsContext';
 import GithubConnector from '../components/GithubConnector';
@@ -37,15 +25,6 @@ import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Textarea from '../components/ui/Textarea';
 import './SettingsView.css';
-
-// Icon mapping for verticals
-const VERTICAL_ICONS = {
-  notes: FileText,
-  healthcare: Stethoscope,
-  legal: Scale,
-  sales: TrendingUp,
-  support: Headphones,
-};
 
 const DEFAULT_MESSAGES = {
   start: "I'm using a Zoom app, Arlo, to transcribe this meeting and generate a summary.",
@@ -58,7 +37,6 @@ const DEFAULT_MESSAGES = {
 export default function SettingsView() {
   const navigate = useNavigate();
   const { theme, toggleTheme } = useTheme();
-  const { vertical } = useVertical();
   const { showDemoData, setShowDemoData, demoDataAvailable } = useDemoData();
   const { autoStartAvailable, webSearch } = useServerSettings();
   // Who writes the notes on this deployment: said only where it is Zoom AI Services
@@ -89,28 +67,16 @@ export default function SettingsView() {
       setNotesByBusy(false);
     }
   };
-  const { complianceEnabled, setComplianceEnabled } = useComplianceSettings();
   const { meetingId, rtmsActive, rtmsLoading, startRTMSViaAPI, stopRTMSViaAPI, apiActionLoading, apiActionError } = useMeeting();
-  const { runningContext } = useZoomSdk();
   // Connected accounts are a signed-in person's: a guest has none
   const { isAuthenticated } = useAuth();
   // Whether this person's own voice runs things without the approval sheet
   const voice = useVoicePreference(isAuthenticated === true);
   const { github, zoom } = useConnectors();
-  const inMeeting = runningContext === 'inMeeting' && Boolean(meetingId);
   const [apiStartSuccess, setApiStartSuccess] = useState(false);
   const [autoOpen, setAutoOpen] = useState(true);
   const [autoStart, setAutoStart] = useState(true);
   const [settingsUpcoming, setSettingsUpcoming] = useState([]);
-  const [testStatus, setTestStatus] = useState('idle');
-
-  // Voice commands state
-  const [showVoiceResponses, setShowVoiceResponses] = useState(true);
-  const voiceResponsesMountedRef = useRef(false);
-
-  // Developer tools state
-  const [showAIPrompts, setShowAIPrompts] = useState(false);
-  const showAIPromptsMountedRef = useRef(false);
 
   // Chat notifications state
   const [chatNotificationsEnabled, setChatNotificationsEnabled] = useState(true);
@@ -160,14 +126,6 @@ export default function SettingsView() {
       if (cachedAutoStart !== null) {
         setAutoStart(JSON.parse(cachedAutoStart));
       }
-      const cachedVoiceResponses = localStorage.getItem('arlo-voice-responses');
-      if (cachedVoiceResponses !== null) {
-        setShowVoiceResponses(JSON.parse(cachedVoiceResponses));
-      }
-      const cachedShowAIPrompts = localStorage.getItem('arlo-show-ai-prompts');
-      if (cachedShowAIPrompts !== null) {
-        setShowAIPrompts(JSON.parse(cachedShowAIPrompts));
-      }
     } catch {}
 
     // Then fetch from API
@@ -181,10 +139,6 @@ export default function SettingsView() {
         if (prefs?.autoStartRTMS !== undefined) {
           setAutoStart(prefs.autoStartRTMS);
           localStorage.setItem('arlo-auto-start', JSON.stringify(prefs.autoStartRTMS));
-        }
-        if (prefs?.showVoiceResponses !== undefined) {
-          setShowVoiceResponses(prefs.showVoiceResponses);
-          localStorage.setItem('arlo-voice-responses', JSON.stringify(prefs.showVoiceResponses));
         }
       })
       .catch(() => {});
@@ -243,36 +197,6 @@ export default function SettingsView() {
     }).catch(() => {});
   }, [autoStart]);
 
-  // Save voice responses preference on change (skip initial mount)
-  useEffect(() => {
-    if (!voiceResponsesMountedRef.current) {
-      voiceResponsesMountedRef.current = true;
-      return;
-    }
-    localStorage.setItem('arlo-voice-responses', JSON.stringify(showVoiceResponses));
-    fetch('/api/preferences', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ showVoiceResponses }),
-    }).catch(() => {});
-  }, [showVoiceResponses]);
-
-  // Save show AI prompts preference on change (skip initial mount)
-  useEffect(() => {
-    if (!showAIPromptsMountedRef.current) {
-      showAIPromptsMountedRef.current = true;
-      return;
-    }
-    localStorage.setItem('arlo-show-ai-prompts', JSON.stringify(showAIPrompts));
-    fetch('/api/preferences', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ showAIPrompts }),
-    }).catch(() => {});
-  }, [showAIPrompts]);
-
   // Fetch upcoming meetings for auto-open section
   useEffect(() => {
     if (!autoOpen) return;
@@ -309,24 +233,6 @@ export default function SettingsView() {
       ' · ' + date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
   };
 
-  const handleTestConnection = async () => {
-    setTestStatus('testing');
-    try {
-      const response = await fetch('/api/ai/key-moment', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          text: 'The team agreed to complete the database migration by Friday.',
-        }),
-      });
-      setTestStatus(response.ok ? 'success' : 'error');
-    } catch {
-      setTestStatus('error');
-    }
-    setTimeout(() => setTestStatus('idle'), 3000);
-  };
-
   return (
     <div className="settings-view">
       <div className="settings-header">
@@ -340,44 +246,6 @@ export default function SettingsView() {
           {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
         </Button>
       </div>
-
-      {/* Current Experience / Vertical */}
-      {vertical && (
-        <section className="settings-section">
-          <h2 className="text-serif text-xl">Current Experience</h2>
-          <Card>
-            <div className="settings-card-inner">
-              <div className="settings-vertical-current">
-                <div className="settings-vertical-info">
-                  {(() => {
-                    const Icon = VERTICAL_ICONS[vertical.id];
-                    return (
-                      <div
-                        className="settings-vertical-icon"
-                        style={{ '--vertical-color': vertical.accentColor }}
-                      >
-                        <Icon size={20} />
-                      </div>
-                    );
-                  })()}
-                  <div>
-                    <p className="text-sans font-medium">{vertical.name}</p>
-                    <p className="text-sans text-sm text-muted">{vertical.tagline}</p>
-                  </div>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => navigate('/select-vertical')}
-                >
-                  Switch
-                  <ChevronRight size={14} />
-                </Button>
-              </div>
-            </div>
-          </Card>
-        </section>
-      )}
 
       {/* Demo Mode: sample data exists only when the deployment runs in demo mode */}
       {demoDataAvailable && (
@@ -595,28 +463,6 @@ export default function SettingsView() {
                 Web search is on. A general question may be sent to a search engine.
               </p>
             )}
-
-            <div className="settings-test-row">
-              <Button
-                variant="outline"
-                onClick={handleTestConnection}
-                disabled={testStatus === 'testing'}
-              >
-                {testStatus === 'testing' ? 'Testing...' : 'Test Connection'}
-              </Button>
-              {testStatus === 'success' && (
-                <span className="settings-test-success">
-                  <CheckCircle2 size={16} />
-                  Connection successful
-                </span>
-              )}
-              {testStatus === 'error' && (
-                <span className="settings-test-error">
-                  <XCircle size={16} />
-                  Connection failed
-                </span>
-              )}
-            </div>
           </div>
         </Card>
       </section>
@@ -809,31 +655,6 @@ export default function SettingsView() {
         </Card>
       </section>
 
-      {/* Voice Commands */}
-      <section className="settings-section">
-        <h2 className="text-serif text-xl">Voice Commands</h2>
-        <Card>
-          <div className="settings-card-inner">
-            <div className="settings-toggle-row">
-              <div className="settings-toggle-text">
-                <div className="settings-dev-header">
-                  <Volume2 size={16} />
-                  <label className="text-sans font-medium">Show Arlo Responses</label>
-                </div>
-                <p className="text-sans text-sm text-muted">
-                  Display Arlo&apos;s voice command responses in the meeting view.
-                  Turn off for cleaner demos.
-                </p>
-              </div>
-              <SettingsToggle
-                checked={showVoiceResponses}
-                onChange={(e) => setShowVoiceResponses(e.target.checked)}
-              />
-            </div>
-          </div>
-        </Card>
-      </section>
-
       {/* Developer Tools */}
       <section className="settings-section">
         <h2 className="text-serif text-xl">Developer Tools</h2>
@@ -886,85 +707,9 @@ export default function SettingsView() {
                 <span className="text-sans text-sm">{apiActionError}</span>
               </div>
             )}
-
-            <hr className="settings-separator" />
-
-            {/* Show AI Prompts Toggle */}
-            <div className="settings-toggle-row">
-              <div className="settings-toggle-text">
-                <div className="settings-dev-header">
-                  <Code size={16} />
-                  <label className="text-sans font-medium" htmlFor="show-ai-prompts">
-                    Show AI Prompts
-                  </label>
-                </div>
-                <p className="text-sans text-sm text-muted">
-                  Display the prompts powering AI features. When enabled, an info icon
-                  appears next to AI-powered components showing the exact prompt used.
-                </p>
-                <p className="text-sans text-xs text-muted" style={{ marginTop: 4 }}>
-                  Useful for developers exploring how Arlo works.
-                </p>
-              </div>
-              <SettingsToggle
-                id="show-ai-prompts"
-                checked={showAIPrompts}
-                onChange={(e) => setShowAIPrompts(e.target.checked)}
-              />
-            </div>
-
-            <hr className="settings-separator" />
-
-            {/* Compliance Advisor Toggle */}
-            <div className="settings-toggle-row">
-              <div className="settings-toggle-text">
-                <div className="settings-dev-header">
-                  <Shield size={16} />
-                  <label className="text-sans font-medium" htmlFor="compliance-advisor">
-                    Compliance Advisor
-                  </label>
-                </div>
-                <p className="text-sans text-sm text-muted">
-                  Real-time compliance monitoring with vertical-specific rules.
-                  Detects potential compliance risks based on conversation content.
-                </p>
-                <p className="text-sans text-xs text-muted" style={{ marginTop: 4 }}>
-                  Healthcare: HIPAA/PHI • Legal: Privilege/Ethics • Sales: Promises/Pricing • Support: SLA/Refunds
-                </p>
-              </div>
-              <SettingsToggle
-                id="compliance-advisor"
-                checked={complianceEnabled}
-                onChange={(e) => setComplianceEnabled(e.target.checked)}
-              />
-            </div>
           </div>
         </Card>
       </section>
-
-      {/* The earlier in-meeting dashboard: only reachable from here, and only in a meeting */}
-      {inMeeting && (
-        <section className="settings-section">
-          <Card>
-            <div className="settings-card-inner">
-              <div className="settings-toggle-row">
-                <div className="settings-toggle-text">
-                  <Link
-                    className="text-sans font-medium settings-classic-link"
-                    to={`/meeting/${encodeURIComponent(meetingId)}/classic`}
-                  >
-                    Classic dashboard
-                  </Link>
-                  <p className="text-sans text-sm text-muted">
-                    The earlier dashboard, kept while the new screens are tried.
-                  </p>
-                </div>
-                <ChevronRight size={16} aria-hidden="true" />
-              </div>
-            </div>
-          </Card>
-        </section>
-      )}
     </div>
   );
 }

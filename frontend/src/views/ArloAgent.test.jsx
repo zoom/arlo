@@ -587,15 +587,6 @@ describe('the owner is asked on whatever screen they are on', () => {
     await waitFor(() => expect(posted(fetchMock, `approvals/${ID1}`)).toEqual([{ approve: true }]));
   });
 
-  test('on the classic dashboard too', async () => {
-    const fetchMock = mockFetch(ownerRoutes);
-    renderInMeeting({ page: 'classic' });
-    await waitFor(() => expect(server()?.readyState).toBe(FakeWebSocket.OPEN));
-    await knowsOwner(fetchMock);
-    await send(serverMessage.approval(ADMIT));
-    expect(await screen.findByRole('dialog', { name: 'Admit James from the waiting room?' })).toBeInTheDocument();
-  });
-
   test('a guest on the meeting record is never asked, whatever their panel is told', async () => {
     mockFetch(ownerRoutes, { signedIn: false });
     renderInMeeting({ page: 'record', guest: true, sdk: attendee({ status: 'unauthenticated' }) });

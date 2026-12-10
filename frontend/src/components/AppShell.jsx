@@ -83,7 +83,7 @@ export default function AppShell() {
 
   const handleBack = useCallback(() => {
     // From the meeting record or the classic dashboard, back is the meeting screen
-    const subPage = location.pathname.match(/^(\/meeting\/[^/]+)\/(record|classic)$/);
+    const subPage = location.pathname.match(/^(\/meeting\/[^/]+)\/(record)$/);
     if (subPage) {
       navigate(subPage[1]);
       return;

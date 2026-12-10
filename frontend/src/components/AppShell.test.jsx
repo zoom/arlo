@@ -17,7 +17,6 @@ test('the header back arrow in a meeting goes home and keeps the saved vertical'
   await userEvent.click(screen.getByRole('button', { name: /back/i }));
 
   await waitFor(() => expect(window.location.hash).toBe('#/home'));
-  expect(window.location.hash).not.toContain('select-vertical');
   expect(screen.queryByText('Welcome to Arlo')).not.toBeInTheDocument();
   expect(localStorage.getItem('arlo-vertical')).toBe('notes');
 });

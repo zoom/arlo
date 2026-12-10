@@ -50,7 +50,7 @@ export default function AuthView() {
       const meetingPath = `/meeting/${encodeURIComponent(meetingContext.meetingUUID)}`;
       // A session renewed on the meeting record or the classic dashboard returns
       // there. Only these two pages, and always for the meeting Zoom reports.
-      const page = typeof cameFrom === 'string' ? cameFrom.match(/^\/meeting\/[^/]+\/(record|classic)$/) : null;
+      const page = typeof cameFrom === 'string' ? cameFrom.match(/^\/meeting\/[^/]+\/(record)$/) : null;
       return page ? `${meetingPath}/${page[1]}` : meetingPath;
     }
     return '/home';

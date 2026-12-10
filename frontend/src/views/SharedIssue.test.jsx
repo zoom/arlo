@@ -292,7 +292,7 @@ describe('the page is on everyone\'s screen: nothing private is on it', () => {
 
   test.each([
     ['Settings', '#/settings'], ['Home', '#/home'], ['the meeting record', `${meetingHash}/record`],
-    ['the classic dashboard', `${meetingHash}/classic`], ['search', '#/search?q=x'], ['an address that is no route', '#/nowhere'],
+    ['search', '#/search?q=x'], ['an address that is no route', '#/nowhere'],
   ])('%s goes back to the meeting\'s screen while the page is up', async (_name, hash) => {
     await showing();
     await act(async () => { window.location.hash = hash; });
