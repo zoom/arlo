@@ -1,5 +1,7 @@
 # Arlo — v1.0 Implementation Spec
 
+> **Older document.** Written before the current build; parts of it describe the database-enabled version of Arlo, which this branch does not contain (it runs in demo mode with no database). What is true of the code today is in [`CLAUDE.md`](./CLAUDE.md) and [`docs/reference/`](docs/reference/).
+
 ## Overview
 
 **Arlo is a developer reference implementation** demonstrating how to build real-time meeting intelligence using Zoom's RTMS (Real-Time Media Streams) APIs. It showcases what's possible when developers have access to live meeting data — sub-second transcription, real-time AI analysis, participant tracking, and more — all without requiring a meeting bot.

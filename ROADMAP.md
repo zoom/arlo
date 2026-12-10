@@ -1,5 +1,7 @@
 # Arlo Meeting Assistant Roadmap
 
+> **Older document.** Written before the current build; parts of it describe the database-enabled version of Arlo, which this branch does not contain (it runs in demo mode with no database). What is true of the code today is in [`CLAUDE.md`](./CLAUDE.md) and [`docs/reference/`](docs/reference/).
+
 This roadmap outlines what's been built, what's coming next, and where contributors can help. Items are grouped by priority tier with difficulty labels to help you find a good starting point.
 
 > **Difficulty guide:** `good-first-issue` = isolated change, clear scope · `intermediate` = touches multiple files or requires Zoom SDK knowledge · `advanced` = architectural change or deep Zoom platform integration

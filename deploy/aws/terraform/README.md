@@ -1,5 +1,7 @@
 # AWS Terraform: Scalable RTMS First Cut
 
+> **Database version.** This deployment path was written for the database-enabled version of Arlo (MySQL). The code on this branch runs in demo mode with no database, so this path does not work with it as it stands. It is kept for the database version. See the README, "Deployment".
+
 This template is the AWS-first deployment shape for scaling Arlo RTMS:
 
 - Public CloudFront distribution and public ALB with a native AWS HTTPS FQDN.

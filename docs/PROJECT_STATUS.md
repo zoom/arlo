@@ -1,5 +1,7 @@
 # Arlo Meeting Assistant — Project Status
 
+> **Older document.** Written before the current build; parts of it describe the database-enabled version of Arlo, which this branch does not contain (it runs in demo mode with no database). What is true of the code today is in [`CLAUDE.md`](../CLAUDE.md) and [`docs/reference/`](reference/).
+
 **Last Updated:** 2026-03-25
 **Version:** v1.0
 **Spec:** See [`/SPEC.md`](../SPEC.md) for the authoritative feature specification and version milestones.
