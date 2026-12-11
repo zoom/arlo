@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./docs/assets/arlo-logo.png" alt="Arlo" width="200"/>
+<img src="./docs/assets/arlo-logo.svg" alt="Arlo" width="200"/>
 
 # Arlo Meeting Assistant
 
@@ -10,7 +10,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-20+-green.svg)](https://nodejs.org/)
 [![Zoom Realtime Media Streams](https://img.shields.io/badge/Zoom-Realtime_Media_Streams-2D8CFF.svg)](https://developers.zoom.us/docs/rtms/)
 
-[Get Started](#-quick-start) · [See Demos](#-see-it-in-action) · [Features](#-features) · [Troubleshooting](#-troubleshooting)
+[Get Started](#quick-start) · [See Demos](#see-it-in-action) · [Features](#features) · [Troubleshooting](#troubleshooting)
 
 </div>
 
@@ -49,6 +49,22 @@ Arlo is an **open-source reference implementation** that demonstrates Zoom's Rea
 
 > **Note:** This is a starting point for developers. The industry verticals are illustrative examples showing what's possible with RTMS.
 
+### Demo Mode (No Database)
+
+This version of Arlo runs in **secure demo mode** — no database required. Your meeting data is processed in real-time and **never stored**:
+
+- **Live transcription** and AI features work fully during active meetings
+- **No persistent storage** — data exists only in memory during your session
+- **No database setup** — just configure Zoom credentials and go
+
+**Want to add persistence?** If you're building a production app and need to store meeting history, search transcripts, or enable features like auto-open meetings, you'll want to add a database. We recommend:
+
+1. **Choose a database** — MySQL, PostgreSQL, or your preferred data store
+2. **Add an ORM** — Prisma works well with Node.js
+3. **Store selectively** — Only persist what users consent to store
+
+See the [Architecture docs](./docs/ARCHITECTURE.md) for database schema recommendations.
+
 ---
 
 ## See It In Action
@@ -85,6 +101,11 @@ Arlo is an **open-source reference implementation** that demonstrates Zoom's Rea
 | **Meeting Highlights** | Create bookmarks with timestamps for key moments |
 | **Dark Mode** | Automatic OS detection with manual toggle |
 | **Filler Word Coach** | Real-time detection of filler words with audio alerts (Sales vertical) |
+| **AI Sentiment Analysis** | Real-time customer sentiment tracking with trend visualization (Support vertical) |
+| **Compliance Advisor** | Real-time compliance monitoring for regulated industries |
+| **Guest Access** | Non-authenticated users can view transcripts via meeting links |
+| **Collapsible UI Cards** | Expandable/collapsible cards for cleaner interface management |
+| **Drag-and-Drop Layout** | Reorder and customize card positions in the meeting view |
 | **Show AI Prompts** | Developer tool to inspect the AI prompts powering each feature |
 | **Industry Verticals** | Specialized modes: Arlo for Notes, Healthcare, Legal, Sales, and Support |
 
@@ -490,6 +511,7 @@ arlo/
 ├── backend/           # Express API server
 ├── frontend/          # React Zoom App (CRA)
 ├── rtms/              # RTMS transcript ingestion service
+├── terraform/         # AWS deployment configuration
 ├── docs/              # Documentation
 └── docker-compose.yml # Development environment
 ```
@@ -509,6 +531,7 @@ docker-compose down -v               # Stop and remove volumes
 |-------|------------|
 | Frontend | React 18, Zoom Apps SDK, Base UI |
 | Backend | Node.js 20, Express |
+| Storage | In-memory (demo mode) |
 | AI | OpenRouter (free models available) |
 | Real-time | WebSocket + RTMS SDK |
 
@@ -569,6 +592,26 @@ See [`render.yaml`](./render.yaml) for the full infrastructure configuration.
 
 ---
 
+### Deploy to AWS (Terraform)
+
+For AWS deployment, use the Terraform configuration in the `terraform/` directory:
+
+```bash
+cd terraform
+terraform init
+terraform plan
+terraform apply
+```
+
+This provisions:
+- EC2 instances for backend and RTMS services
+- Application Load Balancer with TLS
+- Auto-generated secrets via AWS Secrets Manager
+
+See the [terraform/README.md](./terraform/README.md) for detailed AWS setup instructions.
+
+---
+
 ### Production Considerations
 
 This reference implementation is designed for **learning and prototyping**. Before production deployment:
@@ -580,6 +623,7 @@ This reference implementation is designed for **learning and prototyping**. Befo
 | **Sessions** | In-memory | Redis or database-backed |
 | **HTTPS** | ngrok tunnel | Load balancer with TLS |
 | **WebSockets** | Single instance | Redis pub/sub for scaling |
+| **Data Storage** | None (demo mode) | Add database for persistence |
 
 See [Known Limitations](#known-limitations) for additional considerations.
 
