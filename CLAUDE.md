@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**Arlo Meeting Assistant** is an open-source Zoom Apps reference implementation demonstrating how to build intelligent meeting assistants that capture real-time transcripts using RTMS (Real-Time Media Streams) — **without requiring a meeting bot**. The app runs natively inside Zoom meetings and provides AI-powered summaries, action items, and real-time AI suggestions.
+**Arlo Meeting Assistant** is an open-source Zoom Apps reference implementation demonstrating how to build intelligent meeting assistants that capture real-time transcripts using Zoom's Realtime Media Streams (RTMS) — **without requiring a meeting bot**. The app runs natively inside Zoom meetings and provides AI-powered summaries, action items, and real-time AI suggestions.
 
 **IMPORTANT - Demo Mode:** This version runs in **secure demo mode** with **no database**. Customer meeting data is **never stored** — all transcription happens in real-time only and data exists only in memory during the active meeting.
 
@@ -209,9 +209,9 @@ PUBLIC_URL=https://...          # ngrok HTTPS URL
 SESSION_SECRET=...              # 64 chars: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 TOKEN_ENCRYPTION_KEY=...        # 64 chars (AES-256): node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 OPENROUTER_API_KEY=...          # Optional — free models work without it
-OPENROUTER_MODELS=z-ai/glm-5.2:free,google/gemma-4-31b-it:free,nvidia/nemotron-3-ultra-550b-a55b:free
-DEFAULT_MODEL=z-ai/glm-5.2:free
-FALLBACK_MODEL=google/gemma-4-31b-it:free
+OPENROUTER_MODELS=nex-agi/nex-n2.5-mini:free,nvidia/nemotron-3.5-lightning:free,google/gemma-4-31b-it:free
+DEFAULT_MODEL=nex-agi/nex-n2.5-mini:free
+FALLBACK_MODEL=nvidia/nemotron-3.5-lightning:free
 LOG_LEVEL=info                  # Set to 'debug' to enable transcript/PII logging
 DEMO_MODE=true                  # Always true in this version
 ```
