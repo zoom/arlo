@@ -1,5 +1,6 @@
 # Environment variables
 .env
+.env.deploy
 .env.local
 .env.production
 
@@ -61,6 +62,19 @@ docker-compose.override.yml
 *.pem
 *.key
 .vercel
+
+# Terraform local state and plans
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!*.tfvars.example
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
 
 # Internal docs (not for public repo)
 docs/DEMO_VIDEO_SCRIPT.md

@@ -14,5 +14,5 @@ COPY . .
 # Expose port
 EXPOSE 3000
 
-# Start server
-CMD ["npm", "run", "dev"]
+# Start the database-free production server directly.
+CMD ["node", "src/server.js"]

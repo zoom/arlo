@@ -4,11 +4,11 @@
 
 # Arlo Meeting Assistant
 
-**Build Real-Time Meeting Intelligence with Zoom RTMS**
+**Build Real-Time Meeting Intelligence with Zoom Realtime Media Streams**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-20+-green.svg)](https://nodejs.org/)
-[![Zoom RTMS](https://img.shields.io/badge/Zoom-RTMS-2D8CFF.svg)](https://www.zoom.com/en/realtime-media-streams/)
+[![Zoom Realtime Media Streams](https://img.shields.io/badge/Zoom-Realtime_Media_Streams-2D8CFF.svg)](https://developers.zoom.us/docs/rtms/)
 
 [Get Started](#quick-start) · [See Demos](#see-it-in-action) · [Features](#features) · [Troubleshooting](#troubleshooting)
 
@@ -18,7 +18,9 @@
 
 ## What is Arlo?
 
-Arlo is an **open-source reference implementation** that demonstrates the power of Zoom's RTMS (Real-Time Media Streams) APIs. It shows developers how to build meeting assistants that capture **live transcripts without requiring a bot in the meeting**.
+Arlo is an **open-source reference implementation** that demonstrates Zoom's Realtime Media Streams (RTMS) APIs. It shows developers how to build meeting assistants that capture **live transcripts without requiring a bot in the meeting**.
+
+> **Demo Mode:** This version runs in secure demo mode with no database. Meeting data is processed in real-time and never stored — all data exists only in memory during your active session.
 
 <table>
 <tr>
@@ -38,7 +40,7 @@ Arlo is an **open-source reference implementation** that demonstrates the power 
 
 - Live transcription with < 1 second latency
 - AI-powered summaries and action items
-- Full-text search across meetings
+- Real-time AI suggestions during meetings
 - Industry-specific modes (Healthcare, Legal, Sales)
 
 </td>
@@ -93,13 +95,10 @@ See the [Architecture docs](./docs/ARCHITECTURE.md) for database schema recommen
 
 | Feature | Description |
 |---------|-------------|
-| **Live Transcription** | Real-time captions via RTMS (< 1 second latency) |
+| **Live Transcription** | Real-time captions via Realtime Media Streams (< 1 second latency) |
 | **Voice Commands** | Say "Arlo, summarize" or "Arlo, action items" during meetings |
 | **AI Insights** | Summaries, action items, and next steps powered by OpenRouter |
-| **Full-Text Search** | Search across all your meeting transcripts instantly |
-| **Chat with Transcripts** | Ask questions about your meetings using AI |
 | **Meeting Highlights** | Create bookmarks with timestamps for key moments |
-| **Export Options** | Download WebVTT files or Markdown summaries |
 | **Dark Mode** | Automatic OS detection with manual toggle |
 | **Filler Word Coach** | Real-time detection of filler words with audio alerts (Sales vertical) |
 | **AI Sentiment Analysis** | Real-time customer sentiment tracking with trend visualization (Support vertical) |
@@ -110,7 +109,7 @@ See the [Architecture docs](./docs/ARCHITECTURE.md) for database schema recommen
 | **Show AI Prompts** | Developer tool to inspect the AI prompts powering each feature |
 | **Industry Verticals** | Specialized modes: Arlo for Notes, Healthcare, Legal, Sales, and Support |
 
-> **AI features work out of the box** — no API key required! Arlo uses [OpenRouter](https://openrouter.ai/) with free models (Gemini, Llama). Optional: add your own `OPENROUTER_API_KEY` for higher rate limits.
+> **AI features work out of the box** — no API key required! Arlo uses [OpenRouter](https://openrouter.ai/) with free models. Optional: add your own `OPENROUTER_API_KEY` for higher rate limits.
 
 ---
 
@@ -192,11 +191,11 @@ Before you begin, ensure you have:
 | **[ngrok](https://ngrok.com/)** | Creates secure tunnels for Zoom webhooks |
 | **[Zoom Account](https://marketplace.zoom.us/)** | To create and configure your Zoom App |
 
-### RTMS Access Required
+### Realtime Media Streams Access Required
 
-> **This app requires RTMS access from Zoom.** RTMS (Real-Time Media Streams) enables live transcript streaming.
+> **This app requires Realtime Media Streams access from Zoom.** Realtime Media Streams (RTMS) enables live transcript streaming.
 >
-> **[Request RTMS Access](https://www.zoom.com/en/realtime-media-streams/#form)** — Apply early, approval may take a few days.
+> RTMS access is available through the [Zoom Developer Pack](https://zoom.us/pricing/developer) — free trial credits are available to get started.
 
 ---
 
@@ -246,13 +245,14 @@ Edit `.env` with your values:
 # From Zoom Marketplace (Step 2)
 ZOOM_CLIENT_ID=your_client_id
 ZOOM_CLIENT_SECRET=your_client_secret
+ZOOM_WEBHOOK_TOKEN=your_webhook_token
 
 # Your ngrok URL (Step 1)
 PUBLIC_URL=https://your-name.ngrok-free.app
 
 # Generate secrets (run these commands, paste the output)
-SESSION_SECRET=            # node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-TOKEN_ENCRYPTION_KEY=      # node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+SESSION_SECRET=         # node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+TOKEN_ENCRYPTION_KEY=   # node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
 ---
@@ -284,7 +284,7 @@ Add these OAuth scopes:
 <summary><strong>Features → Zoom App SDK</strong></summary>
 
 - Click **Add APIs** and enable required capabilities
-- **Enable RTMS → Transcripts** (requires RTMS approval)
+- **Enable RTMS → Transcripts** (requires Realtime Media Streams access via [Developer Pack](https://zoom.us/pricing/developer))
 
 </details>
 
@@ -619,7 +619,7 @@ This reference implementation is designed for **learning and prototyping**. Befo
 | Area | Development | Production Recommendation |
 |------|-------------|---------------------------|
 | **Credentials** | `.env` file | Secrets manager (AWS, Vault, Azure) |
-| **Tokens** | In-memory + AES | Database with encryption at rest |
+| **Tokens** | In-memory + AES | Persistent encrypted storage |
 | **Sessions** | In-memory | Redis or database-backed |
 | **HTTPS** | ngrok tunnel | Load balancer with TLS |
 | **WebSockets** | Single instance | Redis pub/sub for scaling |
@@ -646,7 +646,7 @@ This is a reference implementation with intentional simplifications:
 ## Resources
 
 - [Zoom Apps Documentation](https://developers.zoom.us/docs/zoom-apps/)
-- [RTMS Documentation](https://developers.zoom.us/docs/rtms/)
+- [Realtime Media Streams Documentation](https://developers.zoom.us/docs/rtms/)
 - [Zoom Apps SDK Reference](https://appssdk.zoom.us/classes/ZoomSdk.ZoomSdk.html)
 - [OpenRouter API](https://openrouter.ai/docs)
 
@@ -656,7 +656,7 @@ This is a reference implementation with intentional simplifications:
 
 - **Issues:** [GitHub Issues](https://github.com/zoom/arlo/issues)
 - **Discussions:** [GitHub Discussions](https://github.com/zoom/arlo/discussions)
-- **RTMS Access:** [Request Form](https://www.zoom.com/en/realtime-media-streams/#form)
+- **RTMS Access:** [Zoom Developer Pack](https://zoom.us/pricing/developer) (free trial credits available)
 - **Zoom Developer Forum:** [devforum.zoom.us](https://devforum.zoom.us/)
 
 ---
