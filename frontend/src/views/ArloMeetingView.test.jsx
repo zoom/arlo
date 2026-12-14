@@ -50,7 +50,7 @@ describe('bring Arlo in (host)', () => {
   test('one action, and nothing is requested before the click', async () => {
     const { sdk } = await openArlo();
     expect(await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' })).toBeInTheDocument();
-    expect(screen.getByText('Arlo listens through Zoom\'s transcript and takes notes for you. Everyone in the meeting can see that Arlo is here.')).toBeInTheDocument();
+    expect(screen.getByText('Arlo listens through Zoom\'s transcript, takes notes, and answers or acts when you say “Arlo, …”. Everyone in the meeting can see that Arlo is here.')).toBeInTheDocument();
     const choice = screen.getByRole('radiogroup', { name: 'Who can ask Arlo' });
     expect(within(choice).getByRole('radio', { name: 'Only I can ask' })).toBeChecked();
     expect(within(choice).getByRole('radio', { name: 'Anyone can ask' })).not.toBeChecked();

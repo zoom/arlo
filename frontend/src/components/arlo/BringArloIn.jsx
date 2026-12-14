@@ -12,7 +12,7 @@ export default function BringArloIn({ whoCanAsk, onWhoCanAskChange, onBringIn, d
     <div className="arlo-center">
       <h1 className="arlo-title" tabIndex={-1} data-arlo-focus>Bring Arlo into this meeting</h1>
       <p className="arlo-muted">
-        Arlo listens through Zoom&apos;s transcript and takes notes for you. Everyone in the meeting can see that Arlo is here.
+        Arlo listens through Zoom&apos;s transcript, takes notes, and answers or acts when you say “Arlo, …”. Everyone in the meeting can see that Arlo is here.
       </p>
       <Button onClick={onBringIn} disabled={disabled}>Bring Arlo into this meeting</Button>
       {message && <p className="arlo-error" role="alert">{message}</p>}
