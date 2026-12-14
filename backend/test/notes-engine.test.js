@@ -691,6 +691,55 @@ test('withoutRequests: hears the name as the agent does', () => {
   assert.equal(withoutRequests('  We ship\n on  Friday. '), 'We ship on Friday.');
 });
 
+test('withoutRequests: the request ends at a sentence end, not at any full stop', () => {
+  assert.equal(withoutRequests('Arlo, set a timer for 2.5 minutes. We ship Friday.'), 'We ship Friday.');
+  assert.equal(withoutRequests('Arlo, what is 3.5 times 2?'), '');
+  assert.equal(withoutRequests('Arlo, open example.com for us. Then we test.'), 'Then we test.');
+  assert.equal(withoutRequests('Arlo, what did we decide?! We ship Friday.'), 'We ship Friday.');
+  // A full stop inside a number starts no sentence, so none that could start with the name
+  assert.equal(withoutRequests('We ship v2.1 on Friday. Arlo, post that to the chat.'), 'We ship v2.1 on Friday.');
+  assert.equal(withoutRequests('We ship v2.arlo, share it.'), 'We ship v2.arlo, share it.');
+  // Accepted limit: an abbreviation's full stop before a space reads as a sentence end
+  assert.equal(withoutRequests('Arlo, please email Dr. Smith the notes.'), 'Smith the notes.');
+});
+
+test('withoutRequests: sentences go until the request has three words, as the agent closes it', () => {
+  assert.equal(withoutRequests('Arlo, please. Share the notes with everyone.'), '');
+  assert.equal(withoutRequests('Arlo. Arlo. Share the notes. Keep this.'), 'Keep this.');
+  assert.equal(withoutRequests('Arlo, please. Share the notes. We ship Friday.'), 'We ship Friday.');
+  // Three words in one sentence: the next sentence is not for Arlo
+  assert.equal(withoutRequests('Arlo, share the notes. Keep this.'), 'Keep this.');
+  // Fewer than three words and the line ends
+  assert.equal(withoutRequests('We ship Friday. Arlo, thanks.'), 'We ship Friday.');
+  // Words are counted as the agent counts them: "don't" is one, punctuation is none
+  assert.equal(withoutRequests("Arlo, don't stop. Keep this."), '');
+  assert.equal(withoutRequests("Arlo, don't stop now. Keep this."), 'Keep this.');
+  assert.equal(withoutRequests('Arlo, ... ok. Share the notes. Keep this.'), 'Keep this.');
+  // The name again starts a new request: its words are counted from there
+  assert.equal(withoutRequests('Arlo, hi. Arlo, go. Keep this one. And this.'), 'And this.');
+  // "Arlo is …" inside an open request is part of it, as the agent hears it
+  assert.equal(withoutRequests('Arlo, please. Arlo is here. We ship Friday.'), 'We ship Friday.');
+  // The short email example: two words before the abbreviation's full stop, so it goes on
+  assert.equal(withoutRequests('Arlo, email Dr. Smith the notes.'), '');
+});
+
+test('withoutRequests: reads a long line in one pass', () => {
+  const lines = [
+    'Arlo, '.repeat(700),
+    `Arlo, ${'a.'.repeat(1997)}`,
+    `Arlo, ${'. '.repeat(1997)}`,
+    'Arlo. '.repeat(667),
+    `Arlo, ${'!?.'.repeat(1300)} x`,
+    `${'a. '.repeat(1300)}Arlo, x`,
+    `hey ${' '.repeat(3990)}arlo`,
+    'x. hey, '.repeat(500),
+  ];
+  const started = process.hrtime.bigint();
+  for (const line of lines) withoutRequests(line.slice(0, 4000));
+  const ms = Number(process.hrtime.bigint() - started) / 1e6;
+  assert.ok(ms < 200, `took ${ms} ms`);
+});
+
 test('withoutRequests: a line is left out as a whole exactly when the agent hears a request in it', () => {
   const heardIn = (text) => {
     const heard = [];
@@ -717,6 +766,13 @@ test('withoutRequests: a line is left out as a whole exactly when the agent hear
     'I asked Arlo to set a timer.',
     'Arlo',
     'Arlo.',
+    'Arlo, what is 3.5 times 2?',
+    'Arlo, please. Share the notes with everyone.',
+    'Arlo. Arlo. Share the notes.',
+    'Arlo, email Dr. Smith the notes.',
+    'Arlo, thanks.',
+    'We ship v2.1 on Friday.',
+    'We ship v2.arlo, share it.',
   ];
   for (const line of lines) {
     assert.equal(withoutRequests(line) === '', heardIn(line), line);

@@ -243,8 +243,9 @@ function createNotesEngine({
    * Sentences said to Arlo are left out (notesLines): a request is not
    * something the meeting decided or has to do. When nothing else was said
    * since `throughSeqNo` there are no lines, also with `fullTranscript`.
-   * `through` is the last stored line all the same: a request that was left
-   * out is written up.
+   * `through` is the last stored line all the same: when a run stores notes,
+   * a request that was left out counts as written up. With no lines there is
+   * no run, and `throughSeqNo` stays where it was until a later run stores.
    */
   function inputFor(meetingId, throughSeqNo, writer) {
     const all = store.listSegments(meetingId);
