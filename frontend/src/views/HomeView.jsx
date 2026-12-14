@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
 import {
   Mic,
   Calendar,
@@ -143,7 +143,9 @@ export default function HomeView() {
 
 /**
  * Home in demo mode: what Arlo is here, and the one way to use it. No list,
- * no search, no ask input. Inside a meeting, one link back to the Arlo screen.
+ * no search, no ask input. Inside a meeting there is nothing here: Home leads
+ * straight to the meeting's Arlo screen (which leaves for Home only out of a
+ * meeting, so the two never send a panel back and forth).
  * Where the deployment offers experiences (kinds of meeting), the one chosen
  * is named, and the logo in the header switches it.
  */
@@ -155,18 +157,19 @@ function DemoHome() {
   // The experience Arlo is set up for, switched with the logo above (components/AppShell.jsx)
   const { label: experienceLabel } = useExperience();
 
+  // Inside a meeting there is nothing here: the meeting's screen is the app
+  if (inMeeting) return <Navigate to={`/meeting/${encodeURIComponent(meetingId)}`} replace />;
+
   return (
     <div className="home-view home-demo">
       <h1 className="text-serif text-2xl">Arlo</h1>
-      <p className="text-sans text-sm text-muted">Demo mode: meetings and notes are not stored.</p>
+      <p className="text-sans text-sm">
+        An agent you bring into a Zoom meeting. It takes notes, answers questions, and acts when you say “Arlo, …”.
+      </p>
       {experienceLabel !== null && (
         <p className="text-sans text-sm">Experience: {experienceLabel}. Click the Arlo icon to switch.</p>
       )}
-      {inMeeting ? (
-        <Link className="home-demo-link text-sans text-sm" to={`/meeting/${encodeURIComponent(meetingId)}`}>
-          Back to the meeting
-        </Link>
-      ) : afterNotesMeetingId !== null ? (
+      {afterNotesMeetingId !== null ? (
         // The notes of the meeting that just ended are still held: the one way back
         <Link className="home-demo-link text-sans text-sm" to={`/meeting/${encodeURIComponent(afterNotesMeetingId)}`}>
           Back to your notes
@@ -174,6 +177,7 @@ function DemoHome() {
       ) : (
         <p className="text-sans text-sm">Open Arlo from a Zoom meeting to bring it in.</p>
       )}
+      <p className="text-sans text-sm text-muted">Demo mode: meetings and notes are not stored.</p>
     </div>
   );
 }

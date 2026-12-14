@@ -486,7 +486,7 @@ describe('while the app runs in Collaborate it stays on the meeting\'s screen, w
     sdk.endCollaborate.mockImplementation(async () => { throw new Error('no'); });
     await open({ sdk, state: { ...OWNER, notesShared: true } });
     await screen.findByRole('heading', { level: 1, name: 'Meeting notes' });
-    for (const name of [/back/i, 'Settings', 'Search']) expect(button(name)).not.toBeInTheDocument();
+    for (const name of [/back/i, 'Settings', 'Search', 'Arlo', 'Switch experience']) expect(button(name)).not.toBeInTheDocument();
     expect(screen.queryByTitle('Switch experience')).not.toBeInTheDocument();
     expect(document.querySelector('.app-header')).toBeNull();
     expect(screen.queryByText('Live meeting in progress')).not.toBeInTheDocument();
@@ -498,11 +498,15 @@ describe('while the app runs in Collaborate it stays on the meeting\'s screen, w
     const { sdk } = await open({ state: { ...OWNER, notesShared: true } });
     await screen.findByText(NOTES.summary);
     expect(button('Settings')).toBeInTheDocument();
-    expect(button(/back/i)).toBeInTheDocument();
+    // The meeting's screen has the logo in the header, not a back arrow
+    expect(button('Arlo')).toBeInTheDocument();
+    expect(button(/back/i)).not.toBeInTheDocument();
     await moveTo(sdk, 'inCollaborate');
     await waitFor(() => expect(button('Settings')).not.toBeInTheDocument());
+    expect(button('Arlo')).not.toBeInTheDocument();
     await moveTo(sdk, 'inMeeting');
     await waitFor(() => expect(button('Settings')).toBeInTheDocument());
+    expect(button('Arlo')).toBeInTheDocument();
   });
 
   test.each([

@@ -4,6 +4,7 @@ import { ArrowLeft, Settings } from 'lucide-react';
 import { useArlo } from '../contexts/ArloContext';
 import { useZoomSdk } from '../contexts/ZoomSdkContext';
 import { useSharedIssue } from '../contexts/SharedIssueContext';
+import { useServerSettings } from '../contexts/ServerSettingsContext';
 import ArloLogo from './ArloLogo';
 import Button from './ui/Button';
 import LiveMeetingBanner from './LiveMeetingBanner';
@@ -25,12 +26,19 @@ export default function AppShell() {
   const { shownIssue } = useSharedIssue();
   const shared = inCollaborate === true || shownIssue !== null;
 
-  // Show back arrow on sub-pages (not /home)
-  const showBack = location.pathname !== '/home' && location.pathname !== '/';
+  // The meeting's own screen is where the app starts in a meeting: it has the
+  // logo, not a back arrow. Back is for the pages under it (record, Settings)
+  const onMeetingScreen = /^\/meeting\/[^/]+$/.test(location.pathname);
+  const showBack = location.pathname !== '/home' && location.pathname !== '/' && !onMeetingScreen;
 
-  // In demo mode the logo on the home page switches the experience (the kind
-  // of meeting Arlo is set up for): it opens the choices under the header.
-  // Where the deployment offers none, the logo goes home as it always did
+  // In demo mode the logo on the home page and the meeting's screen switches
+  // the experience (the kind of meeting Arlo is set up for): it opens the
+  // choices under the header. Where the deployment offers none, the logo goes
+  // home as it always did, except on the meeting's screen in demo mode: Home
+  // has nothing there and leads straight back (views/HomeView.jsx `DemoHome`),
+  // so the logo stays where it is. With demo mode off Home is the dashboard,
+  // and the logo is the way to it from the meeting's screen
+  const { demoMode } = useServerSettings();
   const experience = useExperience();
   const { addToast } = useToast();
   const [switching, setSwitching] = useState(false);
@@ -39,9 +47,9 @@ export default function AppShell() {
   const canSwitch = experience.modes.length > 0;
   const handleLogoClick = useCallback(() => {
     if (canSwitch) setSwitching((was) => !was);
-    else navigate('/home');
-  }, [canSwitch, navigate]);
-  // Closed when the page changes: it belongs to the home page's header
+    else if (!onMeetingScreen || !demoMode) navigate('/home');
+  }, [canSwitch, onMeetingScreen, demoMode, navigate]);
+  // Closed when the page changes (another meeting's screen is another page)
   useEffect(() => { setSwitching(false); }, [location.pathname]);
   const chooseExperience = async (id) => {
     if (savingExperience) return;
@@ -60,11 +68,6 @@ export default function AppShell() {
     const subPage = location.pathname.match(/^(\/meeting\/[^/]+)\/(record)$/);
     if (subPage) {
       navigate(subPage[1]);
-      return;
-    }
-    // From the meeting view, back goes home (history may be empty inside Zoom)
-    if (location.pathname === '/meeting' || location.pathname.startsWith('/meeting/')) {
-      navigate('/home');
       return;
     }
     // The notes of the meeting that just ended are still held: back is those notes
@@ -93,8 +96,9 @@ export default function AppShell() {
             <button
               className="header-brand"
               onClick={handleLogoClick}
-              title="Switch experience"
-              {...(canSwitch && { 'aria-label': 'Switch experience', 'aria-expanded': switching, 'aria-controls': switcherId })}
+              {...(canSwitch
+                ? { title: 'Switch experience', 'aria-label': 'Switch experience', 'aria-expanded': switching, 'aria-controls': switcherId }
+                : { 'aria-label': 'Arlo' })}
             >
               <ArloLogo size={20} mode={experience.current} />
             </button>

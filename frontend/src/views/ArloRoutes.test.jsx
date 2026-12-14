@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
 import {
@@ -55,6 +55,25 @@ describe('opening Arlo in a meeting', () => {
     });
     expect(await screen.findByRole('heading', { name: 'Ana brought Arlo into this meeting' })).toBeInTheDocument();
     expect(window.location.hash).toBe(`#/guest-meeting/${ID}`);
+  });
+
+  test('the meeting screen has no Back: it is where the app starts in a meeting', async () => {
+    mockFetch();
+    openApp();
+    await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' });
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
+  });
+
+  test('inside a meeting, Home leads straight back to the meeting', async () => {
+    mockFetch();
+    openApp();
+    await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' });
+    const address = window.location.hash;
+    act(() => { window.location.hash = '#/home'; });
+    await waitFor(() => expect(window.location.hash).toBe(address));
+    expect(await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Arlo' })).not.toBeInTheDocument();
   });
 
   test('the temporary routes are gone', async () => {
@@ -123,6 +142,10 @@ describe('home', () => {
     expect(await screen.findByRole('heading', { name: 'Arlo' })).toBeInTheDocument();
     expect(screen.getByText('Demo mode: meetings and notes are not stored.')).toBeInTheDocument();
     expect(screen.getByText('Open Arlo from a Zoom meeting to bring it in.')).toBeInTheDocument();
+    expect(screen.getByText(/^An agent you bring into a Zoom meeting\./)).toBeInTheDocument();
+    // No experiences are offered: none is named, and the logo is not a switch
+    expect(screen.queryByText(/Click the Arlo icon to switch/)).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Switch experience')).not.toBeInTheDocument();
 
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
@@ -135,11 +158,19 @@ describe('home', () => {
     expect(asked.filter((url) => url.startsWith('/api/home') || url.startsWith('/api/zoom-meetings'))).toEqual([]);
   });
 
-  test('in demo mode inside a meeting, one link leads back to the Arlo screen', async () => {
+  test('in demo mode inside a meeting, the app opened at Home is on the Arlo screen at once: no Home page, no link to press', async () => {
     openHome();
-    await userEvent.click(await screen.findByRole('link', { name: 'Back to the meeting' }));
     expect(await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' })).toBeInTheDocument();
     expect(window.location.hash).toBe(`#/meeting/${ID}`);
+    expect(screen.queryByRole('heading', { name: 'Arlo' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Back to the meeting' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Demo mode: meetings and notes are not stored.')).not.toBeInTheDocument();
+  });
+
+  test('with demo mode off, Home inside a meeting stays Home', async () => {
+    openHome({ '/api/auth/settings': () => json({ demoMode: false }) });
+    expect(await screen.findByRole('heading', { name: 'Hi, Ana' })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/home');
   });
 
   test('with demo mode off the dashboard is shown with its example data, and nothing is fetched for it', async () => {

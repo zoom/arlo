@@ -2,7 +2,7 @@ import { screen, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, arloPath,
-  ARLO_ABSENT, openShare, server, send, OWNER, ANA_BROUGHT_ARLO,
+  ARLO_ABSENT, openShare, server, send, OWNER, ANA_BROUGHT_ARLO, MEETING,
 } from '../test/harness';
 
 // Modes: the kind of meeting the person who brings Arlo in chooses (demo mode
@@ -314,19 +314,23 @@ describe('the example record of a kind of meeting', () => {
   });
 });
 
-describe('the experience switcher on the demo home page', () => {
+describe('the experience switcher behind the logo, in demo mode', () => {
   const withModes = { '/api/auth/settings': () => json({ demoMode: true, features: { autoStart: true, ownStream: true, modes: MODES } }) };
-  const goHome = async () => {
-    await act(async () => { window.location.hash = '#/home'; });
+  const MEETING_HASH = `#/meeting/${encodeURIComponent(MEETING)}`;
+  /** The home page, where it is a page: the app open outside a meeting. */
+  const openHomeOutsideMeeting = async (routes = withModes) => {
+    const fetchMock = mockFetch(routes);
+    const result = renderInMeeting({ sdk: createZoomSdk({ runningContext: 'inMainClient' }) });
     await screen.findByRole('heading', { name: 'Arlo' });
+    expect(window.location.hash).toBe('#/home');
+    return { ...result, fetchMock };
   };
   const logo = () => screen.getByTitle('Switch experience');
   const switcher = () => screen.queryByRole('radiogroup', { name: 'Experience' });
   const chosen = () => within(switcher()).getAllByRole('radio').filter((one) => one.checked).map((one) => one.closest('label').textContent);
 
-  test('the logo opens the six experiences; a choice is remembered, named on the page and closes the list', async () => {
-    const { fetchMock } = await open({ state: ARLO_ABSENT, routes: withModes });
-    await goHome();
+  test('on the home page the logo opens the six experiences; a choice is remembered, named on the page and closes the list', async () => {
+    const { fetchMock } = await openHomeOutsideMeeting();
     expect(await screen.findByText('Experience: General meeting. Click the Arlo icon to switch.')).toBeInTheDocument();
     expect(switcher()).not.toBeInTheDocument();
     expect(logo()).toHaveAttribute('aria-expanded', 'false');
@@ -341,6 +345,23 @@ describe('the experience switcher on the demo home page', () => {
     expect(screen.getByText('Experience: Sales call. Click the Arlo icon to switch.')).toBeInTheDocument();
     expect(localStorage.getItem('arlo-mode')).toBe('sales');
     // Not an owner of anything: nothing is sent to the server
+    expect(settingsBodies(fetchMock)).toEqual([]);
+  });
+
+  test('on the meeting\'s screen, before Arlo is brought in, the logo opens the same list; a choice is remembered and closes it', async () => {
+    const { fetchMock } = await open({ state: ARLO_ABSENT, routes: withModes });
+    await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' });
+    await waitFor(() => expect(logo()).toHaveAttribute('aria-expanded', 'false'));
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+
+    await userEvent.click(logo());
+    expect(within(switcher()).getAllByRole('radio').map((one) => one.closest('label').textContent)).toEqual(MODES.map((one) => one.label));
+    await userEvent.click(within(switcher()).getByRole('radio', { name: 'Sales call' }));
+    await waitFor(() => expect(switcher()).not.toBeInTheDocument());
+    expect(localStorage.getItem('arlo-mode')).toBe('sales');
+    // Still on the meeting's screen, and nothing was sent: this person owns nothing yet
+    expect(window.location.hash).toBe(MEETING_HASH);
+    expect(screen.getByRole('heading', { name: 'Bring Arlo into this meeting' })).toBeInTheDocument();
     expect(settingsBodies(fetchMock)).toEqual([]);
   });
 
@@ -384,11 +405,15 @@ describe('the experience switcher on the demo home page', () => {
       },
     });
     await screen.findByText('Arlo is in the meeting');
-    await goHome();
+    // On the meeting's own screen: there is no Home to go to inside a meeting
     await userEvent.click(logo());
     await userEvent.click(within(switcher()).getByRole('radio', { name: 'Clinical visit' }));
     await waitFor(() => expect(settingsBodies(fetchMock)).toEqual([{ mode: 'healthcare' }]));
-    expect(await screen.findByText('Experience: Clinical visit. Click the Arlo icon to switch.')).toBeInTheDocument();
+    await waitFor(() => expect(switcher()).not.toBeInTheDocument());
+    expect(window.location.hash).toBe(MEETING_HASH);
+    await userEvent.click(logo());
+    expect(chosen()).toEqual(['Clinical visit']);
+    await userEvent.click(logo());
 
     fail = true;
     await userEvent.click(logo());
@@ -398,22 +423,44 @@ describe('the experience switcher on the demo home page', () => {
     expect(localStorage.getItem('arlo-mode')).toBe('healthcare');
   });
 
-  test('without modes from the server the logo goes home as before and the page names no experience', async () => {
+  test('without modes from the server the logo is no switch, and the home page names no experience', async () => {
     for (const settings of [
       { demoMode: true, features: { autoStart: true, ownStream: true } },
       { demoMode: false, features: { modes: MODES } },
       { demoMode: true, features: { modes: [{ id: '<b>', label: 'x' }] } },
     ]) {
-      const one = await open({ state: ARLO_ABSENT, routes: { '/api/auth/settings': () => json(settings) } });
-      await act(async () => { window.location.hash = '#/home'; });
-      await waitFor(() => expect(screen.getByTitle('Switch experience')).toBeInTheDocument());
-      expect(logo()).not.toHaveAttribute('aria-expanded');
-      await userEvent.click(logo());
+      const routes = { '/api/auth/settings': () => json(settings) };
+      // On the meeting's screen
+      const one = await open({ state: ARLO_ABSENT, routes });
+      await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' });
+      const plain = screen.getByRole('button', { name: 'Arlo' });
+      expect(screen.queryByTitle('Switch experience')).not.toBeInTheDocument();
+      expect(plain).not.toHaveAttribute('aria-expanded');
+      await userEvent.click(plain);
       expect(switcher()).not.toBeInTheDocument();
-      expect(screen.queryByText(/Click the Arlo icon to switch/)).not.toBeInTheDocument();
+      if (settings.demoMode) {
+        // Home has nothing inside a meeting: the logo stays on the meeting's screen
+        expect(window.location.hash).toBe(MEETING_HASH);
+      } else {
+        // The logo goes home as before, to the dashboard
+        await waitFor(() => expect(window.location.hash).toBe('#/home'));
+        expect(await screen.findByRole('heading', { name: 'Hi, Ana' })).toBeInTheDocument();
+        expect(screen.queryByText(/Click the Arlo icon to switch/)).not.toBeInTheDocument();
+      }
       one.unmount();
       resetHarness();
+
+      // On the home page, outside a meeting (in demo mode: with demo mode off it is the dashboard above)
+      if (settings.demoMode) {
+        const home = await openHomeOutsideMeeting(routes);
+        expect(screen.queryByTitle('Switch experience')).not.toBeInTheDocument();
+        await userEvent.click(screen.getByRole('button', { name: 'Arlo' }));
+        expect(switcher()).not.toBeInTheDocument();
+        expect(window.location.hash).toBe('#/home');
+        expect(screen.queryByText(/Click the Arlo icon to switch/)).not.toBeInTheDocument();
+        home.unmount();
+        resetHarness();
+      }
     }
   });
 });
-

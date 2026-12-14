@@ -281,13 +281,14 @@ describe('the page is on everyone\'s screen: nothing private is on it', () => {
 
   test('the shell has no back arrow, logo, search or settings, and no live-meeting banner; it is back after', async () => {
     const { user } = await showing();
-    for (const name of [/back/i, 'Settings', 'Search']) expect(button(name)).not.toBeInTheDocument();
+    for (const name of [/back/i, 'Settings', 'Search', 'Arlo', 'Switch experience']) expect(button(name)).not.toBeInTheDocument();
     expect(screen.queryByTitle('Switch experience')).not.toBeInTheDocument();
     expect(document.querySelector('.app-header')).toBeNull();
     expect(screen.queryByText('Live meeting in progress')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: STOP }));
     await waitFor(() => expect(button('Settings')).toBeInTheDocument());
-    expect(button(/back/i)).toBeInTheDocument();
+    // The meeting's screen has the logo in the header, not a back arrow
+    expect(button('Arlo')).toBeInTheDocument();
   });
 
   test.each([

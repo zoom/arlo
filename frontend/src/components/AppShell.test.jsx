@@ -1,22 +1,88 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { FakeWebSocket, mockFetch, renderInMeeting, resetHarness } from '../test/harness';
+import { FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, MEETING } from '../test/harness';
 
 // The vertical is changed in Settings and nowhere else: nothing in the header
-// sends a user to the chooser or resets their choice.
+// sends a user to the chooser or resets their choice. On the meeting's own
+// screen the header has the logo, not a back arrow.
 
-afterEach(() => { resetHarness(); localStorage.clear(); });
+const MEETING_HASH = `#/meeting/${encodeURIComponent(MEETING)}`;
+const MODES = [{ id: 'general', label: 'General meeting' }, { id: 'sales', label: 'Sales call' }];
+const withModes = { '/api/auth/settings': () => json({ demoMode: true, features: { autoStart: true, ownStream: true, modes: MODES } }) };
+const switcher = () => screen.queryByRole('radiogroup', { name: 'Experience' });
 
-test('the header back arrow in a meeting goes home and keeps the saved vertical', async () => {
-  mockFetch();
+async function openMeetingScreen(routes) {
+  mockFetch(routes);
   renderInMeeting();
   localStorage.setItem('arlo-vertical', 'notes');
   await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' });
   await waitFor(() => expect(FakeWebSocket.last?.readyState).toBe(FakeWebSocket.OPEN));
+}
 
-  await userEvent.click(screen.getByRole('button', { name: /back/i }));
+afterEach(() => { resetHarness(); localStorage.clear(); });
 
-  await waitFor(() => expect(window.location.hash).toBe('#/home'));
+test('in demo mode without experiences the logo on the meeting screen is named "Arlo", leads nowhere and keeps the saved vertical', async () => {
+  await openMeetingScreen();
+  expect(screen.queryByRole('button', { name: /back/i })).not.toBeInTheDocument();
+  const logo = screen.getByRole('button', { name: 'Arlo' });
+  expect(logo).not.toHaveAttribute('title');
+  expect(logo).not.toHaveAttribute('aria-expanded');
+  expect(logo).not.toHaveAttribute('aria-controls');
+
+  await userEvent.click(logo);
+
+  expect(window.location.hash).toBe(MEETING_HASH);
+  expect(screen.getByRole('heading', { name: 'Bring Arlo into this meeting' })).toBeInTheDocument();
+  expect(switcher()).not.toBeInTheDocument();
   expect(screen.queryByText('Welcome to Arlo')).not.toBeInTheDocument();
   expect(localStorage.getItem('arlo-vertical')).toBe('notes');
+});
+
+test('with demo mode off the logo on the meeting screen goes home, to the dashboard, and keeps the saved vertical', async () => {
+  await openMeetingScreen({ '/api/auth/settings': () => json({ demoMode: false }) });
+  expect(screen.queryByRole('button', { name: /back/i })).not.toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Arlo' }));
+
+  await waitFor(() => expect(window.location.hash).toBe('#/home'));
+  // Home stays Home there: the dashboard, not a way straight back to the meeting
+  expect(await screen.findByRole('heading', { name: 'Hi, Ana' })).toBeInTheDocument();
+  expect(window.location.hash).toBe('#/home');
+  expect(screen.queryByText('Welcome to Arlo')).not.toBeInTheDocument();
+  expect(localStorage.getItem('arlo-vertical')).toBe('notes');
+});
+
+test('with experiences the logo on the meeting screen opens the switcher there, and says so', async () => {
+  await openMeetingScreen(withModes);
+  const logo = await screen.findByRole('button', { name: 'Switch experience' });
+  expect(logo).toHaveAttribute('title', 'Switch experience');
+  expect(logo).toHaveAttribute('aria-expanded', 'false');
+  expect(switcher()).not.toBeInTheDocument();
+
+  await userEvent.click(logo);
+  expect(logo).toHaveAttribute('aria-expanded', 'true');
+  expect(switcher().closest('[id]')).toHaveAttribute('id', logo.getAttribute('aria-controls'));
+  expect(within(switcher()).getAllByRole('radio')).toHaveLength(MODES.length);
+  expect(window.location.hash).toBe(MEETING_HASH);
+
+  await userEvent.click(logo);
+  expect(logo).toHaveAttribute('aria-expanded', 'false');
+  expect(switcher()).not.toBeInTheDocument();
+});
+
+test('the switcher is closed when the page changes, and stays closed on the way back', async () => {
+  await openMeetingScreen(withModes);
+  await userEvent.click(await screen.findByRole('button', { name: 'Switch experience' }));
+  expect(switcher()).toBeInTheDocument();
+
+  await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+  await waitFor(() => expect(window.location.hash).toBe('#/settings'));
+  expect(switcher()).not.toBeInTheDocument();
+  // A page under the meeting's screen has the back arrow, not the logo
+  expect(screen.queryByRole('button', { name: 'Switch experience' })).not.toBeInTheDocument();
+
+  await act(async () => { window.location.hash = MEETING_HASH; });
+  const logo = await screen.findByRole('button', { name: 'Switch experience' });
+  expect(logo).toHaveAttribute('aria-expanded', 'false');
+  expect(switcher()).not.toBeInTheDocument();
 });

@@ -434,15 +434,17 @@ describe('nothing outside the sheet is in reach while it is open', () => {
   test('the header\'s buttons cannot be reached by Tab, focus or click, and can again afterwards', async () => {
     await openAsOwner();
     const settings = screen.getByRole('button', { name: 'Settings' });
-    const back = screen.getByRole('button', { name: 'Back' });
+    // The meeting's screen has the logo where other pages have the back arrow
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+    const logo = screen.getByRole('button', { name: 'Arlo' });
     expect(settings.closest('[inert]')).toBeNull();
     const address = window.location.hash;
 
     await send(serverMessage.approval({ id: ID1, askedBy: 'Ben' }));
     const dialog = await findArmedSheet();
     expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
-    for (const button of [settings, back]) {
+    expect(screen.queryByRole('button', { name: 'Arlo' })).not.toBeInTheDocument();
+    for (const button of [settings, logo]) {
       expect(button.closest('[inert]')).not.toBeNull();
       expect(button.closest('[aria-hidden="true"]')).not.toBeNull();
     }
@@ -459,13 +461,13 @@ describe('nothing outside the sheet is in reach while it is open', () => {
     act(() => { settings.focus(); });
     expect(dialog).toContainElement(document.activeElement);
     await userEvent.click(settings);
-    await userEvent.click(back);
+    await userEvent.click(logo);
     expect(window.location.hash).toBe(address);
     expect(sheet()).toBeInTheDocument();
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Not now' }));
     await waitFor(() => expect(sheet()).not.toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Back' })).toBe(back);
+    expect(screen.getByRole('button', { name: 'Arlo' })).toBe(logo);
     expect(settings.closest('[inert]')).toBeNull();
     expect(settings.closest('[aria-hidden]')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));

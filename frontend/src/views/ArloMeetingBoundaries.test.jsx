@@ -109,10 +109,12 @@ describe('a second meeting after a first', () => {
     expect(await screen.findByText('Nothing has been said since Arlo joined.')).toBeInTheDocument();
     expect(screen.queryByText('Said in the first meeting.')).not.toBeInTheDocument();
 
-    // Home no longer offers the first meeting's notes
+    // Home no longer offers the first meeting's notes: it leads to the second meeting
     await act(async () => { window.location.hash = '#/home'; });
-    await screen.findByRole('link', { name: 'Back to the meeting' });
+    await waitFor(() => expect(window.location.hash).toBe(`#/meeting/${ID_2}`));
+    expect(await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Back to your notes' })).not.toBeInTheDocument();
+    expect(screen.queryByText(NOTES.summary)).not.toBeInTheDocument();
   });
 
   test('a participant of the first sees no owner name or "ended" state from it in the second', async () => {
@@ -132,8 +134,9 @@ describe('a second meeting after a first', () => {
 
     await leaveMeeting(sdk);
     await waitFor(() => expect(window.location.hash).toBe('#/home'));
+    // Home, in the second meeting, leads to that meeting's screen by itself
     await joinMeeting(sdk, MEETING_2);
-    await userEvent.click(await screen.findByRole('link', { name: 'Back to the meeting' }));
+    await waitFor(() => expect(window.location.hash).toBe(`#/meeting/${ID_2}`));
 
     expect(await screen.findByRole('heading', { name: 'Arlo isn\'t in this meeting yet' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Ask the host to bring Arlo in' })).toBeInTheDocument();
@@ -224,14 +227,47 @@ describe('after the meeting, the notes are one tap away from everywhere', () => 
 
   test('Home has one link, "Back to your notes", that returns to them', async () => {
     await onAfterScreen();
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
-    await waitFor(() => expect(window.location.hash).toBe('#/home'));
+    // The notes' screen has no Back; Home is reached by its address
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+    await act(async () => { window.location.hash = '#/home'; });
+    await screen.findByRole('heading', { name: 'Arlo' });
+    // Out of the meeting Home stays Home
+    expect(window.location.hash).toBe('#/home');
     expect(screen.queryByRole('link', { name: 'Back to the meeting' })).not.toBeInTheDocument();
 
     await userEvent.click(await screen.findByRole('link', { name: 'Back to your notes' }));
     expect(await screen.findByRole('button', { name: 'Copy notes' })).toBeInTheDocument();
     expect(screen.getByText(NOTES.summary)).toBeInTheDocument();
     expect(window.location.hash).toBe(`#/meeting/${ID}`);
+  });
+});
+
+describe('Home and the meeting\'s screen never send a panel back and forth', () => {
+  test('the meeting ended and the panel is still in it: Home leads to the notes, and the panel stays there', async () => {
+    await openAsOwnerWithNotes();
+    await send(serverMessage.status('rtms_stopped', { meetingEnded: true }));
+    await screen.findByRole('button', { name: 'Copy notes' });
+
+    await act(async () => { window.location.hash = '#/home'; });
+    await waitFor(() => expect(window.location.hash).toBe(`#/meeting/${ID}`));
+    expect(await screen.findByRole('button', { name: 'Copy notes' })).toBeInTheDocument();
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+    expect(window.location.hash).toBe(`#/meeting/${ID}`);
+    expect(screen.getByText(NOTES.summary)).toBeInTheDocument();
+  });
+
+  test('out of a meeting with nothing held: the meeting\'s address leads Home, and the panel stays there', async () => {
+    const { sdk } = await openArlo();
+    await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' });
+    await leaveMeeting(sdk);
+    await waitFor(() => expect(window.location.hash).toBe('#/home'));
+    await screen.findByRole('heading', { name: 'Arlo' });
+
+    await act(async () => { window.location.hash = `#/meeting/${ID}`; });
+    await waitFor(() => expect(window.location.hash).toBe('#/home'));
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+    expect(window.location.hash).toBe('#/home');
+    expect(screen.getByText('Open Arlo from a Zoom meeting to bring it in.')).toBeInTheDocument();
   });
 });
 
