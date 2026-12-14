@@ -20,6 +20,7 @@ const { setRestoreCookie, clearRestoreCookie } = require('../services/sessionRes
 const { forgetGithubUser } = require('../services/connectors/githubConnections');
 const { forgetZoomUser } = require('../services/connectors');
 const { getAiProvider } = require('../services/aiProvider');
+const { MODE_LIST } = require('../services/modes');
 const { logScopes } = require('../lib/scopeLog');
 
 const router = express.Router();
@@ -576,6 +577,10 @@ router.get('/settings', optionalAuth, (req, res) => {
       // Asked of the one place that decides it (services/aiProvider.js).
       // For everyone: nothing secret, and never anything of the key
       ai: { provider: getAiProvider().providerFor('notes') },
+      // The kinds of meeting to choose from (services/modes), in demo mode
+      // only: ids and labels, the deployment's own fixed words. For everyone,
+      // so the home page can offer them before there is a meeting
+      ...(config.demoMode === true && { modes: MODE_LIST }),
     },
     privacyNotice: [
       PRIVACY_NOTICE,

@@ -651,6 +651,110 @@
 }
 
 /* The owner's "who can ask" setting: one quiet line under the ask input */
+/* The owner's notes screen: the kind of meeting, with "Change" */
+/* A kind of meeting with an example record: the notes and the record as two tabs */
+.arlo-tabs,
+.arlo-tabs-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.arlo-tabs {
+  gap: 12px;
+}
+
+.arlo-tabs-panel[hidden] {
+  display: none;
+}
+
+.arlo-tabs-list {
+  display: flex;
+  gap: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.arlo-tab {
+  padding: 6px 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.arlo-tab[aria-selected='true'] {
+  border-bottom-color: var(--foreground);
+  color: var(--foreground);
+}
+
+.arlo-tab:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* The example record of the meeting's kind (components/arlo/ModeRecord.jsx) */
+.arlo-record {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.arlo-record-title {
+  font-family: var(--font-serif);
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.arlo-record-facts,
+.arlo-record-notice {
+  color: var(--muted-foreground);
+}
+
+.arlo-record-notice {
+  font-size: 0.75rem;
+}
+
+.arlo-record-block {
+  margin-top: 16px;
+}
+
+.arlo-record-row {
+  display: flex;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.arlo-record-row:last-child {
+  border-bottom: 0;
+}
+
+.arlo-record-row dt {
+  flex: 0 0 34%;
+  color: var(--muted-foreground);
+}
+
+.arlo-record-row dd {
+  flex: 1;
+  margin: 0;
+}
+
+.arlo-record-lines,
+.arlo-record-alerts {
+  padding-left: 18px;
+}
+
+.arlo-record-alerts {
+  padding: 6px 10px 6px 26px;
+  border-left: 3px solid var(--color-warning);
+}
+
 .arlo-who-can-ask {
   display: flex;
   align-items: center;

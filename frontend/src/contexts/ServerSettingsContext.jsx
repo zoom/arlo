@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
 import { useAuth } from './AuthContext';
+import { readModeList } from '../lib/modes';
 
 const ServerSettingsContext = createContext();
 
@@ -65,6 +66,8 @@ export function ServerSettingsProvider({ children }) {
     autoStartAvailable: settings.features?.autoStart === true,
     // The deployment offers "Take notes yourself" (a second stream in one meeting)
     ownStreamAvailable: settings.features?.ownStream === true,
+    // The kinds of meeting to choose from (demo mode only): [] when the server names none
+    modes: settings.demoMode === true ? readModeList(settings.features?.modes) : [],
   }), [settings]);
 
   return (

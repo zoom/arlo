@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Tabs } from '@base-ui/react';
 import StatusLine from './StatusLine';
 import SpokenFailure from './SpokenFailure';
 import NotesDocument from './NotesDocument';
@@ -10,6 +11,8 @@ import ZoomMeetingsResult from './ZoomMeetingsResult';
 import PostNotesToChat from './PostNotesToChat';
 import ShareNotes from './ShareNotes';
 import OpenNotesForEveryone from './OpenNotesForEveryone';
+import ModeRecord from './ModeRecord';
+import { recordFor } from '../../modes/records';
 import Button from '../ui/Button';
 
 /**
@@ -34,6 +37,12 @@ import Button from '../ui/Button';
  * `spokenFailure`: a request said aloud that Arlo just could not do; said
  * under the status line for a moment, with what Arlo heard. On this screen
  * only: it is the owner's own, and no other page shows it.
+ * `mode`: in demo mode, the kind of meeting (chosen on the home page, on
+ * "Bring Arlo in" or in Settings; this screen has no picker).
+ * A kind other than general also has an example record (a patient, an
+ * account, a matter, a candidate, a customer; modes/records/): the notes then
+ * sit under two tabs, "Notes" and the record's own, for that person only.
+ * The screen opens on the notes, and a change of kind returns to them.
  */
 /**
  * The owner's ways of giving the notes to the meeting, behind one "Share"
@@ -68,8 +77,20 @@ function ShareControls({ notes, notesShared, onShareNotesChange }) {
 export default function LiveNotes({
   notes, present, paused, myStreamPaused, myStreamLive, canControl, recordPath,
   notesShared = false, onShareNotesChange, thinking = false, thinkingStep = null, thinkingChannel = null,
-  spokenFailure = null,
+  spokenFailure = null, mode = null,
 }) {
+  const record = canControl ? recordFor(mode) : null;
+  const [tab, setTab] = useState('notes');
+  // Another kind of meeting is another record: back to the notes
+  useEffect(() => {
+    setTab('notes');
+  }, [mode]);
+  const notesPane = (
+    <div className="arlo-scroll">
+      {/* What Arlo was asked and did is in the meeting record, not under the notes */}
+      <NotesDocument notes={notes} listening={present} />
+    </div>
+  );
   return (
     <div className="arlo-screen">
       <h1 className="arlo-sr-only" tabIndex={-1} data-arlo-focus>Your notes</h1>
@@ -84,10 +105,20 @@ export default function LiveNotes({
         thinkingChannel={thinkingChannel}
       />
       <SpokenFailure failure={spokenFailure} />
-      <div className="arlo-scroll">
-        {/* What Arlo was asked and did is in the meeting record, not under the notes */}
-        <NotesDocument notes={notes} listening={present} />
-      </div>
+      {record ? (
+        <Tabs.Root className="arlo-tabs" value={tab} onValueChange={setTab}>
+          <Tabs.List className="arlo-tabs-list">
+            <Tabs.Tab className="arlo-tab" value="notes">Notes</Tabs.Tab>
+            <Tabs.Tab className="arlo-tab" value="record">{record.tab}</Tabs.Tab>
+          </Tabs.List>
+          <Tabs.Panel className="arlo-tabs-panel" value="notes">{notesPane}</Tabs.Panel>
+          <Tabs.Panel className="arlo-tabs-panel" value="record">
+            <div className="arlo-scroll">
+              <ModeRecord record={record} />
+            </div>
+          </Tabs.Panel>
+        </Tabs.Root>
+      ) : notesPane}
       <div className="arlo-notes-actions">
         <Link className="arlo-link" to={recordPath}>Meeting record</Link>
         {canControl && (

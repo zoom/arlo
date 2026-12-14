@@ -1,11 +1,13 @@
+import { useSyncExternalStore } from 'react';
+import { MODE_ID } from './modes';
+
 /**
  * The kind of meeting (a mode's id) last chosen on this device, so the next
- * meeting starts with it preselected. An id only: nothing of a meeting. A
- * value that is not shaped like an id reads as none, and storage that fails
- * is no storage.
+ * meeting starts with it. An id only: nothing of a meeting. A value that is
+ * not shaped like an id reads as none, and storage that fails is no storage.
  */
 const KEY = 'arlo-mode';
-const MODE_ID = /^[a-z]{1,20}$/;
+const listeners = new Set();
 
 export function savedMode() {
   try {
@@ -23,4 +25,13 @@ export function rememberMode(id) {
   } catch {
     // Not remembered: the next meeting starts as a general one
   }
+  listeners.forEach((listener) => listener());
 }
+
+const subscribe = (listener) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+
+/** The saved choice, read again whenever one is remembered anywhere in the panel. */
+export const useSavedMode = () => useSyncExternalStore(subscribe, savedMode, () => null);

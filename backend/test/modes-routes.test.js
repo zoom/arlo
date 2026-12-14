@@ -154,3 +154,9 @@ test('the change is logged as one line with the mode\'s id and nothing of the me
   const text = printed.text();
   for (const never of ['Ana', 'Friday', 'exports', 'Clinical']) assert.equal(text.includes(never), false, never);
 });
+
+test('the public settings name the six modes, signed in or not, and nothing else of them', async () => {
+  const body = await (await fetch(`${srv.base}/api/auth/settings`)).json();
+  assert.deepEqual(body.features.modes, LIST);
+  assert.equal(body.demoMode, true);
+});

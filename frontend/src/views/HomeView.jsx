@@ -23,6 +23,7 @@ import { useMeeting } from '../contexts/MeetingContext';
 import { useArlo } from '../contexts/ArloContext';
 import { useVertical } from '../contexts/VerticalContext';
 import { useServerSettings } from '../contexts/ServerSettingsContext';
+import useExperience from '../hooks/useExperience';
 import { useZoomSdk } from '../contexts/ZoomSdkContext';
 import Card from '../components/ui/Card';
 import Badge from '../components/ui/Badge';
@@ -143,17 +144,24 @@ export default function HomeView() {
 /**
  * Home in demo mode: what Arlo is here, and the one way to use it. No list,
  * no search, no ask input. Inside a meeting, one link back to the Arlo screen.
+ * Where the deployment offers experiences (kinds of meeting), the one chosen
+ * is named, and the logo in the header switches it.
  */
 function DemoHome() {
   const { meetingId } = useMeeting();
   const { afterNotesMeetingId } = useArlo();
   const { runningContext } = useZoomSdk();
   const inMeeting = runningContext === 'inMeeting' && Boolean(meetingId);
+  // The experience Arlo is set up for, switched with the logo above (components/AppShell.jsx)
+  const { label: experienceLabel } = useExperience();
 
   return (
     <div className="home-view home-demo">
       <h1 className="text-serif text-2xl">Arlo</h1>
       <p className="text-sans text-sm text-muted">Demo mode: meetings and notes are not stored.</p>
+      {experienceLabel !== null && (
+        <p className="text-sans text-sm">Experience: {experienceLabel}. Click the Arlo icon to switch.</p>
+      )}
       {inMeeting ? (
         <Link className="home-demo-link text-sans text-sm" to={`/meeting/${encodeURIComponent(meetingId)}`}>
           Back to the meeting

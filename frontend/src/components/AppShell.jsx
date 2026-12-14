@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useId, useState } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, Settings } from 'lucide-react';
 import { useArlo } from '../contexts/ArloContext';
@@ -9,6 +9,9 @@ import Button from './ui/Button';
 import LiveMeetingBanner from './LiveMeetingBanner';
 import ApprovalHost from './arlo/ApprovalHost';
 import UnsureNotice from './arlo/UnsureNotice';
+import ModeChoice from './arlo/ModeChoice';
+import useExperience from '../hooks/useExperience';
+import { useToast } from '../contexts/ToastContext';
 import './AppShell.css';
 
 export default function AppShell() {
@@ -25,10 +28,32 @@ export default function AppShell() {
   // Show back arrow on sub-pages (not /home)
   const showBack = location.pathname !== '/home' && location.pathname !== '/';
 
-  // The logo goes home
+  // In demo mode the logo on the home page switches the experience (the kind
+  // of meeting Arlo is set up for): it opens the choices under the header.
+  // Where the deployment offers none, the logo goes home as it always did
+  const experience = useExperience();
+  const { addToast } = useToast();
+  const [switching, setSwitching] = useState(false);
+  const [savingExperience, setSavingExperience] = useState(false);
+  const switcherId = useId();
+  const canSwitch = experience.modes.length > 0;
   const handleLogoClick = useCallback(() => {
-    navigate('/home');
-  }, [navigate]);
+    if (canSwitch) setSwitching((was) => !was);
+    else navigate('/home');
+  }, [canSwitch, navigate]);
+  // Closed when the page changes: it belongs to the home page's header
+  useEffect(() => { setSwitching(false); }, [location.pathname]);
+  const chooseExperience = async (id) => {
+    if (savingExperience) return;
+    setSavingExperience(true);
+    try {
+      const taken = await experience.choose(id);
+      if (taken) setSwitching(false);
+      else addToast('Couldn\'t switch the experience. Try again.', 'error');
+    } finally {
+      setSavingExperience(false);
+    }
+  };
 
   const handleBack = useCallback(() => {
     // From the meeting record, back is the meeting screen
@@ -69,8 +94,9 @@ export default function AppShell() {
               className="header-brand"
               onClick={handleLogoClick}
               title="Switch experience"
+              {...(canSwitch && { 'aria-label': 'Switch experience', 'aria-expanded': switching, 'aria-controls': switcherId })}
             >
-              <ArloLogo size={20} />
+              <ArloLogo size={20} mode={experience.current} />
             </button>
           )}
         </div>
@@ -81,6 +107,18 @@ export default function AppShell() {
           </Button>
         </div>
       </header>
+      )}
+
+      {!shared && !showBack && canSwitch && switching && (
+        <div className="experience-switcher" id={switcherId}>
+          <ModeChoice
+            label="Experience"
+            value={experience.current}
+            modes={experience.modes}
+            disabled={savingExperience}
+            onChange={chooseExperience}
+          />
+        </div>
       )}
 
       {!shared && <LiveMeetingBanner />}

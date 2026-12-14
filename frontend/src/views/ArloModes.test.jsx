@@ -104,7 +104,7 @@ const goToSettings = async () => {
 const zoomDeployment = { '/api/auth/settings': () => json({ demoMode: true, features: { autoStart: true, ownStream: true, ai: { provider: 'zoom' } } }) };
 
 describe('choosing the kind of meeting', () => {
-  test('on a deployment without modes there is no picker, before or after Arlo is brought in', async () => {
+  test('on a deployment without modes there is no picker anywhere', async () => {
     await open({ state: ARLO_ABSENT });
     await screen.findByRole('button', { name: 'Bring Arlo into this meeting' });
     expect(picker()).not.toBeInTheDocument();
@@ -115,21 +115,18 @@ describe('choosing the kind of meeting', () => {
     expect(picker()).not.toBeInTheDocument();
   });
 
-  test('the host picks a kind before bringing Arlo in, and it is saved once they are the owner', async () => {
+  test('"Bring Arlo in" has no picker; the experience chosen on this device is saved once they are the owner', async () => {
+    localStorage.setItem('arlo-mode', 'sales');
     const { fetchMock } = await open({
       state: HOST_BEFORE,
       routes: { [`PUT ${arloPath('settings')}`]: ({ body }) => json({ ...ARLO_ABSENT, ...OWNER_WITH_MODES, ...body }) },
     });
     await screen.findByRole('button', { name: 'Bring Arlo into this meeting' });
-    expect(within(picker()).getAllByRole('radio').map((one) => one.closest('label').textContent)).toEqual(MODES.map((one) => one.label));
-    expect(checked()).toEqual(['General meeting']);
-
-    await userEvent.click(within(picker()).getByRole('radio', { name: 'Sales call' }));
-    expect(checked()).toEqual(['Sales call']);
-    expect(localStorage.getItem('arlo-mode')).toBe('sales');
-    expect(settingsBodies(fetchMock)).toEqual([]); // nothing is sent before the click, and nobody but an owner may set it
+    expect(picker()).not.toBeInTheDocument();
+    expect(screen.queryByText('Sales call')).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Bring Arlo into this meeting' }));
+    expect(settingsBodies(fetchMock)).toEqual([]); // nobody but an owner may set it
     await send(serverMessage.status('rtms_started'));
     await send(serverMessage.arloState(OWNER_WITH_MODES));
     await waitFor(() => expect(settingsBodies(fetchMock)).toEqual([{ mode: 'sales' }]));
@@ -137,37 +134,25 @@ describe('choosing the kind of meeting', () => {
     expect(settingsBodies(fetchMock)).toEqual([{ mode: 'sales' }]);
   });
 
-  test('a general meeting sends nothing', async () => {
-    const { fetchMock } = await open({ state: HOST_BEFORE });
-    await userEvent.click(await screen.findByRole('button', { name: 'Bring Arlo into this meeting' }));
-    await send(serverMessage.status('rtms_started'));
-    await send(serverMessage.arloState(OWNER_WITH_MODES));
-    await screen.findByText('Arlo is in the meeting');
-    expect(settingsBodies(fetchMock)).toEqual([]);
-  });
-
-  test('the last choice on this device is preselected, when the deployment still offers it', async () => {
-    localStorage.setItem('arlo-mode', 'legal');
-    const first = await open({ state: HOST_BEFORE });
-    await screen.findByRole('button', { name: 'Bring Arlo into this meeting' });
-    expect(checked()).toEqual(['Legal meeting']);
-    first.unmount();
-    resetHarness();
-
-    for (const stored of ['nonsense', '<b>', 'recruiting']) {
-      localStorage.setItem('arlo-mode', stored);
-      const again = await open({ state: HOST_BEFORE });
-      await screen.findByRole('button', { name: 'Bring Arlo into this meeting' });
-      expect(checked()).toEqual(['General meeting']);
-      again.unmount();
+  test('a general meeting sends nothing, and neither does a stored choice the deployment does not offer', async () => {
+    for (const stored of [null, 'general', 'nonsense', '<b>', 'recruiting']) {
+      if (stored === null) localStorage.removeItem('arlo-mode');
+      else localStorage.setItem('arlo-mode', stored);
+      const one = await open({ state: HOST_BEFORE });
+      await userEvent.click(await screen.findByRole('button', { name: 'Bring Arlo into this meeting' }));
+      await send(serverMessage.status('rtms_started'));
+      await send(serverMessage.arloState(OWNER_WITH_MODES));
+      await screen.findByText('Arlo is in the meeting');
+      expect(settingsBodies(one.fetchMock)).toEqual([]);
+      one.unmount();
       resetHarness();
     }
   });
 
   test('a choice that could not be saved is said', async () => {
+    localStorage.setItem('arlo-mode', 'interviewing');
     await open({ state: HOST_BEFORE, routes: { [`PUT ${arloPath('settings')}`]: () => json({ error: 'x' }, 500) } });
-    await userEvent.click(within(await screen.findByRole('radiogroup', { name: 'Kind of meeting' })).getByRole('radio', { name: 'Interview' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Bring Arlo into this meeting' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Bring Arlo into this meeting' }));
     await send(serverMessage.status('rtms_started'));
     await send(serverMessage.arloState(OWNER_WITH_MODES));
     expect(await screen.findByText('Couldn\'t set the kind of meeting. Try again in Settings.')).toBeInTheDocument();
@@ -256,4 +241,179 @@ describe('choosing the kind of meeting', () => {
     await goToSettings();
     expect(picker()).not.toBeInTheDocument();
   });
+
+  test('the notes screen has no picker: the kind is changed at home or in Settings', async () => {
+    await open({ state: { ...OWNER_WITH_MODES, mode: 'interviewing' } });
+    await screen.findByText('Arlo is in the meeting');
+    expect(picker()).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Change/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('Interview')).not.toBeInTheDocument();
+  });
 });
+
+describe('the example record of a kind of meeting', () => {
+  const IN = (mode) => ({ ...OWNER_WITH_MODES, mode });
+
+  test('an owner in a clinical visit has two tabs: the notes first, and the example patient', async () => {
+    const { fetchMock } = await open({ state: IN('healthcare'), notes: SALES });
+    expect((await screen.findAllByRole('tab')).map((one) => one.textContent)).toEqual(['Notes', 'Patient']);
+    expect(screen.getByRole('tab', { name: 'Notes' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('article', { name: 'Notes' })).toBeInTheDocument();
+    const requests = fetchMock.mock.calls.length;
+    await userEvent.click(screen.getByRole('tab', { name: 'Patient' }));
+    const record = await screen.findByRole('article', { name: 'Patient' });
+    expect(within(record).getByRole('heading', { level: 2 })).toHaveTextContent('Robert Martinez');
+    expect(within(record).getByText('Example record. Nothing here is real.')).toBeInTheDocument();
+    expect(within(record).getAllByRole('heading', { level: 3 }).map((one) => one.textContent)).toEqual(['Alerts', 'Medications', 'Past visits', 'Recent labs']);
+    expect(record.querySelector('a, button, input')).toBeNull();
+    expect(fetchMock.mock.calls.length).toBe(requests);
+    // The input and the record link stay under either tab
+    expect(screen.getByRole('link', { name: 'Meeting record' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Notes' }));
+    expect(await screen.findByRole('article', { name: 'Notes' })).toBeInTheDocument();
+  });
+
+  test.each([
+    ['sales', 'Account', 'Acme Corporation'],
+    ['legal', 'Matter', 'Thompson v. Nexus Technologies'],
+    ['interviewing', 'Candidate', 'Maya Okafor'],
+    ['support', 'Customer', 'DataFlow Inc'],
+  ])('%s has its own record', async (mode, tab, title) => {
+    await open({ state: IN(mode) });
+    await userEvent.click(await screen.findByRole('tab', { name: tab }));
+    const record = await screen.findByRole('article', { name: tab });
+    expect(within(record).getByRole('heading', { level: 2 })).toHaveTextContent(title);
+    expect(within(record).getByText('Example record. Nothing here is real.')).toBeInTheDocument();
+  });
+
+  test('a change of kind brings another record and returns to the notes; general has no tabs', async () => {
+    await open({ state: IN('sales'), notes: SALES });
+    await userEvent.click(await screen.findByRole('tab', { name: 'Account' }));
+    await screen.findByRole('article', { name: 'Account' });
+    await send(serverMessage.arloState(IN('legal')));
+    await waitFor(() => expect(screen.getAllByRole('tab').map((one) => one.textContent)).toEqual(['Notes', 'Matter']));
+    expect(screen.getByRole('tab', { name: 'Notes' })).toHaveAttribute('aria-selected', 'true');
+    await send(serverMessage.arloState(IN('general')));
+    await waitFor(() => expect(screen.queryByRole('tab')).not.toBeInTheDocument());
+    expect(screen.getByRole('article', { name: 'Notes' })).toBeInTheDocument();
+  });
+
+  test('without modes, or for someone reading shared notes, there is no record', async () => {
+    const plain = await open({ state: OWNER });
+    await screen.findByText('Arlo is in the meeting');
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    plain.unmount();
+    resetHarness();
+    await open({
+      sdk: createZoomSdk({ role: 'attendee', screenName: 'Ben' }), guest: true,
+      state: { ...ANA_BROUGHT_ARLO, notesShared: true, mode: 'healthcare', modes: MODES }, notes: SALES,
+    });
+    await screen.findByRole('article', { name: 'Notes' });
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    expect(screen.queryByText('Robert Martinez')).not.toBeInTheDocument();
+  });
+});
+
+describe('the experience switcher on the demo home page', () => {
+  const withModes = { '/api/auth/settings': () => json({ demoMode: true, features: { autoStart: true, ownStream: true, modes: MODES } }) };
+  const goHome = async () => {
+    await act(async () => { window.location.hash = '#/home'; });
+    await screen.findByRole('heading', { name: 'Arlo' });
+  };
+  const logo = () => screen.getByTitle('Switch experience');
+  const switcher = () => screen.queryByRole('radiogroup', { name: 'Experience' });
+  const chosen = () => within(switcher()).getAllByRole('radio').filter((one) => one.checked).map((one) => one.closest('label').textContent);
+
+  test('the logo opens the six experiences; a choice is remembered, named on the page and closes the list', async () => {
+    const { fetchMock } = await open({ state: ARLO_ABSENT, routes: withModes });
+    await goHome();
+    expect(await screen.findByText('Experience: General meeting. Click the Arlo icon to switch.')).toBeInTheDocument();
+    expect(switcher()).not.toBeInTheDocument();
+    expect(logo()).toHaveAttribute('aria-expanded', 'false');
+
+    await userEvent.click(logo());
+    expect(logo()).toHaveAttribute('aria-expanded', 'true');
+    expect(within(switcher()).getAllByRole('radio').map((one) => one.closest('label').textContent)).toEqual(MODES.map((one) => one.label));
+    expect(chosen()).toEqual(['General meeting']);
+
+    await userEvent.click(within(switcher()).getByRole('radio', { name: 'Sales call' }));
+    await waitFor(() => expect(switcher()).not.toBeInTheDocument());
+    expect(screen.getByText('Experience: Sales call. Click the Arlo icon to switch.')).toBeInTheDocument();
+    expect(localStorage.getItem('arlo-mode')).toBe('sales');
+    // Not an owner of anything: nothing is sent to the server
+    expect(settingsBodies(fetchMock)).toEqual([]);
+  });
+
+  test('Arlo brought in without the first screen takes the experience chosen on this device, once', async () => {
+    localStorage.setItem('arlo-mode', 'support');
+    let current = { ...ARLO_ABSENT, ...OWNER_WITH_MODES };
+    const { fetchMock } = await open({
+      state: OWNER_WITH_MODES,
+      routes: { ...withModes, [`PUT ${arloPath('settings')}`]: ({ body }) => { current = { ...current, ...body }; return json(current); } },
+    });
+    await screen.findByText('Arlo is in the meeting');
+    await waitFor(() => expect(settingsBodies(fetchMock)).toEqual([{ mode: 'support' }]));
+    await send(serverMessage.arloState({ ...OWNER_WITH_MODES, mode: 'support' })); // the server tells every panel
+    expect(await screen.findByRole('tab', { name: 'Customer' })).toBeInTheDocument();
+    // The meeting goes back to general (in Settings): the device's choice is not applied a second time
+    await send(serverMessage.arloState({ ...OWNER_WITH_MODES, mode: 'general' }));
+    await waitFor(() => expect(screen.queryByRole('tab')).not.toBeInTheDocument());
+    expect(settingsBodies(fetchMock)).toEqual([{ mode: 'support' }]);
+  });
+
+  test('a meeting that already has another kind is left as it is', async () => {
+    localStorage.setItem('arlo-mode', 'support');
+    const { fetchMock } = await open({ state: { ...OWNER_WITH_MODES, mode: 'legal' }, routes: withModes });
+    await screen.findByText('Arlo is in the meeting');
+    expect(await screen.findByRole('tab', { name: 'Matter' })).toBeInTheDocument();
+    expect(settingsBodies(fetchMock)).toEqual([]);
+  });
+
+  test('an owner in a meeting switches the meeting too; a refusal says so and changes nothing', async () => {
+    let fail = false;
+    let current = { ...ARLO_ABSENT, ...OWNER_WITH_MODES };
+    const { fetchMock } = await open({
+      state: OWNER_WITH_MODES,
+      routes: {
+        ...withModes,
+        [`PUT ${arloPath('settings')}`]: ({ body }) => {
+          if (fail) return json({ error: 'x' }, 500);
+          current = { ...current, ...body };
+          return json(current);
+        },
+      },
+    });
+    await screen.findByText('Arlo is in the meeting');
+    await goHome();
+    await userEvent.click(logo());
+    await userEvent.click(within(switcher()).getByRole('radio', { name: 'Clinical visit' }));
+    await waitFor(() => expect(settingsBodies(fetchMock)).toEqual([{ mode: 'healthcare' }]));
+    expect(await screen.findByText('Experience: Clinical visit. Click the Arlo icon to switch.')).toBeInTheDocument();
+
+    fail = true;
+    await userEvent.click(logo());
+    await userEvent.click(within(switcher()).getByRole('radio', { name: 'Legal meeting' }));
+    expect(await screen.findByText('Couldn\'t switch the experience. Try again.')).toBeInTheDocument();
+    expect(chosen()).toEqual(['Clinical visit']);
+    expect(localStorage.getItem('arlo-mode')).toBe('healthcare');
+  });
+
+  test('without modes from the server the logo goes home as before and the page names no experience', async () => {
+    for (const settings of [
+      { demoMode: true, features: { autoStart: true, ownStream: true } },
+      { demoMode: false, features: { modes: MODES } },
+      { demoMode: true, features: { modes: [{ id: '<b>', label: 'x' }] } },
+    ]) {
+      const one = await open({ state: ARLO_ABSENT, routes: { '/api/auth/settings': () => json(settings) } });
+      await act(async () => { window.location.hash = '#/home'; });
+      await waitFor(() => expect(screen.getByTitle('Switch experience')).toBeInTheDocument());
+      expect(logo()).not.toHaveAttribute('aria-expanded');
+      await userEvent.click(logo());
+      expect(switcher()).not.toBeInTheDocument();
+      expect(screen.queryByText(/Click the Arlo icon to switch/)).not.toBeInTheDocument();
+      one.unmount();
+      resetHarness();
+    }
+  });
+});
+

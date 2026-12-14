@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useRef, useCallback, useEff
 import { useMeeting } from './MeetingContext';
 import { useAuth } from './AuthContext';
 import { cleanNotes, NOTES_WRITERS } from '../lib/notesText';
+import { MODE_ID, readModeList } from '../lib/modes';
 import { readMeetingMessage } from '../lib/meetingMessage';
 import { usableName } from '../lib/ownerName';
 import { identityReport } from '../lib/arloIdentity';
@@ -219,27 +220,13 @@ const ASK_MESSAGES = {
   failed: 'Arlo could not answer right now.',
 };
 
-const MODE_ID = /^[a-z]{1,20}$/;
-const MAX_MODES = 12;
-const MAX_MODE_LABEL_CHARS = 40;
-
 /**
  * The kinds of meeting the server offers (demo mode only) and, for an owner,
- * this meeting's own: { mode, modes }. Ids and labels are the server's fixed
- * words, rebuilt here. A list with anything in it that is not a mode is no
- * list: { mode: null, modes: [] }. `mode` is null for anyone but an owner, and
- * when it is not one of the list.
+ * this meeting's own: { mode, modes }. `mode` is null for anyone but an
+ * owner, and when it is not one of the list (lib/modes.js reads the list).
  */
 function readModes(data) {
-  const none = { mode: null, modes: [] };
-  if (!Array.isArray(data.modes) || data.modes.length === 0 || data.modes.length > MAX_MODES) return none;
-  const modes = [];
-  for (const one of data.modes) {
-    if (one === null || typeof one !== 'object' || typeof one.id !== 'string' || !MODE_ID.test(one.id)) return none;
-    if (typeof one.label !== 'string' || one.label.trim().length === 0 || one.label.length > MAX_MODE_LABEL_CHARS) return none;
-    if (modes.some((mode) => mode.id === one.id)) return none;
-    modes.push({ id: one.id, label: one.label.trim() });
-  }
+  const modes = readModeList(data.modes);
   const mode = data.role === 'owner' && modes.some((one) => one.id === data.mode) ? data.mode : null;
   return { mode, modes };
 }
