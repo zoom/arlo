@@ -12,7 +12,10 @@
  * sharing stops (from then on sendNotesUpdated() reaches owners only). Turned
  * on, the notes so far go to everyone who may now see them, the requests for
  * them that were still open are answered, and the notes engine looks again:
- * a participant's panel may be the reader it was waiting for.
+ * a participant's panel may be the reader it was waiting for. When its last
+ * run failed, the engine then also says again that the notes are behind
+ * (`notes.status`), after the stored notes: a panel takes `notes.updated` as
+ * "the notes are current", and these were not written again.
  */
 const { getMeetingStore } = require('../storage');
 const { getArloPresence } = require('./arloPresence');
@@ -34,6 +37,7 @@ function shareNotes(meetingId, userId, value) {
   for (const approval of approvals.listOpen(meetingId)) {
     if (approval.kind === 'share_notes') approvals.answer(meetingId, approval.id, { byUserId: userId, approve: true, done: true });
   }
+  // After the notes above, never before: it also repeats "the notes are behind"
   getNotesEngine().ownerPanelConnected(meetingId);
   return outcome;
 }

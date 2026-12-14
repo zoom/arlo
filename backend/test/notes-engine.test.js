@@ -591,3 +591,60 @@ test('a status that cannot be sent does not stop the engine', async () => {
   await tick();
   assert.equal(t.engine.stalled(M), true);
 });
+
+test('a run with no writer marks the notes as behind and tells the readers', async () => {
+  const statuses = [];
+  const t = setup({
+    writerFor: () => null,
+    sendStatus: (meetingId, ownerUserIds, stalled) => statuses.push({ meetingId, ownerUserIds, stalled }),
+  });
+  t.sayMany(5);
+  await tick();
+  assert.equal(t.calls.length, 0);
+  assert.equal(t.engine.stalled(M), true);
+  assert.deepEqual(statuses, [{ meetingId: M, ownerUserIds: ['u-ana'], stalled: true }]);
+  assert.deepEqual(t.logged, ['Live notes were not updated (no_writer); the notes so far are kept']);
+  assert.equal(t.store.getNotes(M), null);
+});
+
+test('a panel that connects while the notes are behind is told so again, and only then', async () => {
+  const statuses = [];
+  const t = setup({ sendStatus: (meetingId, ownerUserIds, stalled) => statuses.push({ meetingId, ownerUserIds, stalled }) });
+  // nothing behind: a panel connecting is told nothing
+  t.sayMany(5);
+  await tick();
+  t.engine.ownerPanelConnected(M);
+  assert.deepEqual(statuses, []);
+
+  t.model.answer = () => { throw Object.assign(new Error('x'), { code: 'timeout' }); };
+  t.say();
+  await t.advance(INTERVAL);
+  assert.equal(t.engine.stalled(M), true);
+  assert.equal(statuses.length, 1);
+  // the one message may have been missed: a panel that connects now gets it
+  t.engine.ownerPanelConnected(M);
+  t.engine.ownerPanelConnected('UNKNOWN==');
+  assert.deepEqual(statuses[1], { meetingId: M, ownerUserIds: ['u-ana'], stalled: true });
+  assert.equal(statuses.length, 2);
+  assert.equal(t.calls.length, 2); // and no run was started early for it
+
+  // current again: a panel connecting is told nothing
+  t.model.answer = () => good();
+  await t.advance(INTERVAL);
+  assert.equal(t.engine.stalled(M), false);
+  t.engine.ownerPanelConnected(M);
+  assert.equal(statuses.length, 2);
+});
+
+test('a panel connecting while the notes are behind never fails because the status cannot be sent', async () => {
+  const t = setup({ sendStatus: () => { throw new Error('socket gone'); } });
+  t.model.answer = () => { throw new Error('x'); };
+  t.sayMany(5);
+  await tick();
+  assert.equal(t.engine.stalled(M), true);
+  assert.doesNotThrow(() => t.engine.ownerPanelConnected(M));
+  // the engine goes on: the next run is still due
+  t.model.answer = () => good();
+  await t.advance(INTERVAL);
+  assert.equal(t.engine.stalled(M), false);
+});

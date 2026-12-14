@@ -298,14 +298,19 @@ function createNotesEngine({
     }, Math.max(delayMs, 1));
   }
 
-  /** The last run failed: say so once to the people who read the notes. Never throws. */
-  function markStalled(meetingId, state) {
-    state.stalled = true;
+  /** Tell the people who read the notes that they are behind. Never throws. */
+  function sayStalled(meetingId) {
     try {
       sendStatus(meetingId, ownersOf(meetingId), true);
     } catch {
       // A panel that missed it reads it with the notes (GET …/arlo/notes)
     }
+  }
+
+  /** The last run failed: say so to the people who read the notes. Never throws. */
+  function markStalled(meetingId, state) {
+    state.stalled = true;
+    sayStalled(meetingId);
   }
 
   /**
@@ -444,10 +449,15 @@ function createNotesEngine({
    * A panel connected or subscribed to this meeting, or the notes became
    * shared: there may be a reader now. If lines are waiting for one, a run
    * follows as soon as one is due.
+   * While the notes are behind (the last run failed), the readers are told so
+   * again: a panel that connects now missed the one message, and one that was
+   * just sent the stored notes because they became shared (notesSharing.js
+   * sends them before it calls this) would take them as current.
    * Starts nothing for a meeting without stored lines. Never throws.
    */
   function ownerPanelConnected(meetingId) {
     if (!enabled || !isMeetingId(meetingId) || !meetings.has(meetingId)) return;
+    if (meetings.get(meetingId).stalled) sayStalled(meetingId);
     try {
       consider(meetingId);
     } catch {
