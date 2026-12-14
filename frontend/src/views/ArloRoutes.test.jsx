@@ -98,7 +98,9 @@ describe('the meeting record link', () => {
     expect(window.location.hash).toBe(`#/meeting/${ID}/record`);
     expect(screen.getByText('Said in the meeting.')).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('link', { name: 'Back' }));
+    // One way back for a signed-in person: the header's
+    expect(screen.queryByRole('link', { name: 'Back' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByText('Arlo is in the meeting')).toBeInTheDocument();
     expect(window.location.hash).toBe(`#/meeting/${ID}`);
     expect(screen.queryByText('Said in the meeting.')).not.toBeInTheDocument();

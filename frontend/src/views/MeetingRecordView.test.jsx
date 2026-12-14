@@ -81,9 +81,12 @@ test('with nothing said yet, it says so', async () => {
   expect(screen.getByText('Arlo has not done anything yet.')).toBeInTheDocument();
 });
 
-test('Back returns to the meeting screen', async () => {
+test('a signed-in person has one way back, the header\'s: the record has no Back link of its own', async () => {
   await openRecord({ routes: STORED });
-  await userEvent.click(await screen.findByRole('link', { name: 'Back' }));
+  await screen.findByRole('heading', { name: 'Meeting record' });
+  expect(screen.queryByRole('link', { name: 'Back' })).not.toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: /back/i })).toHaveLength(1);
+  await userEvent.click(screen.getByRole('button', { name: 'Back' }));
   await waitFor(() => expect(window.location.hash).toBe(`#/meeting/${encodeURIComponent(MEETING)}`));
   expect(screen.queryByRole('heading', { name: 'Meeting record' })).not.toBeInTheDocument();
 });
@@ -95,6 +98,9 @@ test('a guest in the meeting can read the record, and Back stays on the guest ro
     sdk: createZoomSdk({ status: 'authenticated', role: 'attendee', screenName: 'Guest' }),
   });
   expect(await screen.findByText('March 3 works for billing.')).toBeInTheDocument();
+  // A guest's pages have no header: the link on the page is their one way back
+  expect(screen.queryByRole('button', { name: /back/i })).not.toBeInTheDocument();
+  expect(screen.getAllByRole('link', { name: 'Back' })).toHaveLength(1);
   await userEvent.click(screen.getByRole('link', { name: 'Back' }));
   await waitFor(() => expect(window.location.hash).toBe(`#/guest-meeting/${encodeURIComponent(MEETING)}`));
 });

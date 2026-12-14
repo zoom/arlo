@@ -39,8 +39,6 @@
   flex-direction: column;
   flex: 1;
   min-height: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
 }
 
 .record-list .transcript-viewport {

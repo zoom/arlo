@@ -98,7 +98,8 @@ export default function MeetingRecordView({ isGuestMode = false }) {
   return (
     <div className="arlo-view record-view">
       <div className="arlo-screen">
-        <Link className="record-back" to={backPath}>Back</Link>
+        {/* A guest's pages have no header (App.jsx): this is their way back. Everyone else has the header's arrow */}
+        {isGuestMode && <Link className="record-back" to={backPath}>Back</Link>}
         <h1 className="arlo-title">Meeting record</h1>
         {content}
       </div>

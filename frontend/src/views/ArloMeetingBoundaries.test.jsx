@@ -191,7 +191,7 @@ describe('after the meeting, the notes are one tap away from everywhere', () => 
     return result;
   }
 
-  test('"Meeting record" shows what was said, and its Back link returns to the notes', async () => {
+  test('"Meeting record" shows what was said, and the header\'s Back, the one way back, returns to the notes', async () => {
     await onAfterScreen();
     await userEvent.click(screen.getByRole('link', { name: 'Meeting record' }));
 
@@ -199,8 +199,10 @@ describe('after the meeting, the notes are one tap away from everywhere', () => 
     expect(screen.getByText('Said in the first meeting.')).toBeInTheDocument();
     expect(window.location.hash).toBe(`#/meeting/${ID}/record`);
 
-    await userEvent.click(screen.getByRole('link', { name: 'Back' }));
+    expect(screen.queryByRole('link', { name: 'Back' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByRole('button', { name: 'Copy notes' })).toBeInTheDocument();
+    expect(window.location.hash).toBe(`#/meeting/${ID}`);
     expect(screen.getByText(NOTES.summary)).toBeInTheDocument();
   });
 
