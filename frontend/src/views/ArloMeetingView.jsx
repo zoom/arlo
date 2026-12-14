@@ -362,6 +362,7 @@ export default function ArloMeetingView({ isGuestMode = false }) {
           thinkingChannel={arlo.thinkingChannel}
           spokenFailure={arlo.spokenFailure}
           mode={arloMode}
+          notesStalled={arlo.notesStalled}
         />
       );
       break;
@@ -422,6 +423,7 @@ export default function ArloMeetingView({ isGuestMode = false }) {
           requestingNotes={arlo.requestingNotes}
           notesShared={arlo.notesShared}
           notes={sharedNotes}
+          notesStalled={arlo.notesStalled}
           actions={arlo.actions}
           bringIn={{
             label: canBringArloIn(zoomRole) ? 'Bring Arlo into this meeting' : 'Ask the host to bring Arlo in',

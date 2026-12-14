@@ -36,6 +36,11 @@ import { useServerSettings } from './ServerSettingsContext';
  *   see them fetches them; the moment sharing stops, or the state says so,
  *   a non-owner's notes are dropped and later ones are not kept.
  *   `setShareNotes(true | false)` is the owner's switch.
+ *   `notesStalled`: the server said its last run to write the notes failed
+ *   (`notes.status`, or `stalled` with GET …/arlo/notes), for the same people
+ *   and no one else. Only its own `true` counts; notes that arrive end it (the
+ *   server does not say when a run succeeds again), as does no longer holding
+ *   notes, another meeting, sign-out and the meeting being over.
  *   `shareNotesForOpening()` turns it on for an owner who opens the notes for
  *   everyone (POST …/arlo/open-notes).
  * - A message for another meeting id is ignored (an owner's socket can be
@@ -362,6 +367,8 @@ export function ArloProvider({ children }) {
   const [notes, setNotes] = useState(null);
   // The notes route has answered for this meeting (an owner without notes is known then)
   const [notesAnswered, setNotesAnswered] = useState(false);
+  // The server said its last run to write the notes failed (`notes.status`, GET …/arlo/notes)
+  const [notesStalled, setNotesStalled] = useState(false);
   // The server said a stream started and has not yet sent the state that follows it
   const [awaitingState, setAwaitingState] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -465,6 +472,7 @@ export function ArloProvider({ children }) {
     setEverPresent(false);
     setNotes(null);
     setNotesAnswered(false);
+    setNotesStalled(false);
     setAwaitingState(false);
     setActions(NO_ACTIONS);
     setThinkingNow(null);
@@ -491,6 +499,7 @@ export function ArloProvider({ children }) {
     setEverPresent(false);
     setNotes(null);
     setNotesAnswered(false);
+    setNotesStalled(false);
     setAwaitingState(false);
     setActions(NO_ACTIONS);
     setThinkingNow(null);
@@ -606,6 +615,8 @@ export function ArloProvider({ children }) {
     const current = stateRef.current;
     const asOwner = current.role === 'owner' && signedInRef.current;
     if (!asOwner && current.notesShared !== true) return;
+    // Notes arrived: they are current (the server says nothing more when a run succeeds again)
+    setNotesStalled(false);
     setNotes((prev) => (
       prev && prev.throughSeqNo !== null && clean.throughSeqNo !== null && prev.throughSeqNo > clean.throughSeqNo
         ? prev
@@ -804,6 +815,11 @@ export function ArloProvider({ children }) {
         case 'notes.updated':
           applyNotes(data.notes);
           break;
+        case 'notes.status':
+          // Only the server's own `true` says the notes are behind, and only
+          // to someone who may hold the notes
+          if (mayHoldNotes(stateRef.current)) setNotesStalled(data.stalled === true);
+          break;
         case 'arlo.approval':
           addApprovals([data], { announce: true });
           break;
@@ -987,6 +1003,7 @@ export function ArloProvider({ children }) {
   useEffect(() => {
     if (!canHoldNotes) {
       setNotes(null);
+      setNotesStalled(false);
       return undefined;
     }
     if (!serverMeetingId || !accessVerified) return undefined;
@@ -996,7 +1013,11 @@ export function ArloProvider({ children }) {
         if (!cancelled && REFUSED.has(res.status)) dropRefusedNotes();
         return res.ok ? res.json() : null;
       })
-      .then((data) => { if (!cancelled && data) applyNotes(data.notes); })
+      .then((data) => {
+        if (cancelled || !data) return;
+        applyNotes(data.notes);
+        if (mayHoldNotes(stateRef.current)) setNotesStalled(data.stalled === true);
+      })
       .catch(() => {})
       .finally(() => { if (!cancelled) setNotesAnswered(true); });
     return () => { cancelled = true; };
@@ -1359,6 +1380,8 @@ export function ArloProvider({ children }) {
   // already shows nothing of the previous one
   const shown = switchingMeeting ? NOT_LOADED : state;
   const shownNotes = switchingMeeting || !canHoldNotes ? null : notes;
+  // Only for someone who may hold the notes, and not about a meeting that is over: nothing is tried again then
+  const shownNotesStalled = notesStalled && canHoldNotes && !switchingMeeting && !meetingOver;
   // Only an owner is asked, and not about a meeting that is over
   const shownApprovals = useMemo(
     () => (switchingMeeting || role !== 'owner' || meetingOver ? [] : approvals),
@@ -1395,6 +1418,7 @@ export function ArloProvider({ children }) {
     setMode,
     everPresent: everPresent && !switchingMeeting,
     notes: shownNotes,
+    notesStalled: shownNotesStalled,
     notesPending,
     awaitingState,
     meetingOver: meetingOver && !switchingMeeting,
@@ -1422,7 +1446,7 @@ export function ArloProvider({ children }) {
     spokenFailure: shownSpokenFailure,
     notUnderstood: shownNotUnderstood,
     reportSharedView,
-  }), [shownNotUnderstood, reportSharedView, shownZoomMeetingsResult, dismissZoomMeetingsResult, shownSpokenFailure, shownGithubResult, dismissGithubResult, shownZoomDocResult, dismissZoomDocResult, shownActions, thinking, thinkingStep, thinkingChannel, shown, everPresent, switchingMeeting, shownNotes, notesPending, awaitingState, meetingOver, afterNotesMeetingId, setWhoCanAsk, setShareNotes, setNotesBy, setMode, shareNotesForOpening, ask, asking,
+  }), [shownNotUnderstood, reportSharedView, shownZoomMeetingsResult, dismissZoomMeetingsResult, shownSpokenFailure, shownGithubResult, dismissGithubResult, shownZoomDocResult, dismissZoomDocResult, shownActions, thinking, thinkingStep, thinkingChannel, shown, everPresent, switchingMeeting, shownNotes, shownNotesStalled, notesPending, awaitingState, meetingOver, afterNotesMeetingId, setWhoCanAsk, setShareNotes, setNotesBy, setMode, shareNotesForOpening, ask, asking,
     shownApprovals, answerApproval, shownNotesRequest, requestNotes, requestingNotes]);
 
   return (

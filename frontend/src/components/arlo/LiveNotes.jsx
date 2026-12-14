@@ -37,6 +37,8 @@ import Button from '../ui/Button';
  * `spokenFailure`: a request said aloud that Arlo just could not do; said
  * under the status line for a moment, with what Arlo heard. On this screen
  * only: it is the owner's own, and no other page shows it.
+ * `notesStalled`: the server said its last run to write the notes failed; the
+ * notes document says so in fixed words.
  * `mode`: in demo mode, the kind of meeting (chosen on the home page, on
  * "Bring Arlo in" or in Settings; this screen has no picker).
  * A kind other than general also has an example record (a patient, an
@@ -77,7 +79,7 @@ function ShareControls({ notes, notesShared, onShareNotesChange }) {
 export default function LiveNotes({
   notes, present, paused, myStreamPaused, myStreamLive, canControl, recordPath,
   notesShared = false, onShareNotesChange, thinking = false, thinkingStep = null, thinkingChannel = null,
-  spokenFailure = null, mode = null,
+  spokenFailure = null, mode = null, notesStalled = false,
 }) {
   const record = canControl ? recordFor(mode) : null;
   const [tab, setTab] = useState('notes');
@@ -88,7 +90,7 @@ export default function LiveNotes({
   const notesPane = (
     <div className="arlo-scroll">
       {/* What Arlo was asked and did is in the meeting record, not under the notes */}
-      <NotesDocument notes={notes} listening={present} />
+      <NotesDocument notes={notes} listening={present} stalled={notesStalled} />
     </div>
   );
   return (

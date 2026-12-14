@@ -275,6 +275,8 @@ export const serverMessagesFor = (ofMeeting) => ({
     type: 'arlo.state', data: { meetingId, ...ARLO_ABSENT, ...state },
   }),
   notes: (notes, meetingId = ofMeeting) => ({ type: 'notes.updated', data: { meetingId, notes } }),
+  // The server's last run to write the notes failed (true); to the same sockets as the notes
+  notesStatus: (stalled, meetingId = ofMeeting) => ({ type: 'notes.status', data: { meetingId, stalled } }),
   // A request for the owners' approval, as only their panels are told; it runs out in a minute unless given
   // `extra`: what an 'agent_action' carries besides ({ question, primaryLabel, body, request, askerVerified, channel }),
   // or an 'agent_choice' ({ question, options: [{ id, label }], request, askerVerified, channel })
