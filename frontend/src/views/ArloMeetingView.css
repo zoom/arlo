@@ -321,6 +321,26 @@
   color: var(--muted-foreground);
 }
 
+/* What to ask, while there are no notes yet */
+.arlo-try {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.arlo-try-label {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.arlo-try-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
 /* Under the notes: the record link, and the owner's quiet actions: share with everyone, post to chat */
 .arlo-notes-actions {
   display: flex;

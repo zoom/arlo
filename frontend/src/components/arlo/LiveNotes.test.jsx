@@ -8,7 +8,7 @@ import LiveNotes from './LiveNotes';
 // Arlo gets. The parts are stand-ins; each has tests of its own.
 vi.mock('./StatusLine', () => ({ default: ({ canControl }) => <div data-testid="status-line" data-can-control={String(canControl)} /> }));
 vi.mock('./NotesDocument', () => ({ default: () => <div data-testid="notes-document" /> }));
-vi.mock('./AskArlo', () => ({ default: () => <div data-testid="ask-arlo" /> }));
+vi.mock('./AskArlo', () => ({ default: ({ suggestion }) => <div data-testid="ask-arlo" data-suggestion={suggestion?.text ?? ''} /> }));
 vi.mock('./GithubResult', () => ({ default: () => <div data-testid="github-result" /> }));
 vi.mock('./ZoomDocResult', () => ({ default: () => <div data-testid="zoom-doc-result" /> }));
 vi.mock('./ZoomMeetingsResult', () => ({ default: () => <div data-testid="zoom-meetings-result" /> }));
@@ -88,5 +88,26 @@ describe('LiveNotes', () => {
     expect(screen.queryByRole('button', { name: 'Share notes with everyone' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Stop sharing' })).not.toBeInTheDocument();
     expect(screen.queryByText('Shared with everyone in the meeting')).not.toBeInTheDocument();
+  });
+
+  const showWith = (props) => render(
+    <MemoryRouter>
+      <LiveNotes present paused={false} myStreamPaused={false} myStreamLive canControl recordPath="/meeting/M/record" {...props} />
+    </MemoryRouter>,
+  );
+
+  test('before the first notes an owner is shown what to ask, and a press fills the input', async () => {
+    showWith({ notes: null });
+    await userEvent.click(screen.getByRole('button', { name: 'Summarize the meeting so far' }));
+    expect(screen.getByTestId('ask-arlo')).toHaveAttribute('data-suggestion', 'Summarize the meeting so far');
+  });
+
+  test('no examples once there are notes, while Arlo is out, or for someone who cannot control Arlo', () => {
+    showWith({ notes: NOTES }).unmount();
+    expect(screen.queryByRole('button', { name: 'Summarize the meeting so far' })).not.toBeInTheDocument();
+    showWith({ notes: null, present: false }).unmount();
+    expect(screen.queryByRole('button', { name: 'Summarize the meeting so far' })).not.toBeInTheDocument();
+    showWith({ notes: null, canControl: false });
+    expect(screen.queryByRole('button', { name: 'Summarize the meeting so far' })).not.toBeInTheDocument();
   });
 });

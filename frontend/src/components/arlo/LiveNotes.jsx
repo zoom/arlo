@@ -12,7 +12,9 @@ import PostNotesToChat from './PostNotesToChat';
 import ShareNotes from './ShareNotes';
 import OpenNotesForEveryone from './OpenNotesForEveryone';
 import ModeRecord from './ModeRecord';
+import TryAsking from './TryAsking';
 import { recordFor } from '../../modes/records';
+import { notesToChatMessage } from '../../lib/notesText';
 import Button from '../ui/Button';
 
 /**
@@ -45,6 +47,9 @@ import Button from '../ui/Button';
  * account, a matter, a candidate, a customer; modes/records/): the notes then
  * sit under two tabs, "Notes" and the record's own, for that person only.
  * The screen opens on the notes, and a change of kind returns to them.
+ * While Arlo is in the meeting and there are no notes yet, someone who may
+ * control Arlo has three example requests under the notes' first line
+ * (components/arlo/TryAsking.jsx); pressing one fills the input, and sends nothing.
  */
 /**
  * The owner's ways of giving the notes to the meeting, behind one "Share"
@@ -87,10 +92,16 @@ export default function LiveNotes({
   useEffect(() => {
     setTab('notes');
   }, [mode]);
+  // What an example request put into the Ask box: { text, n } (n: a press of the same one counts again)
+  const [suggestion, setSuggestion] = useState(null);
+  const noNotesYet = notesToChatMessage(notes) === '';
   const notesPane = (
     <div className="arlo-scroll">
       {/* What Arlo was asked and did is in the meeting record, not under the notes */}
       <NotesDocument notes={notes} listening={present} stalled={notesStalled} />
+      {canControl && present && noNotesYet && (
+        <TryAsking onPick={(text) => setSuggestion((was) => ({ text, n: (was?.n ?? 0) + 1 }))} />
+      )}
     </div>
   );
   return (
@@ -133,7 +144,7 @@ export default function LiveNotes({
       <ZoomDocResult />
       {/* What Zoom answered about the owner's past meetings: theirs alone, on this screen only */}
       <ZoomMeetingsResult />
-      <AskArlo />
+      <AskArlo suggestion={suggestion} />
     </div>
   );
 }

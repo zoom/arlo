@@ -24,8 +24,11 @@ const WAITING_MS = 70 * 1000;
  * the model knows, not from this meeting) has the fixed line under it that
  * says so, for as long as that answer is shown; one written after a web
  * search (`searched: true`) says that instead, with the sites it names.
+ *
+ * `suggestion`: `{ text, n }` from an example request; it fills the box and
+ * is never sent by itself.
  */
-export default function AskArlo() {
+export default function AskArlo({ suggestion = null }) {
   const {
     ask, asking, actions, githubResult, zoomDocResult, zoomMeetingsResult,
   } = useArlo();
@@ -39,6 +42,13 @@ export default function AskArlo() {
   const [waiting, setWaiting] = useState(null);
   // The wait ran out without word of how it ended
   const [unanswered, setUnanswered] = useState(false);
+
+  // An example the owner pressed: its words go into the box, for them to send or change
+  useEffect(() => {
+    if (suggestion === null || typeof suggestion.text !== 'string') return;
+    setQuestion(suggestion.text.slice(0, MAX_QUESTION_CHARS));
+    document.getElementById(inputId)?.focus();
+  }, [suggestion, inputId]);
 
   const submit = async (event) => {
     event.preventDefault();
