@@ -21,13 +21,23 @@ async function openMeetingScreen(routes) {
 
 afterEach(() => { resetHarness(); localStorage.clear(); });
 
-test('in demo mode without experiences the logo on the meeting screen is named "Arlo", leads nowhere and keeps the saved vertical', async () => {
+test('in demo mode without experiences the logo on the meeting screen is a picture named "Arlo", not a button: it leads nowhere and keeps the saved vertical', async () => {
   await openMeetingScreen();
+  const header = screen.getByRole('banner');
   expect(screen.queryByRole('button', { name: /back/i })).not.toBeInTheDocument();
-  const logo = screen.getByRole('button', { name: 'Arlo' });
-  expect(logo).not.toHaveAttribute('title');
-  expect(logo).not.toHaveAttribute('aria-expanded');
-  expect(logo).not.toHaveAttribute('aria-controls');
+  // Pressing it would do nothing there, so it is no control: no button, no link, nothing to focus
+  expect(screen.queryByRole('button', { name: 'Arlo' })).not.toBeInTheDocument();
+  expect(within(header).getAllByRole('button')).toEqual([screen.getByRole('button', { name: 'Settings' })]);
+  expect(within(header).queryByRole('link')).not.toBeInTheDocument();
+  const logo = within(header).getByText('Arlo');
+  expect(logo.closest('button, a, [role], [tabindex], [title], [aria-expanded], [aria-controls]')).toBeNull();
+  expect(header.querySelectorAll('.arlo-logo')).toHaveLength(1);
+  expect(header.querySelector('.arlo-logo')).toContainElement(logo);
+  // Tab reaches Settings in the header and nothing before it
+  act(() => { document.activeElement?.blur(); });
+  expect(document.body).toHaveFocus();
+  await userEvent.tab();
+  expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
 
   await userEvent.click(logo);
 

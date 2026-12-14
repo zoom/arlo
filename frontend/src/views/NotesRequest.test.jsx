@@ -436,17 +436,21 @@ describe('nothing outside the sheet is in reach while it is open', () => {
     const settings = screen.getByRole('button', { name: 'Settings' });
     // The meeting's screen has the logo where other pages have the back arrow
     expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
-    const logo = screen.getByRole('button', { name: 'Arlo' });
+    // In demo mode without experiences the logo is a picture, so Settings is the header's one button
+    const header = screen.getByRole('banner');
+    expect(within(header).getAllByRole('button')).toEqual([settings]);
+    const logo = within(header).getByText('Arlo');
     expect(settings.closest('[inert]')).toBeNull();
+    expect(header.closest('[inert]')).toBeNull();
     const address = window.location.hash;
 
     await send(serverMessage.approval({ id: ID1, askedBy: 'Ben' }));
     const dialog = await findArmedSheet();
     expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Arlo' })).not.toBeInTheDocument();
-    for (const button of [settings, logo]) {
-      expect(button.closest('[inert]')).not.toBeNull();
-      expect(button.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(screen.queryByRole('banner')).not.toBeInTheDocument();
+    for (const outside of [settings, logo, header]) {
+      expect(outside.closest('[inert]')).not.toBeNull();
+      expect(outside.closest('[aria-hidden="true"]')).not.toBeNull();
     }
     // Tab goes round the sheet's two buttons only
     const seen = new Set();
@@ -467,9 +471,12 @@ describe('nothing outside the sheet is in reach while it is open', () => {
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Not now' }));
     await waitFor(() => expect(sheet()).not.toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Arlo' })).toBe(logo);
-    expect(settings.closest('[inert]')).toBeNull();
-    expect(settings.closest('[aria-hidden]')).toBeNull();
+    expect(screen.getByRole('banner')).toBe(header);
+    expect(within(header).getByText('Arlo')).toBe(logo);
+    for (const outside of [settings, logo, header]) {
+      expect(outside.closest('[inert]')).toBeNull();
+      expect(outside.closest('[aria-hidden]')).toBeNull();
+    }
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     await waitFor(() => expect(window.location.hash).toBe('#/settings'));
   });

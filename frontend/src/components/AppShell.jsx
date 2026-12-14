@@ -36,8 +36,8 @@ export default function AppShell() {
   // choices under the header. Where the deployment offers none, the logo goes
   // home as it always did, except on the meeting's screen in demo mode: Home
   // has nothing there and leads straight back (views/HomeView.jsx `DemoHome`),
-  // so the logo stays where it is. With demo mode off Home is the dashboard,
-  // and the logo is the way to it from the meeting's screen
+  // so the logo is a picture there and no button. With demo mode off Home is
+  // the dashboard, and the logo is the way to it from the meeting's screen
   const { demoMode } = useServerSettings();
   const experience = useExperience();
   const { addToast } = useToast();
@@ -45,10 +45,12 @@ export default function AppShell() {
   const [savingExperience, setSavingExperience] = useState(false);
   const switcherId = useId();
   const canSwitch = experience.modes.length > 0;
+  // Where pressing the logo would do nothing it is a picture, not a button
+  const logoIsStill = !canSwitch && onMeetingScreen && demoMode;
   const handleLogoClick = useCallback(() => {
     if (canSwitch) setSwitching((was) => !was);
-    else if (!onMeetingScreen || !demoMode) navigate('/home');
-  }, [canSwitch, onMeetingScreen, demoMode, navigate]);
+    else navigate('/home');
+  }, [canSwitch, navigate]);
   // Closed when the page changes (another meeting's screen is another page)
   useEffect(() => { setSwitching(false); }, [location.pathname]);
   const chooseExperience = async (id) => {
@@ -92,6 +94,10 @@ export default function AppShell() {
             <Button variant="ghost" size="icon" onClick={handleBack} aria-label="Back">
               <ArrowLeft size={16} />
             </Button>
+          ) : logoIsStill ? (
+            <div className="header-logo">
+              <ArloLogo size={20} mode={experience.current} />
+            </div>
           ) : (
             <button
               className="header-brand"

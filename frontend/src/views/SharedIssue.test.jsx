@@ -27,6 +27,8 @@ const PAGE_TITLE = '#12 Login fails on Safari';
 
 const result = (value) => ({ type: 'arlo.result', data: { meetingId: 'MEETING-1==', actionId: A1, result: value } });
 const button = (name) => screen.queryByRole('button', { name });
+// The header's logo: a picture in demo mode without experiences, where pressing it would do nothing
+const logo = () => document.querySelector('.app-header .arlo-logo');
 const card = () => screen.queryByRole('region', { name: 'From GitHub' });
 const page = () => screen.queryByRole('heading', { level: 1, name: PAGE_TITLE });
 const calls = (fetchMock, path, method = 'POST') => fetchMock.mock.calls
@@ -284,11 +286,13 @@ describe('the page is on everyone\'s screen: nothing private is on it', () => {
     for (const name of [/back/i, 'Settings', 'Search', 'Arlo', 'Switch experience']) expect(button(name)).not.toBeInTheDocument();
     expect(screen.queryByTitle('Switch experience')).not.toBeInTheDocument();
     expect(document.querySelector('.app-header')).toBeNull();
+    expect(logo()).toBeNull();
     expect(screen.queryByText('Live meeting in progress')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: STOP }));
     await waitFor(() => expect(button('Settings')).toBeInTheDocument());
     // The meeting's screen has the logo in the header, not a back arrow
-    expect(button('Arlo')).toBeInTheDocument();
+    expect(logo()).toHaveTextContent('Arlo');
+    expect(button('Arlo')).not.toBeInTheDocument();
   });
 
   test.each([

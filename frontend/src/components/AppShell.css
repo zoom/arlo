@@ -36,6 +36,14 @@
   font: inherit;
 }
 
+/* The logo where pressing it would do nothing: a picture, not a control */
+.header-logo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--foreground);
+}
+
 .header-brand:hover {
   opacity: 0.8;
 }

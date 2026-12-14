@@ -18,6 +18,8 @@ const CLOSE = 'Close for everyone';
 const A1 = 'aaaaaaaa-1111-4111-8111-111111111111';
 
 const button = (name) => screen.queryByRole('button', { name });
+// The header's logo: a picture in demo mode without experiences, where pressing it would do nothing
+const logo = () => document.querySelector('.app-header .arlo-logo');
 const calls = (fetchMock, path, method = 'POST') => fetchMock.mock.calls
   .filter(([url, init]) => String(url).startsWith(arloPath(path)) && (init?.method || 'GET') === method);
 const results = (fetchMock) => calls(fetchMock, 'actions/').map(([, init]) => JSON.parse(init.body));
@@ -489,6 +491,7 @@ describe('while the app runs in Collaborate it stays on the meeting\'s screen, w
     for (const name of [/back/i, 'Settings', 'Search', 'Arlo', 'Switch experience']) expect(button(name)).not.toBeInTheDocument();
     expect(screen.queryByTitle('Switch experience')).not.toBeInTheDocument();
     expect(document.querySelector('.app-header')).toBeNull();
+    expect(logo()).toBeNull();
     expect(screen.queryByText('Live meeting in progress')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: CLOSE }));
     expect(await screen.findByText('Couldn\'t close the notes for everyone. Try again.')).toBeInTheDocument();
@@ -499,14 +502,16 @@ describe('while the app runs in Collaborate it stays on the meeting\'s screen, w
     await screen.findByText(NOTES.summary);
     expect(button('Settings')).toBeInTheDocument();
     // The meeting's screen has the logo in the header, not a back arrow
-    expect(button('Arlo')).toBeInTheDocument();
+    expect(logo()).toHaveTextContent('Arlo');
+    expect(button('Arlo')).not.toBeInTheDocument();
     expect(button(/back/i)).not.toBeInTheDocument();
     await moveTo(sdk, 'inCollaborate');
     await waitFor(() => expect(button('Settings')).not.toBeInTheDocument());
-    expect(button('Arlo')).not.toBeInTheDocument();
+    expect(logo()).toBeNull();
     await moveTo(sdk, 'inMeeting');
     await waitFor(() => expect(button('Settings')).toBeInTheDocument());
-    expect(button('Arlo')).toBeInTheDocument();
+    expect(logo()).toHaveTextContent('Arlo');
+    expect(button('Arlo')).not.toBeInTheDocument();
   });
 
   test.each([

@@ -433,9 +433,16 @@ describe('the experience switcher behind the logo, in demo mode', () => {
       // On the meeting's screen
       const one = await open({ state: ARLO_ABSENT, routes });
       await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' });
-      const plain = screen.getByRole('button', { name: 'Arlo' });
+      // In demo mode pressing the logo there would do nothing: it is a picture, not a button
+      const plain = settings.demoMode
+        ? within(screen.getByRole('banner')).getByText('Arlo')
+        : screen.getByRole('button', { name: 'Arlo' });
+      if (settings.demoMode) {
+        expect(screen.queryByRole('button', { name: 'Arlo' })).not.toBeInTheDocument();
+        expect(plain.closest('button, a, [role], [tabindex]')).toBeNull();
+      }
       expect(screen.queryByTitle('Switch experience')).not.toBeInTheDocument();
-      expect(plain).not.toHaveAttribute('aria-expanded');
+      expect(plain.closest('[aria-expanded]')).toBeNull();
       await userEvent.click(plain);
       expect(switcher()).not.toBeInTheDocument();
       if (settings.demoMode) {
