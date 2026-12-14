@@ -14,6 +14,7 @@ vi.mock('./ZoomDocResult', () => ({ default: () => <div data-testid="zoom-doc-re
 vi.mock('./ZoomMeetingsResult', () => ({ default: () => <div data-testid="zoom-meetings-result" /> }));
 vi.mock('./PostNotesToChat', () => ({ default: () => <button type="button">Post notes to chat</button> }));
 vi.mock('./OpenNotesForEveryone', () => ({ default: () => <button type="button">Open notes for everyone</button> }));
+vi.mock('./LastDid', () => ({ default: () => <div data-testid="last-did" /> }));
 
 const NOTES = { summary: 'The beta moves to March 3.', decisions: [], actionItems: [], updatedAt: '2026-11-23T12:00:00.000Z', throughSeqNo: 3 };
 
@@ -88,6 +89,16 @@ describe('LiveNotes', () => {
     expect(screen.queryByRole('button', { name: 'Share notes with everyone' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Stop sharing' })).not.toBeInTheDocument();
     expect(screen.queryByText('Shared with everyone in the meeting')).not.toBeInTheDocument();
+  });
+
+  test('the last thing Arlo did is shown to someone who can control Arlo', () => {
+    show(true);
+    expect(screen.getByTestId('last-did')).toBeInTheDocument();
+  });
+
+  test('and not to someone who cannot', () => {
+    show(false);
+    expect(screen.queryByTestId('last-did')).not.toBeInTheDocument();
   });
 
   const showWith = (props) => render(
