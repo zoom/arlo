@@ -271,7 +271,7 @@ test('no name, number or count is in a record label of the eight tools, whatever
 
 test('the fixed steps are 31 sentences: the 23 there were and one per new tool; four of the new tools put none on the indicator', () => {
   assert.deepEqual(FIXED_STEPS, [
-    'Heard a request', 'Working out what was asked', 'Writing an answer', 'Writing a summary', 'Posting to the meeting chat', 'Sharing the notes with everyone',
+    'Heard a request', 'Reading the request', 'Writing an answer', 'Writing a summary', 'Posting to the meeting chat', 'Sharing the notes with everyone',
     'Admitting someone from the waiting room', 'Inviting everyone to open Arlo', 'Opening the notes for everyone', 'Sending a reaction', 'Muting someone',
     'Opening an issue', 'Looking at GitHub issues', 'Creating a GitHub issue', 'Starting a timer', 'Stopping the timer', 'Saving the notes to Zoom Docs',
     'Opening the Zoom Doc', 'Posting the notes link to the chat', 'Looking at past meetings', 'Ending note sharing', 'Stopping the screen share',

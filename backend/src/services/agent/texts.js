@@ -883,7 +883,7 @@ const STEPS = Object.freeze({
   // A spoken request was detected; no model has been asked yet
   heard: 'Heard a request',
   // A model picks a tool
-  choosing: 'Working out what was asked',
+  choosing: 'Reading the request',
   answering: 'Writing an answer',
   summarizing: 'Writing a summary',
   posting: 'Posting to the meeting chat',

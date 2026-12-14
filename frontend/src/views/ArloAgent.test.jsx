@@ -644,13 +644,13 @@ describe('Arlo is thinking', () => {
 
     test('the step is shown in place of "Arlo is thinking…", and each new one replaces the last', async () => {
       await openAsOwner();
-      await send(step('Working out what was asked'));
-      await waitFor(() => expect(statusLine()).toHaveTextContent('Working out what was asked'));
+      await send(step('Reading the request'));
+      await waitFor(() => expect(statusLine()).toHaveTextContent('Reading the request'));
       expect(statusLine()).not.toHaveTextContent(THINKING);
       expect(statusLine()).toHaveAttribute('aria-live', 'polite');
       await send(step('Admitting James from the waiting room'));
       await waitFor(() => expect(statusLine()).toHaveTextContent('Admitting James from the waiting room'));
-      expect(statusLine()).not.toHaveTextContent('Working out what was asked');
+      expect(statusLine()).not.toHaveTextContent('Reading the request');
       // the actions stay those of the status
       expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
     });
@@ -692,15 +692,15 @@ describe('Arlo is thinking', () => {
       await waitFor(() => expect(region()).toHaveAttribute('data-thinking', 'true'));
       expect(region()).toHaveAttribute('data-heard', 'true');
       // the mark stays through the steps of one request: the pulse does not start again
-      await send(step('Working out what was asked', 'voice'));
-      await waitFor(() => expect(statusLine()).toHaveTextContent('Working out what was asked'));
+      await send(step('Reading the request', 'voice'));
+      await waitFor(() => expect(statusLine()).toHaveTextContent('Reading the request'));
       expect(region()).toHaveAttribute('data-heard', 'true');
       await send(serverMessage.thinking(false));
       await waitFor(() => expect(region()).not.toHaveAttribute('data-thinking'));
       expect(region()).not.toHaveAttribute('data-heard');
 
       for (const channel of ['panel', 'radio', 7, undefined]) {
-        await send(step('Working out what was asked', channel));
+        await send(step('Reading the request', channel));
         await waitFor(() => expect(region()).toHaveAttribute('data-thinking', 'true'));
         expect(region()).not.toHaveAttribute('data-heard');
         await send(serverMessage.thinking(false));

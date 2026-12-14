@@ -167,7 +167,7 @@ export const DID_TEXT = Object.freeze({
  */
 export const STEP_TEXT = Object.freeze({
   'Heard a request': 'Heard a request',
-  'Working out what was asked': 'Reading the request',
+  'Reading the request': 'Reading the request',
   'Writing an answer': 'Writing an answer',
   'Writing a summary': 'Writing a summary',
   'Posting to the meeting chat': 'Posting to chat',
