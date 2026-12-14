@@ -39,6 +39,7 @@ import Button from '../ui/Button';
  * for someone who may control Arlo.
  * `thinking`: Arlo is handling a request right now; the status line says so,
  * with what it is doing (`thinkingStep`) and how it was asked (`thinkingChannel`).
+ * What Arlo answered or found before is dimmed for that time (`data-stale`).
  * `spokenFailure`: a request said aloud that Arlo just could not do; said
  * under the status line for a moment, with what Arlo heard. On this screen
  * only: it is the owner's own, and no other page shows it.
@@ -143,13 +144,16 @@ export default function LiveNotes({
           <ShareControls notes={notes} notesShared={notesShared} onShareNotesChange={onShareNotesChange} />
         )}
       </div>
-      {/* What Arlo found on GitHub for this owner: private, so on this screen only */}
-      <GithubResult />
-      {/* The Zoom Doc Arlo saved the notes to: the owner's own, on this screen only */}
-      <ZoomDocResult />
-      {/* What Zoom answered about the owner's past meetings: theirs alone, on this screen only */}
-      <ZoomMeetingsResult />
-      <AskArlo suggestion={suggestion} />
+      {/* What Arlo last found or answered, for this owner only, on this screen
+          only: on GitHub, the Zoom Doc it saved the notes to, what Zoom answered
+          about their past meetings. While Arlo handles the next request these
+          step back: they are about the one before */}
+      <div className="arlo-results" data-stale={thinking ? 'true' : undefined}>
+        <GithubResult />
+        <ZoomDocResult />
+        <ZoomMeetingsResult />
+      </div>
+      <AskArlo suggestion={suggestion} stale={thinking} />
     </div>
   );
 }

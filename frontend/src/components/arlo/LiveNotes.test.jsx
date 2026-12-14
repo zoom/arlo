@@ -8,7 +8,7 @@ import LiveNotes from './LiveNotes';
 // Arlo gets. The parts are stand-ins; each has tests of its own.
 vi.mock('./StatusLine', () => ({ default: ({ canControl }) => <div data-testid="status-line" data-can-control={String(canControl)} /> }));
 vi.mock('./NotesDocument', () => ({ default: () => <div data-testid="notes-document" /> }));
-vi.mock('./AskArlo', () => ({ default: ({ suggestion }) => <div data-testid="ask-arlo" data-suggestion={suggestion?.text ?? ''} /> }));
+vi.mock('./AskArlo', () => ({ default: ({ suggestion, stale }) => <div data-testid="ask-arlo" data-suggestion={suggestion?.text ?? ''} data-stale={String(stale === true)} /> }));
 vi.mock('./GithubResult', () => ({ default: () => <div data-testid="github-result" /> }));
 vi.mock('./ZoomDocResult', () => ({ default: () => <div data-testid="zoom-doc-result" /> }));
 vi.mock('./ZoomMeetingsResult', () => ({ default: () => <div data-testid="zoom-meetings-result" /> }));
@@ -99,6 +99,20 @@ describe('LiveNotes', () => {
   test('and not to someone who cannot', () => {
     show(false);
     expect(screen.queryByTestId('last-did')).not.toBeInTheDocument();
+  });
+
+  test('while Arlo handles a request, what it answered before is marked as old', () => {
+    show(true, { thinking: true });
+    expect(screen.getByTestId('github-result').parentElement).toHaveAttribute('data-stale', 'true');
+    expect(screen.getByTestId('zoom-doc-result').parentElement).toBe(screen.getByTestId('github-result').parentElement);
+    expect(screen.getByTestId('zoom-meetings-result').parentElement).toBe(screen.getByTestId('github-result').parentElement);
+    expect(screen.getByTestId('ask-arlo')).toHaveAttribute('data-stale', 'true');
+  });
+
+  test('and not otherwise', () => {
+    show(true);
+    expect(screen.getByTestId('github-result').parentElement).not.toHaveAttribute('data-stale');
+    expect(screen.getByTestId('ask-arlo')).toHaveAttribute('data-stale', 'false');
   });
 
   const showWith = (props) => render(

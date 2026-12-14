@@ -56,3 +56,8 @@ test('the same example pressed again fills the box again after the owner emptied
   expect(input).toHaveValue('Set a five-minute timer');
   expect(ask).not.toHaveBeenCalled();
 });
+
+test('with no result card the place for them holds nothing at all, so it takes no room (CSS :empty)', () => {
+  const { container } = show();
+  expect(container.querySelector('.arlo-results').childNodes).toHaveLength(0);
+});

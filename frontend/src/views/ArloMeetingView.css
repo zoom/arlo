@@ -780,6 +780,27 @@
   outline: none;
 }
 
+/* The owner's result cards. No box of its own: the cards lie as they did as
+   the screen's own children (its gap, and they give way in a low panel), and
+   no room while there is none */
+.arlo-results {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.arlo-results:empty {
+  display: none;
+}
+
+/* While Arlo handles the next request, what it answered before steps back.
+   Still readable and usable; no transition, so nothing for reduced motion */
+.arlo-results[data-stale='true'],
+.arlo-github[data-stale='true'] {
+  opacity: 0.5;
+}
+
 /* What Arlo found on GitHub, for this owner only: a card like an answer.
    Everything in it is text from GitHub, shown as text */
 .arlo-github {
