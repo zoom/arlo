@@ -103,6 +103,16 @@ const goToSettings = async () => {
 };
 const zoomDeployment = { '/api/auth/settings': () => json({ demoMode: true, features: { autoStart: true, ownStream: true, ai: { provider: 'zoom' } } }) };
 
+test('in Settings, what matters in a meeting comes first: "This meeting", then "Voice", above everything else', async () => {
+  await open({ state: OWNER_WITH_MODES });
+  await goToSettings();
+  await screen.findByRole('heading', { name: 'Voice' });
+  const names = screen.getAllByRole('heading', { level: 2 }).map((one) => one.textContent);
+  expect(names.slice(0, 2)).toEqual(['This meeting', 'Voice']);
+  expect(names).toEqual(expect.arrayContaining(['Starting Arlo', 'AI Configuration', 'Chat Notifications']));
+  expect(new Set(names).size).toBe(names.length);
+});
+
 describe('choosing the kind of meeting', () => {
   test('on a deployment without modes there is no picker anywhere', async () => {
     await open({ state: ARLO_ABSENT });

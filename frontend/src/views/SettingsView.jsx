@@ -36,7 +36,7 @@ const DEFAULT_MESSAGES = {
 
 export default function SettingsView() {
   const { theme, toggleTheme } = useTheme();
-  const { autoStartAvailable, webSearch } = useServerSettings();
+  const { autoStartAvailable, webSearch, demoMode } = useServerSettings();
   // Who writes the notes on this deployment: said only where it is Zoom AI Services
   const notesProvider = useNotesProvider();
   // On such a deployment an owner chooses for their meeting: Zoom AI Services
@@ -215,9 +215,10 @@ export default function SettingsView() {
     }).catch(() => {});
   }, [autoStart]);
 
-  // Fetch upcoming meetings for auto-open section
+  // Fetch upcoming meetings for auto-open section. Not in demo mode: nothing is
+  // stored to open a meeting from, the row is not shown and the setting does nothing
   useEffect(() => {
-    if (!autoOpen) return;
+    if (!autoOpen || demoMode) return;
     fetch('/api/zoom-meetings', { credentials: 'include' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -226,7 +227,7 @@ export default function SettingsView() {
         }
       })
       .catch(() => {});
-  }, [autoOpen]);
+  }, [autoOpen, demoMode]);
 
   const toggleSettingsUpcoming = async (meetingId) => {
     const meeting = settingsUpcoming.find((m) => m.id === meetingId);
@@ -257,106 +258,13 @@ export default function SettingsView() {
         <div className="settings-header-text">
           <h1 className="text-serif text-2xl">Settings</h1>
           <p className="text-sans text-sm text-muted">
-            Configure Arlo&apos;s behavior and AI provider
+            How Arlo works for you
           </p>
         </div>
         <Button variant="ghost" size="icon" onClick={toggleTheme}>
           {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
         </Button>
       </div>
-
-      {/* Connectors: accounts Arlo acts with as this person */}
-      {isAuthenticated && github && (
-        <section className="settings-section">
-          <h2 className="text-serif text-xl">Connectors</h2>
-          <Card>
-            <div className="settings-card-inner">
-              <GithubConnector />
-              {/* Only on a deployment that lets Arlo save notes to Zoom Docs */}
-              {zoom?.available === true && (
-                <>
-                  <hr className="settings-separator" />
-                  <ZoomDocsConnector />
-                </>
-              )}
-            </div>
-          </Card>
-        </section>
-      )}
-
-      {/* Transcription Preferences */}
-      <section className="settings-section">
-        <h2 className="text-serif text-xl">Transcription Preferences</h2>
-        <Card>
-          <div className="settings-card-inner">
-            <div className="settings-toggle-row">
-              <div className="settings-toggle-text">
-                <label className="text-sans font-medium" htmlFor="auto-open">
-                  Auto-open in meetings
-                </label>
-                <p className="text-sans text-sm text-muted">
-                  Automatically open Arlo when your Zoom meetings start
-                </p>
-              </div>
-              <SettingsToggle
-                id="auto-open"
-                checked={autoOpen}
-                onChange={(e) => setAutoOpen(e.target.checked)}
-              />
-            </div>
-
-            {autoOpen && (
-              <div className="settings-auto-open-expand">
-                <p className="text-sans text-sm text-muted">
-                  Arlo will automatically open when your meetings start. You can choose which meetings below.
-                </p>
-
-                <div className="settings-upcoming-list">
-                  {settingsUpcoming.map((meeting) => (
-                    <div key={meeting.id} className="settings-upcoming-row">
-                      <div className="settings-upcoming-info">
-                        <p className="text-sans text-sm font-medium">{meeting.title}</p>
-                        <p className="text-sans text-xs text-muted">
-                          {formatSettingsDate(meeting.date)}
-                        </p>
-                      </div>
-                      <SettingsToggle
-                        small
-                        checked={meeting.autoOpenEnabled}
-                        onChange={() => toggleSettingsUpcoming(meeting.id)}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {autoStartAvailable && (<>
-            <hr className="settings-separator" />
-
-            <div className="settings-toggle-row">
-              <div className="settings-toggle-text">
-                <label className="text-sans font-medium" htmlFor="auto-start">
-                  Start transcription when you open this app
-                </label>
-                <p className="text-sans text-sm text-muted">
-                  Transcription begins as soon as you open Arlo in a meeting.
-                  If you&apos;re not the host, Arlo will request the host to allow transcription.
-                </p>
-                <p className="text-sans text-xs text-muted" style={{ marginTop: 4 }}>
-                  With auto-open enabled, transcription starts as soon as you join.
-                </p>
-              </div>
-              <SettingsToggle
-                id="auto-start"
-                checked={autoStart}
-                onChange={(e) => setAutoStart(e.target.checked)}
-              />
-            </div>
-            </>)}
-          </div>
-        </Card>
-      </section>
 
       {/* This meeting: who may ask Arlo and, in demo mode, the kind of meeting; the owner's to choose while Arlo is in it */}
       {isAuthenticated && arloRole === 'owner' && arloPresent === true && (
@@ -416,6 +324,106 @@ export default function SettingsView() {
             </div>
           </Card>
         </section>
+      )}
+
+      {/* Connectors: accounts Arlo acts with as this person */}
+      {isAuthenticated && github && (
+        <section className="settings-section">
+          <h2 className="text-serif text-xl">Connectors</h2>
+          <Card>
+            <div className="settings-card-inner">
+              <GithubConnector />
+              {/* Only on a deployment that lets Arlo save notes to Zoom Docs */}
+              {zoom?.available === true && (
+                <>
+                  <hr className="settings-separator" />
+                  <ZoomDocsConnector />
+                </>
+              )}
+            </div>
+          </Card>
+        </section>
+      )}
+
+      {/* Starting Arlo. In demo mode nothing is stored to open a meeting from: no
+          auto-open row there, and no section when the start row is not offered either */}
+      {(!demoMode || autoStartAvailable) && (
+      <section className="settings-section">
+        <h2 className="text-serif text-xl">Starting Arlo</h2>
+        <Card>
+          <div className="settings-card-inner">
+            {!demoMode && (<>
+            <div className="settings-toggle-row">
+              <div className="settings-toggle-text">
+                <label className="text-sans font-medium" htmlFor="auto-open">
+                  Auto-open in meetings
+                </label>
+                <p className="text-sans text-sm text-muted">
+                  Automatically open Arlo when your Zoom meetings start
+                </p>
+              </div>
+              <SettingsToggle
+                id="auto-open"
+                checked={autoOpen}
+                onChange={(e) => setAutoOpen(e.target.checked)}
+              />
+            </div>
+
+            {autoOpen && (
+              <div className="settings-auto-open-expand">
+                <p className="text-sans text-sm text-muted">
+                  Arlo will automatically open when your meetings start. You can choose which meetings below.
+                </p>
+
+                <div className="settings-upcoming-list">
+                  {settingsUpcoming.map((meeting) => (
+                    <div key={meeting.id} className="settings-upcoming-row">
+                      <div className="settings-upcoming-info">
+                        <p className="text-sans text-sm font-medium">{meeting.title}</p>
+                        <p className="text-sans text-xs text-muted">
+                          {formatSettingsDate(meeting.date)}
+                        </p>
+                      </div>
+                      <SettingsToggle
+                        small
+                        checked={meeting.autoOpenEnabled}
+                        onChange={() => toggleSettingsUpcoming(meeting.id)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            </>)}
+
+            {autoStartAvailable && (<>
+            {!demoMode && <hr className="settings-separator" />}
+
+            <div className="settings-toggle-row">
+              <div className="settings-toggle-text">
+                <label className="text-sans font-medium" htmlFor="auto-start">
+                  Start transcription when you open this app
+                </label>
+                <p className="text-sans text-sm text-muted">
+                  Transcription begins as soon as you open Arlo in a meeting.
+                  If you&apos;re not the host, Arlo will request the host to allow transcription.
+                </p>
+                {!demoMode && (
+                  <p className="text-sans text-xs text-muted" style={{ marginTop: 4 }}>
+                    With auto-open enabled, transcription starts as soon as you join.
+                  </p>
+                )}
+              </div>
+              <SettingsToggle
+                id="auto-start"
+                checked={autoStart}
+                onChange={(e) => setAutoStart(e.target.checked)}
+              />
+            </div>
+            </>)}
+          </div>
+        </Card>
+      </section>
       )}
 
       {/* AI Configuration */}

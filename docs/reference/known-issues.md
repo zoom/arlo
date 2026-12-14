@@ -117,7 +117,7 @@ Part of Arlo's specification, moved out of `CLAUDE.md` to keep it short. The cod
 - Later: opening shared notes from a link outside the meeting is not built. Shared notes are seen only in the Arlo panel, inside the meeting
 - Left on purpose when the old dashboard and the stored-meeting views were removed (2026-12-10):
   - `INDICATOR_STRINGS` in `frontend/src/lib/dynamicIndicator.js` still has "Arlo is listening", and the hook still takes `voiceEnabled` and `voiceProcessing`; `MeetingContext` passes both as `false`, so nothing sets that sentence. Taking it out is a change to the indicator and belongs with one.
-  - The rows "Auto-open in meetings" in Settings and the welcome page (`/welcome`, `OnboardingView`) list upcoming meetings from `GET /api/zoom-meetings` and call `…/auto-open`: both are demo-mode stubs, so the list is empty and a switch changes nothing on Zoom's side.
+  - The rows "Auto-open in meetings" in Settings and the welcome page (`/welcome`, `OnboardingView`) list upcoming meetings from `GET /api/zoom-meetings` and call `…/auto-open`: both are demo-mode stubs, so the list is empty and a switch changes nothing on Zoom's side. Since 2026-12-14 Settings shows that row, and fetches the list, only with demo mode off; the welcome page is as it was.
   - `VerticalContext` still reads `arlo-vertical` from `localStorage` and colours the logo, but no screen can change the vertical any more: it is `notes` unless a value was saved before. The logo's tooltip still says "Switch experience".
   - `StoredHome` in `views/HomeView.jsx` (the five dashboards with example data) renders only where `DEMO_MODE` is not `true`; the hosted demo never shows it.
   - The server still sends `meeting.presence`; no panel reads it.

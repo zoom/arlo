@@ -253,7 +253,10 @@
   margin-top: 2px;
 }
 
+/* May break anywhere: a long name without a space (an OAuth scope) is wider
+   than a card in a narrow panel and made the page scroll sideways */
 .settings-code-inline {
+  overflow-wrap: anywhere;
   font-family: monospace;
   font-size: 0.75rem;
   padding: 1px 4px;
