@@ -648,3 +648,149 @@ test('a panel connecting while the notes are behind never fails because the stat
   await t.advance(INTERVAL);
   assert.equal(t.engine.stalled(M), false);
 });
+
+// --- Requests to Arlo are not written up as notes ---
+
+const { withoutRequests, notesLines } = require('../src/lib/transcriptLines');
+const { createCommandDetector } = require('../src/services/agent/commandDetector');
+
+test('withoutRequests: a sentence said to Arlo is left out, talk about Arlo is kept', () => {
+  assert.equal(withoutRequests('Arlo, summarize the notes in the chat.'), '');
+  assert.equal(withoutRequests('Hey Arlo set a timer for five minutes'), '');
+  assert.equal(withoutRequests('We ship Friday. Arlo, post that to the chat. Then we test.'), 'We ship Friday. Then we test.');
+  assert.equal(withoutRequests('Arlo is taking notes for us.'), 'Arlo is taking notes for us.');
+  assert.equal(withoutRequests('I asked Arlo to set a timer.'), 'I asked Arlo to set a timer.');
+  assert.equal(withoutRequests('Arlo'), 'Arlo');
+});
+
+test('withoutRequests: hears the name as the agent does', () => {
+  // With a comma "is" opens a question to Arlo; without one it is talk about Arlo
+  assert.equal(withoutRequests('Arlo, is the budget approved?'), '');
+  assert.equal(withoutRequests('Arlo: was that decided?'), '');
+  assert.equal(withoutRequests("Arlo isn't in this meeting."), "Arlo isn't in this meeting.");
+  assert.equal(withoutRequests('Arlo was slow today.'), 'Arlo was slow today.');
+  assert.equal(withoutRequests('Hey, Arlo, share the notes.'), '');
+  assert.equal(withoutRequests('ARLO, SHARE THE NOTES.'), '');
+  assert.equal(withoutRequests('Arlo! Share the notes!'), '');
+  // Speech to text often ends the name with a full stop
+  assert.equal(withoutRequests('Arlo. Summarize the notes in the chat.'), '');
+  assert.equal(withoutRequests('Good point. Arlo. Share the notes. Next topic.'), 'Good point. Next topic.');
+  // Not the name
+  assert.equal(withoutRequests('Arlotta said the budget is approved.'), 'Arlotta said the budget is approved.');
+  assert.equal(withoutRequests("Arlo's notes are good."), "Arlo's notes are good.");
+  assert.equal(withoutRequests('Carlo, send the invoice.'), 'Carlo, send the invoice.');
+  // In the middle of a sentence it is talk about Arlo
+  assert.equal(withoutRequests('Okay so Arlo, share the notes.'), 'Okay so Arlo, share the notes.');
+  // Two requests in one line, and what is said between them
+  assert.equal(withoutRequests('Arlo, set a timer. We ship Friday. Hey Arlo, share the notes.'), 'We ship Friday.');
+  // Nothing after the name is no request
+  assert.equal(withoutRequests('Thanks, Arlo.'), 'Thanks, Arlo.');
+  assert.equal(withoutRequests('Arlo, '), 'Arlo,');
+  // What is not text is no text
+  assert.equal(withoutRequests(undefined), '');
+  assert.equal(withoutRequests('  We ship\n on  Friday. '), 'We ship on Friday.');
+});
+
+test('withoutRequests: a line is left out as a whole exactly when the agent hears a request in it', () => {
+  const heardIn = (text) => {
+    const heard = [];
+    const timers = [];
+    const detector = createCommandDetector({
+      onRequest: (meetingId, request) => heard.push(request.text),
+      now: () => 0,
+      schedule: (fn) => { timers.push(fn); return () => {}; },
+    });
+    detector.lineStored(M, { speakerId: '1', speakerLabel: 'Ana', text });
+    timers.forEach((fn) => fn());
+    return heard.length > 0;
+  };
+  const lines = [
+    'Arlo, summarize the notes in the chat.',
+    'Arlo, is the budget approved?',
+    'Arlo is the budget approved?',
+    'Arlo is taking notes for us.',
+    'Hey, Arlo, set a timer for five minutes',
+    'ARLO: WHAT DID WE DECIDE?',
+    'Arlo. Share the notes.',
+    'Arlo wasn’t asked.',
+    'Arlotta said yes.',
+    'I asked Arlo to set a timer.',
+    'Arlo',
+    'Arlo.',
+  ];
+  for (const line of lines) {
+    assert.equal(withoutRequests(line) === '', heardIn(line), line);
+  }
+});
+
+test('notesLines: a line that was only a request is no line', () => {
+  const segments = [
+    { speakerLabel: 'Ana', text: 'The beta moves to March 3.' },
+    { speakerLabel: 'Ana', text: 'Arlo, what did we decide?' },
+    { speakerLabel: 'Ben', text: 'Fine by me. Arlo, share the notes.' },
+  ];
+  assert.deepEqual(notesLines(segments, 1000).lines, ['Ana: The beta moves to March 3.', 'Ben: Fine by me.']);
+  assert.deepEqual(notesLines([segments[1]], 1000), { lines: [] });
+  // The size limit counts what is left, so a long request does not push a line out
+  const long = [segments[0], { speakerLabel: 'Ana', text: `Arlo, ${'word '.repeat(50)}` }];
+  assert.deepEqual(notesLines(long, 40).lines, ['Ana: The beta moves to March 3.']);
+});
+
+test('the notes are written without the requests to Arlo', async () => {
+  const t = setup();
+  t.say('We ship on Friday.');
+  t.say('Arlo, summarize the notes in the chat.');
+  t.sayMany(3);
+  await tick();
+  assert.equal(t.calls.length, 1);
+  assert.equal(t.calls[0].lines.some((line) => /summarize the notes/.test(line)), false);
+  assert.equal(t.calls[0].lines[0], 'Ana: We ship on Friday.');
+  assert.equal(t.calls[0].lines.length, 4);
+  // The request counts as written up: the notes are through the last stored line
+  assert.equal(t.store.getNotes(M).throughSeqNo, t.store.listSegments(M).at(-1).seqNo);
+});
+
+test('a request as the newest line is not waited for again, and lines that are only requests start no run', async () => {
+  const t = setup();
+  t.sayMany(4);
+  const request = t.say('Arlo, share the notes.');
+  await tick();
+  assert.equal(t.calls.length, 1);
+  assert.equal(t.store.getNotes(M).throughSeqNo, request.seqNo);
+
+  t.say('Arlo, what did we decide?');
+  t.say('Hey Arlo, set a timer for five minutes.');
+  await t.advance(INTERVAL);
+  await t.advance(INTERVAL);
+  assert.equal(t.calls.length, 1);
+  assert.deepEqual(t.pending(), []);
+  assert.equal(t.logged.length, 0);
+  assert.equal(t.engine.stalled(M), false);
+
+  // The next thing the meeting says is written up as ever
+  t.say('The launch moves to March.');
+  await t.advance(INTERVAL);
+  assert.equal(t.calls.length, 2);
+  assert.deepEqual(t.calls[1].lines, ['Ana: The launch moves to March.']);
+  assert.equal(t.store.getNotes(M).throughSeqNo, t.store.listSegments(M).at(-1).seqNo);
+});
+
+test('a writer that reads the whole transcript gets it without the requests, and is not asked for requests alone', async () => {
+  const t = setup({ fullTranscript: true });
+  t.say('We ship on Friday.');
+  t.say('Arlo, summarize the notes in the chat.');
+  t.sayMany(3);
+  await tick();
+  assert.equal(t.calls.length, 1);
+  assert.equal(t.calls[0].lines.length, 4);
+
+  t.say('Arlo, share the notes.');
+  await t.advance(INTERVAL);
+  assert.equal(t.calls.length, 1);
+
+  t.say('The launch moves to March.');
+  await t.advance(INTERVAL);
+  assert.equal(t.calls.length, 2);
+  assert.equal(t.calls[1].lines.length, 5);
+  assert.equal(t.calls[1].lines.some((line) => /Arlo/.test(line)), false);
+});

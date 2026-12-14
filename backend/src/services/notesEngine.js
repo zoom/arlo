@@ -50,7 +50,7 @@
  * the meeting. Never log transcript text, notes or names from here: log lines
  * carry an error code at most.
  */
-const { newestLines } = require('../lib/transcriptLines');
+const { notesLines } = require('../lib/transcriptLines');
 const { isPlainObject } = require('../lib/shape');
 const { GENERAL, profileOf } = require('./modes');
 
@@ -240,11 +240,17 @@ function createNotesEngine({
    * The lines after `throughSeqNo` as "<speaker>: <text>", newest kept within
    * the size limit. With `fullTranscript`: all stored lines, when there are
    * any after `throughSeqNo`.
+   * Sentences said to Arlo are left out (notesLines): a request is not
+   * something the meeting decided or has to do. When nothing else was said
+   * since `throughSeqNo` there are no lines, also with `fullTranscript`.
+   * `through` is the last stored line all the same: a request that was left
+   * out is written up.
    */
   function inputFor(meetingId, throughSeqNo, writer) {
     const all = store.listSegments(meetingId);
     const segments = all.filter((segment) => segment.seqNo > throughSeqNo);
-    const { lines } = newestLines(writer.fullTranscript && segments.length > 0 ? all : segments, writer.maxInputChars);
+    const fresh = notesLines(segments, writer.maxInputChars);
+    const { lines } = writer.fullTranscript && fresh.lines.length > 0 ? notesLines(all, writer.maxInputChars) : fresh;
     return { lines, through: segments.length > 0 ? segments[segments.length - 1].seqNo : throughSeqNo };
   }
 

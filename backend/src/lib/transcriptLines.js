@@ -26,4 +26,43 @@ function newestLines(segments, maxChars) {
   return { lines };
 }
 
-module.exports = { newestLines };
+// Where a request to Arlo starts, as services/agent/commandDetector.js hears
+// it (its WAKE and ABOUT_ARLO; keep the two alike): the name at the start of
+// the line or right after a sentence end, then more text. Group 1: the
+// punctuation after the name, if any.
+const WAKE = /(?<=^|[.!?]\s+)(?:hey,?\s+)?arlo([,:!.]?)\s+(?=\S)/gi;
+// "Arlo is taking notes": about Arlo. "Arlo, is the budget approved?": to Arlo
+const ABOUT_ARLO = /^(?:is|was|isn't|wasn't|isn’t|wasn’t)\b/i;
+// From there to the end of the sentence, with the punctuation that ends it
+const REST_OF_SENTENCE = /^[^.!?]*[.!?]*/;
+
+/**
+ * What was said without the sentences said to Arlo ("Arlo, set a timer."):
+ * a request is not something the meeting decided or has to do. Only the
+ * sentence that follows the name goes; a request that runs on into a second
+ * sentence or into the speaker's next line leaves that part in.
+ */
+function withoutRequests(text) {
+  const line = oneLine(text);
+  let kept = '';
+  let from = 0;
+  for (const match of line.matchAll(WAKE)) {
+    const after = match.index + match[0].length;
+    const rest = line.slice(after);
+    // Inside a request that is already left out, or talk about Arlo
+    if (match.index < from || (match[1] === '' && ABOUT_ARLO.test(rest))) continue;
+    kept += line.slice(from, match.index);
+    from = after + REST_OF_SENTENCE.exec(rest)[0].length;
+  }
+  return oneLine(kept + line.slice(from));
+}
+
+/** newestLines() for the notes: without the requests to Arlo, and without a line that was nothing else. */
+function notesLines(segments, maxChars) {
+  const kept = segments
+    .map((segment) => ({ ...segment, text: withoutRequests(segment.text) }))
+    .filter((segment) => segment.text.length > 0);
+  return newestLines(kept, maxChars);
+}
+
+module.exports = { newestLines, withoutRequests, notesLines };
