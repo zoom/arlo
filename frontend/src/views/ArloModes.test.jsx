@@ -433,6 +433,52 @@ describe('the experience switcher behind the logo, in demo mode', () => {
     expect(localStorage.getItem('arlo-mode')).toBe('healthcare');
   });
 
+  test('on the notes held after the meeting a choice is kept on the device only: nothing is asked of the server', async () => {
+    const { sdk, fetchMock } = await open({
+      state: OWNER_WITH_MODES,
+      notes: { summary: 'They ship Friday.', decisions: [], actionItems: [], throughSeqNo: 1 },
+      routes: { ...withModes, [`PUT ${arloPath('settings')}`]: () => json({ error: 'x' }, 500) },
+    });
+    await screen.findByText('They ship Friday.');
+    // This person leaves the meeting: the notes stay on the meeting's screen
+    await act(async () => { sdk.emit('onRunningContextChange', { runningContext: 'inMainClient' }); });
+    await screen.findByRole('button', { name: 'Copy notes' });
+    expect(window.location.hash).toBe(MEETING_HASH);
+
+    await userEvent.click(logo());
+    expect(chosen()).toEqual(['General meeting']);
+    await userEvent.click(within(switcher()).getByRole('radio', { name: 'Clinical visit' }));
+    await waitFor(() => expect(switcher()).not.toBeInTheDocument());
+    expect(localStorage.getItem('arlo-mode')).toBe('healthcare');
+    expect(settingsBodies(fetchMock)).toEqual([]);
+    expect(screen.queryByText('Couldn\'t switch the experience. Try again.')).not.toBeInTheDocument();
+    // What the switcher shows is the choice that was kept
+    await userEvent.click(logo());
+    expect(chosen()).toEqual(['Clinical visit']);
+    expect(screen.getByText('They ship Friday.')).toBeInTheDocument();
+  });
+
+  test('the switcher is closed when the notes are opened for everyone, and is still closed afterwards', async () => {
+    const { sdk } = await open({ state: { ...OWNER_WITH_MODES, notesShared: true }, routes: withModes });
+    await screen.findByText('Arlo is in the meeting');
+    await userEvent.click(logo());
+    expect(switcher()).toBeInTheDocument();
+
+    await act(async () => {
+      sdk.runningContext = 'inCollaborate';
+      sdk.emit('onCollaborateChange', { action: 'start', timestamp: 1 });
+    });
+    await waitFor(() => expect(screen.queryByRole('banner')).not.toBeInTheDocument());
+    expect(switcher()).not.toBeInTheDocument();
+
+    await act(async () => {
+      sdk.runningContext = 'inMeeting';
+      sdk.emit('onCollaborateChange', { action: 'end', timestamp: 2 });
+    });
+    await waitFor(() => expect(logo()).toHaveAttribute('aria-expanded', 'false'));
+    expect(switcher()).not.toBeInTheDocument();
+  });
+
   test('without modes from the server the logo is no switch, and the home page names no experience', async () => {
     for (const settings of [
       { demoMode: true, features: { autoStart: true, ownStream: true } },

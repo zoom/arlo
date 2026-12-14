@@ -96,3 +96,39 @@ test('the switcher is closed when the page changes, and stays closed on the way 
   expect(logo).toHaveAttribute('aria-expanded', 'false');
   expect(switcher()).not.toBeInTheDocument();
 });
+
+describe('Back from Settings with no page to go back to', () => {
+  // jsdom's history is never empty: the length is stubbed, as in a panel opened straight on Settings
+  const withEmptyHistory = () => {
+    vi.spyOn(window.history, 'length', 'get').mockReturnValue(1);
+    return vi.spyOn(window.history, 'pushState');
+  };
+  const pushedTo = (pushState) => pushState.mock.calls.map((call) => String(call[2]));
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  test('in a meeting in demo mode it goes straight to the meeting\'s screen, never by way of Home', async () => {
+    await openMeetingScreen();
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/settings'));
+    const pushState = withEmptyHistory();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+
+    await waitFor(() => expect(window.location.hash).toBe(MEETING_HASH));
+    expect(await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' })).toBeInTheDocument();
+    expect(pushedTo(pushState)).toEqual([MEETING_HASH]);
+  });
+
+  test('with demo mode off it goes home, to the dashboard, as before', async () => {
+    await openMeetingScreen({ '/api/auth/settings': () => json({ demoMode: false }) });
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/settings'));
+    const pushState = withEmptyHistory();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+
+    await waitFor(() => expect(window.location.hash).toBe('#/home'));
+    expect(await screen.findByRole('heading', { name: 'Hi, Ana' })).toBeInTheDocument();
+    expect(pushedTo(pushState)).toEqual(['#/home']);
+  });
+});

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useId, useState } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, Settings } from 'lucide-react';
 import { useArlo } from '../contexts/ArloContext';
+import { useMeeting } from '../contexts/MeetingContext';
 import { useZoomSdk } from '../contexts/ZoomSdkContext';
 import { useSharedIssue } from '../contexts/SharedIssueContext';
 import { useServerSettings } from '../contexts/ServerSettingsContext';
@@ -22,7 +23,8 @@ export default function AppShell() {
   // The owner's view is on everyone's screen (Zoom's Collaborate mode): nothing
   // here leads away from the meeting's screen. CollaborateGuard holds the routes
   // The same while an owner shows a GitHub issue to the meeting (Zoom shares this view)
-  const { inCollaborate } = useZoomSdk();
+  const { inCollaborate, runningContext } = useZoomSdk();
+  const { meetingId } = useMeeting();
   const { shownIssue } = useSharedIssue();
   const shared = inCollaborate === true || shownIssue !== null;
 
@@ -53,6 +55,8 @@ export default function AppShell() {
   }, [canSwitch, navigate]);
   // Closed when the page changes (another meeting's screen is another page)
   useEffect(() => { setSwitching(false); }, [location.pathname]);
+  // And when the view goes on everyone's screen: it is not open again when that ends
+  useEffect(() => { if (shared) setSwitching(false); }, [shared]);
   const chooseExperience = async (id) => {
     if (savingExperience) return;
     setSavingExperience(true);
@@ -80,10 +84,16 @@ export default function AppShell() {
     // Otherwise use browser history
     if (window.history.length > 1) {
       navigate(-1);
+      return;
+    }
+    // No page to go back to. Inside a meeting in demo mode Home would only lead
+    // on to the meeting's screen (views/HomeView.jsx `DemoHome`): go there at once
+    if (demoMode && runningContext === 'inMeeting' && meetingId) {
+      navigate(`/meeting/${encodeURIComponent(meetingId)}`);
     } else {
       navigate('/home');
     }
-  }, [navigate, location.pathname, afterNotesMeetingId]);
+  }, [navigate, location.pathname, afterNotesMeetingId, demoMode, runningContext, meetingId]);
 
   return (
     <div className="app-shell">

@@ -14,10 +14,16 @@ import { rememberMode, useSavedMode } from '../lib/savedMode';
  * `choose(id)`: remembers the choice on this device and, for an owner in a
  * meeting, sets the meeting's mode. Resolves false when the server did not
  * take it (the device's choice is then left as it was).
+ *
+ * A meeting that is over for this panel (it ended, or this person left it) has
+ * no mode to set any more, though its notes may still be on screen with the
+ * owner's state: it counts as no meeting here. A choice is then kept on the
+ * device only, nothing is asked of the server, and `current` is the device's.
  */
 export default function useExperience() {
   const { modes: offered } = useServerSettings();
-  const { mode: meetingMode, modes: meetingModes, setMode } = useArlo();
+  const { mode: heldMode, modes: meetingModes, setMode, meetingOver } = useArlo();
+  const meetingMode = meetingOver ? null : heldMode;
   const saved = useSavedMode();
   const modes = meetingModes.length > 0 ? meetingModes : offered;
   const has = (id) => modes.some((one) => one.id === id);

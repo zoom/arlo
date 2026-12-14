@@ -115,6 +115,15 @@ describe('a second meeting after a first', () => {
     expect(await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Back to your notes' })).not.toBeInTheDocument();
     expect(screen.queryByText(NOTES.summary)).not.toBeInTheDocument();
+
+    // Nor does Back from Settings: it leads to the second meeting, not to the notes of the first
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/settings'));
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(window.location.hash).toBe(`#/meeting/${ID_2}`));
+    expect(window.location.hash).not.toBe(`#/meeting/${ID}`);
+    expect(await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' })).toBeInTheDocument();
+    expect(screen.queryByText(NOTES.summary)).not.toBeInTheDocument();
   });
 
   test('a participant of the first sees no owner name or "ended" state from it in the second', async () => {

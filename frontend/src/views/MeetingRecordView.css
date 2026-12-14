@@ -41,8 +41,11 @@
   min-height: 0;
 }
 
+/* No box around the record: its entries line up with the heading and the toggle */
 .record-list .transcript-viewport {
   min-height: 0;
+  padding-left: 0;
+  padding-right: 0;
 }
 
 .record-empty {
