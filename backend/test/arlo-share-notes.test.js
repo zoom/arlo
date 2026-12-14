@@ -239,7 +239,7 @@ test('who gets the notes: owners always, everyone verified for the meeting while
     const res = await getNotes(m, headers);
     assert.equal(res.status, 200);
     assert.equal(res.cache, 'no-store');
-    assert.deepEqual(res.body, { notes: current });
+    assert.deepEqual(res.body, { notes: current, stalled: false });
   }
   // still: another meeting's access is not this meeting's, signed in or not
   assert.equal((await getNotes(m, cookies(otherPass, m.ben.session))).status, 403);
@@ -278,7 +278,7 @@ test('turning sharing on with no notes yet sends none', async () => {
   await share(m, true);
   await h.wait(100);
   assert.deepEqual(notesSent(benPanel), []);
-  assert.deepEqual((await getNotes(m, m.participant)).body, { notes: null });
+  assert.deepEqual((await getNotes(m, m.participant)).body, { notes: null, stalled: false });
   closeAll(benPanel);
 });
 
@@ -432,9 +432,9 @@ test('shared notes stay readable while Arlo is out of the meeting, until its dat
     const notes = await getNotes(m, headers);
     assert.equal(notes.status, 200);
     assert.equal(notes.cache, 'no-store');
-    assert.deepEqual(notes.body, { notes: current });
+    assert.deepEqual(notes.body, { notes: current, stalled: false });
   }
-  assert.deepEqual((await getNotes(m, m.owner)).body, { notes: current });
+  assert.deepEqual((await getNotes(m, m.owner)).body, { notes: current, stalled: false });
   // still only for this meeting, and only while shared
   const otherPass = await access('SN-ABSENT-OTHER==');
   assert.equal((await getNotes(m, cookies(otherPass, m.ben.session))).status, 403);

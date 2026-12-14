@@ -564,3 +564,30 @@ test('a panel connecting before a run is due does not run early, and a panel loo
   assert.equal(await broken.engine.runNow(M), false);
   assert.equal(broken.calls.length, 0);
 });
+
+test('a failed run tells the readers the notes are behind; the next good run takes it back', async () => {
+  const statuses = [];
+  const t = setup({ sendStatus: (meetingId, ownerUserIds, stalled) => statuses.push({ meetingId, ownerUserIds, stalled }) });
+  assert.equal(t.engine.stalled(M), false);
+  t.model.answer = () => { throw Object.assign(new Error('x'), { code: 'timeout' }); };
+  t.sayMany(5);
+  await tick();
+  assert.equal(t.engine.stalled(M), true);
+  assert.deepEqual(statuses, [{ meetingId: M, ownerUserIds: ['u-ana'], stalled: true }]);
+
+  t.model.answer = () => good();
+  t.say();
+  await t.advance(INTERVAL);
+  assert.equal(t.engine.stalled(M), false);
+  // The notes themselves say they are current: no second status
+  assert.equal(statuses.length, 1);
+  assert.equal(t.sent.length, 1);
+});
+
+test('a status that cannot be sent does not stop the engine', async () => {
+  const t = setup({ sendStatus: () => { throw new Error('socket gone'); } });
+  t.model.answer = () => { throw new Error('x'); };
+  t.sayMany(5);
+  await tick();
+  assert.equal(t.engine.stalled(M), true);
+});

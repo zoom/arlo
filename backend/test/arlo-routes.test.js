@@ -194,14 +194,15 @@ test('settings accept exactly { whoCanAsk: "owner" | "anyone" }', async () => {
 test('the notes are for owners only', async () => {
   const m = await meetingWith('ARLO-NOTES==', 5); // five lines: the notes are written
   // once the owner has a panel open in the meeting to read them
-  assert.deepEqual((await call('GET', m.meetingId, 'notes', { headers: m.owner })).body, { notes: null });
+  assert.deepEqual((await call('GET', m.meetingId, 'notes', { headers: m.owner })).body, { notes: null, stalled: false });
   const panel = await h.openWs(`${srv.wsBase}?meeting_id=${encodeURIComponent(m.meetingId)}`, m.owner);
   assert.equal(panel.open, true);
   await h.wait(100);
   panel.socket.close();
   const owner = await call('GET', m.meetingId, 'notes', { headers: m.owner });
   assert.equal(owner.status, 200);
-  assert.deepEqual(Object.keys(owner.body), ['notes']);
+  assert.deepEqual(Object.keys(owner.body), ['notes', 'stalled']);
+  assert.equal(owner.body.stalled, false);
   assert.equal(owner.body.notes.summary, 'They ship Friday.');
   assert.deepEqual(owner.body.notes.decisions, ['Ship Friday']);
   assert.deepEqual(owner.body.notes.actionItems, [{ text: 'Release notes', owner: 'Ben' }]);
@@ -218,7 +219,7 @@ test('the notes are for owners only', async () => {
 
   // no notes yet
   const early = await meetingWith('ARLO-NOTES-EARLY==', 1);
-  assert.deepEqual((await call('GET', early.meetingId, 'notes', { headers: early.owner })).body, { notes: null });
+  assert.deepEqual((await call('GET', early.meetingId, 'notes', { headers: early.owner })).body, { notes: null, stalled: false });
 });
 
 test('ask answers from the stored transcript, and only for who may ask', async () => {

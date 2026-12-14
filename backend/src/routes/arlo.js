@@ -230,7 +230,8 @@ router.put('/settings', requireAuth, requireMeetingAccess, requireJson, (req, re
 
 /**
  * GET /notes
- * { notes: { summary, decisions, actionItems, updatedAt, throughSeqNo } | null }
+ * { notes: { summary, decisions, actionItems, updatedAt, throughSeqNo } | null, stalled }
+ * `stalled`: the last run to write the notes failed, so they are behind.
  * For an owner always. For everyone else in the meeting (the meeting-access
  * cookie is the proof, so a guest too) only while an owner shares the notes;
  * 403 otherwise. Decided on each request: nothing is handed out after sharing
@@ -243,7 +244,7 @@ router.get('/notes', optionalAuth, requireMeetingAccess, (req, res) => {
   if (!mayRead) {
     return forbidden(res, 'The notes are for the person who brought Arlo in, until they share them.');
   }
-  return res.json({ notes: getMeetingStore().getNotes(meetingId) });
+  return res.json({ notes: getMeetingStore().getNotes(meetingId), stalled: getNotesEngine().stalled(meetingId) });
 });
 
 /**

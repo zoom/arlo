@@ -19,7 +19,9 @@
  *     (after two minutes when the models are rate limited, or after the wait
  *     the provider named when that is longer: `retryAfterSeconds` on the
  *     error, at most an hour). After five failed runs in a row nothing more
- *     is tried until a new line is stored; the count then starts over.
+ *     is tried until a new line is stored; the count then starts over. A
+ *     failed run marks the notes as behind (`stalled`) and tells their
+ *     readers so (sendStatus), a boolean only; the next good run takes it back.
  *
  * Who writes the notes is not known here: the writer is given by
  * services/aiProvider.js, per meeting and asked before every run (an owner
@@ -148,6 +150,9 @@ function createNotesEngine({
   generate,
   presence,
   send = () => {},
+  // (meetingId, ownerUserIds, stalled) => tell the same readers that the last
+  // run failed. A boolean only: never why, never a provider's words.
+  sendStatus = () => {},
   // (meetingId, ownerUserIds) => whether a panel that may see the notes is
   // open in that meeting: one of theirs, or anyone's while the notes are
   // shared. Injected: this module knows nothing about sockets or sharing.
@@ -181,6 +186,7 @@ function createNotesEngine({
   //   failures: failed runs in a row,
   //   startedAt: when the last run started (0: none yet),
   //   rewrite: the mode changed during a run, so another follows it,
+  //   stalled: the last run failed, so the notes on screen are behind,
   //   cancel: cancels the timer, or null }
   const meetings = new Map();
 
@@ -198,7 +204,7 @@ function createNotesEngine({
       // A backstop only: a meeting normally leaves through forget()
       if (meetings.size >= maxMeetings) forget(meetings.keys().next().value);
       state = {
-        waiting: 0, dueAt: now() + interval, attempted: false, running: false, failures: 0, cancel: null, startedAt: 0, rewrite: false,
+        waiting: 0, dueAt: now() + interval, attempted: false, running: false, failures: 0, cancel: null, startedAt: 0, rewrite: false, stalled: false,
       };
       meetings.set(meetingId, state);
     }
@@ -292,6 +298,16 @@ function createNotesEngine({
     }, Math.max(delayMs, 1));
   }
 
+  /** The last run failed: say so once to the people who read the notes. Never throws. */
+  function markStalled(meetingId, state) {
+    state.stalled = true;
+    try {
+      sendStatus(meetingId, ownersOf(meetingId), true);
+    } catch {
+      // A panel that missed it reads it with the notes (GET …/arlo/notes)
+    }
+  }
+
   /**
    * Write the notes again now, whatever the timer says. Resolves true when new
    * notes were stored. Used by the timer and by tests.
@@ -312,6 +328,7 @@ function createNotesEngine({
       state.failures += 1;
       state.dueAt = now() + interval;
       log.warn('Live notes were not updated (no_writer); the notes so far are kept');
+      markStalled(meetingId, state);
       // eslint-disable-next-line no-use-before-define
       consider(meetingId);
       return false;
@@ -350,6 +367,7 @@ function createNotesEngine({
         return false;
       }
       state.failures = 0;
+      state.stalled = false;
     } catch (error) {
       // The lines of this run are still to be written up
       state.waiting += taken;
@@ -358,6 +376,7 @@ function createNotesEngine({
       // The code only: an error message can quote what the model wrote
       const code = error && typeof error.code === 'string' ? error.code : 'error';
       log.warn(`Live notes were not updated (${writer.label !== null ? `${writer.label}: ` : ''}${code}); the notes so far are kept`);
+      if (meetings.get(meetingId) === state) markStalled(meetingId, state);
     } finally {
       state.running = false;
       state.dueAt = now() + wait;
@@ -468,6 +487,7 @@ function createNotesEngine({
 
   return {
     segmentStored, ownerPanelConnected, modeChanged, runNow, forget, size: () => meetings.size,
+    stalled: (meetingId) => meetings.get(meetingId)?.stalled === true,
   };
 }
 
@@ -482,7 +502,7 @@ function getNotesEngine() {
     const config = require('../config');
     const { getMeetingStore } = require('../storage');
     const { getArloPresence } = require('./arloPresence');
-    const { sendNotesUpdated, hasNotesReaderPanel } = require('./websocket');
+    const { sendNotesUpdated, sendNotesStatus, hasNotesReaderPanel } = require('./websocket');
     const { getAiProvider } = require('./aiProvider');
     /* eslint-enable global-require */
     // Who writes a meeting's notes, and from what, is decided in one place,
@@ -493,6 +513,7 @@ function getNotesEngine() {
       presence: getArloPresence(),
       writerFor: (meetingId) => aiProvider.notesFor(meetingId),
       send: sendNotesUpdated,
+      sendStatus: sendNotesStatus,
       hasOwnerPanel: hasNotesReaderPanel,
       intervalMs: config.notesIntervalMs,
       enabled: config.aiEnabled,
