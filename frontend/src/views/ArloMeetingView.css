@@ -363,7 +363,8 @@
   min-width: 0;
 }
 
-/* The owner shares the notes with everyone: a line that says so, and one quiet button */
+/* The owner shares the notes with everyone: one quiet button (the line that
+   says they are shared is for a screen reader only, `arlo-sr-only`) */
 .arlo-share {
   gap: 0 6px;
 }
@@ -376,6 +377,20 @@
 
 .arlo-share-status:empty {
   display: none;
+}
+
+/* What a way of sharing is, beside its name: on the name's line, and under it
+   when the panel is too narrow for both */
+.arlo-share-hint {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* `.arlo-share` has a gap; `.arlo-post` has none (its status line is there while empty) */
+.arlo-post > .arlo-share-hint {
+  margin-left: 6px;
 }
 
 .arlo-post-confirm {

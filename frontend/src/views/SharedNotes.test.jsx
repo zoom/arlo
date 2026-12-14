@@ -799,3 +799,77 @@ test('no notes and no names are logged', async () => {
   expect(logged).not.toContain('March 3');
   expect(logged).not.toContain('Billing');
 });
+
+describe('what each way of sharing is, in a few words beside its name', () => {
+  const LIVE = 'Live in their Arlo panel';
+  const DOCUMENT = 'As a document on everyone\'s screen';
+  const COPY = 'A one-time copy';
+  /** The hint sits in its way's own row, after the button, and is no part of it. */
+  const besideButton = (hint, name) => {
+    const text = screen.getByText(hint);
+    const button = screen.getByRole('button', { name });
+    expect(text.closest('button')).toBeNull();
+    expect(text.parentElement).toBe(button.parentElement);
+    expect(button.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The button's name is its own words only: spoken requests and sheets use them
+    expect(button).toHaveAccessibleName(name);
+    expect(button.textContent).toBe(name);
+  };
+
+  test('each way that is offered has its hint, beside its button', async () => {
+    await openAsOwner();
+    besideButton(LIVE, SHARE);
+    besideButton(DOCUMENT, 'Open notes for everyone');
+    besideButton(COPY, 'Post notes to chat');
+  });
+
+  test('a way this Zoom client does not offer has no hint either', async () => {
+    const sdk = createZoomSdk();
+    delete sdk.sendMessageToChat;
+    delete sdk.startCollaborate;
+    await openAsOwner({ sdk });
+    besideButton(LIVE, SHARE);
+    expect(screen.queryByRole('button', { name: 'Open notes for everyone' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Post notes to chat' })).not.toBeInTheDocument();
+    expect(screen.queryByText(DOCUMENT)).not.toBeInTheDocument();
+    expect(screen.queryByText(COPY)).not.toBeInTheDocument();
+  });
+
+  test('the hint is there only while its way\'s own button is: not beside a question, "Posted" or "Stop sharing"', async () => {
+    await openAsOwner();
+    // "Open notes for everyone" asks first
+    await userEvent.click(screen.getByRole('button', { name: 'Open notes for everyone' }));
+    expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument();
+    expect(screen.queryByText(DOCUMENT)).not.toBeInTheDocument();
+    expect(screen.getByText(COPY)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    besideButton(DOCUMENT, 'Open notes for everyone');
+
+    // "Post notes to chat" asks, then says it posted
+    await userEvent.click(screen.getByRole('button', { name: 'Post notes to chat' }));
+    expect(screen.getByRole('button', { name: 'Post' })).toBeInTheDocument();
+    expect(screen.queryByText(COPY)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByText('Posted to chat just now')).toBeInTheDocument();
+    expect(screen.queryByText(COPY)).not.toBeInTheDocument();
+
+    // Shared: the button is "Stop sharing", which needs no hint
+    await userEvent.click(screen.getByRole('button', { name: SHARE }));
+    expect(await screen.findByRole('button', { name: STOP })).toBeInTheDocument();
+    expect(screen.queryByText(LIVE)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: STOP }).parentElement.querySelector('.arlo-share-hint')).toBeNull();
+  });
+
+  test('that the notes are shared is said once on screen: the line is for a screen reader, the button above says it', async () => {
+    await openAsOwner();
+    await userEvent.click(screen.getByRole('button', { name: SHARE }));
+    const line = await screen.findByText(IS_SHARED);
+    expect(line).toHaveAttribute('role', 'status');
+    expect(line).toHaveClass('arlo-sr-only');
+    expect(screen.getByRole('button', { name: 'Sharing with everyone', expanded: true })).toBeInTheDocument();
+    // The live region is there before it has anything to say, so the change is announced
+    await userEvent.click(screen.getByRole('button', { name: STOP }));
+    await screen.findByRole('button', { name: SHARE });
+    expect(document.querySelector('.arlo-share [role="status"]')).toHaveTextContent('');
+  });
+});
