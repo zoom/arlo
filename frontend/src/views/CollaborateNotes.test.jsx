@@ -227,10 +227,24 @@ describe('the notes as a document while the app runs in Collaborate', () => {
     expect(screen.getAllByRole('button').map((one) => one.textContent)).toEqual([CLOSE]);
   });
 
-  test('a paused Arlo on the shared page: said, without Resume', async () => {
-    await open({ sdk: inCollaborate(), state: { ...OWNER, notesShared: true, myStreamPaused: true, paused: true } });
+  test('a paused Arlo on the shared page: said, with Resume, which works; no Pause or Remove Arlo', async () => {
+    const user = userEvent.setup();
+    const { sdk } = await open({ sdk: inCollaborate(), state: { ...OWNER, notesShared: true, myStreamPaused: true, paused: true } });
     await screen.findByRole('heading', { name: 'Meeting notes' });
     expect(await screen.findByText('Arlo is paused')).toBeInTheDocument();
+    for (const name of ['Pause', 'Remove Arlo']) expect(button(name)).not.toBeInTheDocument();
+    // A paused Arlo hears nothing: the button is the only way back short of closing the page
+    await user.click(await screen.findByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(sdk.resumeRTMS).toHaveBeenCalledTimes(1));
+    expect(sdk.pauseRTMS).not.toHaveBeenCalled();
+    expect(sdk.stopRTMS).not.toHaveBeenCalled();
+    expect(button('Close for everyone')).toBeInTheDocument();
+  });
+
+  test('someone who does not control Arlo has no Resume there while Arlo is paused', async () => {
+    await open({ sdk: inCollaborate(), state: { ...PARTICIPANT, paused: true } });
+    await screen.findByRole('heading', { name: 'Meeting notes' });
+    await screen.findByText(NOTES.summary);
     for (const name of ['Resume', 'Pause', 'Remove Arlo']) expect(button(name)).not.toBeInTheDocument();
   });
 

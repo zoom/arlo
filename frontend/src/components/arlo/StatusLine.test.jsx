@@ -5,7 +5,7 @@ import { vi } from 'vitest';
 import StatusLine from './StatusLine';
 
 // The status line on a page everyone sees (`quiet`): where Arlo is, without
-// the stream's controls. The line alone, with the meeting's stream faked.
+// Pause and Remove Arlo. Resume stays: a paused Arlo hears no request to come back. The line alone, with the meeting's stream faked.
 
 const meeting = {
   rtmsPhase: 'active', rtmsActive: true, rtmsPaused: false, rtmsLoading: false, rtmsError: null, rtmsWaitingLong: false,
@@ -31,10 +31,15 @@ test('quiet: the label without Pause and Remove Arlo; without it both are there'
   expect(button('Remove Arlo')).toBeInTheDocument();
 });
 
-test('quiet: a paused Arlo is said, without Resume', () => {
+test('quiet: a paused Arlo is said, with Resume and nothing else: a paused Arlo hears nothing, so the button is the way back', async () => {
   render(line({ quiet: true, myStreamPaused: true }));
   expect(screen.getByText('Arlo is paused')).toBeInTheDocument();
-  expect(screen.queryAllByRole('button')).toHaveLength(0);
+  expect(screen.getAllByRole('button').map((one) => one.textContent)).toEqual(['Resume']);
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Resume' }));
+  expect(meeting.resumeRTMS).toHaveBeenCalledTimes(1);
+  expect(meeting.resumeRTMS).toHaveBeenCalledWith({ pausedOnServer: true });
+  expect(meeting.pauseRTMS).not.toHaveBeenCalled();
+  expect(meeting.stopRTMS).not.toHaveBeenCalled();
 });
 
 test('quiet: "Bring Arlo back" stays when Arlo has left', async () => {

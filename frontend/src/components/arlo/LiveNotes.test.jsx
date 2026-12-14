@@ -135,4 +135,13 @@ describe('LiveNotes', () => {
     showWith({ notes: null, canControl: false });
     expect(screen.queryByRole('button', { name: 'Summarize the meeting so far' })).not.toBeInTheDocument();
   });
+
+  test.each([
+    ['their own stream is paused', { myStreamPaused: true }],
+    ['every stream in the meeting is paused', { paused: true }],
+  ])('no examples while Arlo is paused (%s): it hears nothing said after "Arlo, …"', (_, props) => {
+    showWith({ notes: null, ...props });
+    expect(screen.queryByText(/Try asking/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Summarize the meeting so far' })).not.toBeInTheDocument();
+  });
 });

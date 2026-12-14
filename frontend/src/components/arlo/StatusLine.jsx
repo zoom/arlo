@@ -43,9 +43,10 @@ const CONFIRM_MS = 5000;
  * lib/channel.js): the dot and the label move by
  * those marks, in CSS only (views/ArloMeetingView.css), and stand still for
  * someone who asked for reduced motion.
- * `quiet`: on a page everyone sees: where Arlo is, without Pause, Resume and
- * Remove. Bringing Arlo back stays. (Arlo can still be asked to pause or
- * leave: what the panel tells the server it can do does not read this.)
+ * `quiet`: on a page everyone sees: where Arlo is, without Pause and Remove.
+ * Resume stays while Arlo is paused: Arlo can still be asked to pause there
+ * (what the panel tells the server it can do does not read this), and a
+ * paused Arlo hears no request to come back. Bringing Arlo back stays too.
  */
 export default function StatusLine({
   present, paused, myStreamPaused = false, myStreamLive = null, canControl, thinking = false,
@@ -112,7 +113,7 @@ export default function StatusLine({
             {!quiet && status === 'live' && (
               <Button variant="ghost" size="sm" onClick={() => pauseRTMS()} disabled={rtmsLoading}>Pause</Button>
             )}
-            {!quiet && status === 'paused' && (
+            {status === 'paused' && (
               <Button variant="ghost" size="sm" onClick={() => resumeRTMS({ pausedOnServer: myStreamPaused })} disabled={rtmsLoading}>Resume</Button>
             )}
             {!quiet && inMeeting && (

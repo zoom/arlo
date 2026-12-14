@@ -16,11 +16,14 @@ import NotesBy from './NotesBy';
  * `emptyText`: what stands in for notes that are not written yet, when the
  * screen has its own words for it.
  * `stalled`: the server said its last run failed; said in fixed words, never why.
+ * "Arlo will try again" only while `listening`: after Arlo has left nothing is tried.
  * Under notes that say something, on a deployment where Zoom AI Services
  * write them: the line "Notes by Zoom AI Services" (NotesBy). Every screen
  * that shows notes shows them through this component, so it is on all of them.
  */
 const BEHIND_EMPTY = 'Arlo couldn\'t write the notes yet. It will try again.';
+const BEHIND = 'These notes are behind.';
+const BEHIND_RETRYING = 'These notes are behind. Arlo will try again.';
 
 export default function NotesDocument({ notes, listening = true, actions = null, emptyText = null, stalled = false }) {
   const summary = typeof notes?.summary === 'string' ? notes.summary.trim() : '';
@@ -89,7 +92,7 @@ export default function NotesDocument({ notes, listening = true, actions = null,
       <ArloDid actions={actions} />
       {!empty && <NotesBy by={notes?.by ?? null} />}
       {notice && <p className="arlo-notes-notice">{notice}</p>}
-      {stalled && !empty && <p className="arlo-notes-notice" role="status">These notes are behind. Arlo will try again.</p>}
+      {stalled && !empty && <p className="arlo-notes-notice" role="status">{listening ? BEHIND_RETRYING : BEHIND}</p>}
     </article>
   );
 }

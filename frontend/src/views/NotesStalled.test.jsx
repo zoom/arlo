@@ -9,6 +9,8 @@ import {
 // screen says so in fixed words, and stops saying it when notes arrive.
 const BEHIND_EMPTY = 'Arlo couldn\'t write the notes yet. It will try again.';
 const BEHIND = 'These notes are behind. Arlo will try again.';
+// After Arlo has left nothing is tried: only what is true is said
+const BEHIND_LEFT = 'These notes are behind.';
 const LISTENING = 'Arlo is listening. Notes appear after the first minute or so.';
 const SHARED = { ...ANA_BROUGHT_ARLO, notesShared: true };
 
@@ -43,6 +45,19 @@ test('with notes on screen: one quiet line under them', async () => {
   await screen.findByText(NOTES.summary);
   await send(serverMessage.notesStatus(true));
   expect(await screen.findByText(BEHIND)).toBeInTheDocument();
+});
+
+test('with notes on screen after Arlo has left: behind, without a promise to try again', async () => {
+  await open();
+  await send(serverMessage.notes(NOTES));
+  await screen.findByText(NOTES.summary);
+  await send(serverMessage.notesStatus(true));
+  expect(await screen.findByText(BEHIND)).toBeInTheDocument();
+  await send(serverMessage.status('rtms_stopped'));
+  await send(serverMessage.arloState({ ...OWNER, present: false, myStreamLive: false }));
+  expect(await screen.findByText(BEHIND_LEFT)).toBeInTheDocument();
+  expect(screen.queryByText(BEHIND)).not.toBeInTheDocument();
+  expect(screen.getByText(NOTES.summary)).toBeInTheDocument();
 });
 
 test('anything but the server\'s own true is not a failure', async () => {

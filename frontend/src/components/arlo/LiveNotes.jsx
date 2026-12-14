@@ -54,6 +54,8 @@ import Button from '../ui/Button';
  * While Arlo is in the meeting and there are no notes yet, someone who may
  * control Arlo has three example requests under the notes' first line
  * (components/arlo/TryAsking.jsx); pressing one fills the input, and sends nothing.
+ * Not while Arlo is paused (this person's own stream, or every stream in the
+ * meeting): the line above them says to say it aloud, and a paused Arlo hears nothing.
  */
 /**
  * The owner's ways of giving the notes to the meeting, behind one "Share"
@@ -99,11 +101,13 @@ export default function LiveNotes({
   // What an example request put into the Ask box: { text, n } (n: a press of the same one counts again)
   const [suggestion, setSuggestion] = useState(null);
   const noNotesYet = notesToChatMessage(notes) === '';
+  // Paused as the status line reads it for an owner (their own stream), or for the whole meeting
+  const arloPaused = myStreamPaused === true || paused === true;
   const notesPane = (
     <div className="arlo-scroll">
       {/* What Arlo was asked and did is in the meeting record, not under the notes */}
       <NotesDocument notes={notes} listening={present} stalled={notesStalled} />
-      {canControl && present && noNotesYet && (
+      {canControl && present && !arloPaused && noNotesYet && (
         <TryAsking onPick={(text) => setSuggestion((was) => ({ text, n: (was?.n ?? 0) + 1 }))} />
       )}
     </div>

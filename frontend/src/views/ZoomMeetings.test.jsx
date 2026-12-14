@@ -66,6 +66,22 @@ describe('Arlo\'s answer from past meetings, on the owner\'s notes screen', () =
     expect(card()).not.toBeInTheDocument();
   });
 
+  test('while Arlo handles the next request the answer steps back, and comes forward when Arlo is done', async () => {
+    await open();
+    await send(result(RESULT));
+    const region = await screen.findByRole('region', { name: 'From your Zoom meetings' });
+    const wrapper = region.closest('.arlo-results');
+    expect(wrapper).not.toBeNull();
+    expect(wrapper).not.toHaveAttribute('data-stale');
+    await send(serverMessage.thinking(true));
+    await waitFor(() => expect(wrapper).toHaveAttribute('data-stale', 'true'));
+    // The answer is still there to read
+    expect(card()).toBeInTheDocument();
+    await send(serverMessage.thinking(false));
+    await waitFor(() => expect(wrapper).not.toHaveAttribute('data-stale'));
+    expect(card()).toBeInTheDocument();
+  });
+
   test('"Post to chat" shows the exact message first, and posts that and nothing else: never a meeting\'s topic', async () => {
     const sdk = createZoomSdk();
     await open({ sdk });

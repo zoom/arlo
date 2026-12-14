@@ -282,6 +282,20 @@ describe('the page is on everyone\'s screen: nothing private is on it', () => {
     for (const name of ['Pause', 'Resume', 'Remove Arlo']) expect(button(name)).not.toBeInTheDocument();
   });
 
+  test('a paused Arlo on the page: said, with Resume, which works; no Pause or Remove Arlo', async () => {
+    const { sdk, user } = await showing({ state: { ...OWNER, myStreamPaused: true, paused: true } });
+    expect(page()).toBeInTheDocument();
+    expect(await screen.findByText('Arlo is paused')).toBeInTheDocument();
+    for (const name of ['Pause', 'Remove Arlo']) expect(button(name)).not.toBeInTheDocument();
+    // A paused Arlo hears nothing: the button is the only way back short of ending the share
+    await user.click(await screen.findByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(sdk.resumeRTMS).toHaveBeenCalledTimes(1));
+    expect(sdk.pauseRTMS).not.toHaveBeenCalled();
+    expect(sdk.stopRTMS).not.toHaveBeenCalled();
+    expect(button(STOP)).toBeInTheDocument();
+    expect(page()).toBeInTheDocument();
+  });
+
   test('the shell has no back arrow, logo, search or settings, and no live-meeting banner; it is back after', async () => {
     const { user } = await showing();
     for (const name of [/back/i, 'Settings', 'Search', 'Arlo', 'Switch experience']) expect(button(name)).not.toBeInTheDocument();

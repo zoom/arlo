@@ -60,8 +60,9 @@ export const hasOwnStream = (status) => OWN_STREAM.has(status);
  * paused), 'paused' (it can be resumed), 'reconnecting' (neither; it can
  * still be removed), or null when there is none of theirs to act on. Exactly
  * when the status line shows Pause, Resume and Remove Arlo to an owner on
- * the notes screen. (On a page everyone sees the line leaves the buttons out,
- * `quiet`; the stream can be acted on all the same, so this does not change.)
+ * the notes screen. (On a page everyone sees the line leaves Pause and Remove
+ * Arlo out, `quiet`; the stream can be acted on all the same, so this does
+ * not change.)
  */
 export function ownStreamStatus({ phase, present, myStreamPaused, myStreamLive }) {
   const status = arloStatus({
