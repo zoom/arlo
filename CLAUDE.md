@@ -12,10 +12,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### Available in Demo Mode:
 - **Live transcription** — Real-time via WebSocket; held in memory for the meeting so late or reconnecting panels can catch up
-- **Live notes** — Summary, decisions and action items, written from the stored transcript on a timer and shown to the people who brought Arlo in, and to everyone in the meeting who has Arlo open while one of them shares the notes
+- **Live notes** — Summary, decisions and action items, written from the stored transcript (without the sentences said to Arlo) on a timer and shown to the people who brought Arlo in, and to everyone in the meeting who has Arlo open while one of them shares the notes
 - **Ask Arlo** — A typed question, answered from the stored transcript, private to the asker; a general question (a fact, a date, a conversion) is answered from what the model knows and marked "Not from this meeting. May be wrong.", or, with `WEB_SEARCH_ENABLED`, after a web search and marked "From a web search. May be wrong."
 - **Meeting record** — What was said and what happened since Arlo joined, for everyone in the meeting
-- **Kinds of meeting** — The person who brings Arlo in picks one of six (general, sales, clinical, interview, support, legal) with the Arlo icon on the home page or in Settings; the live notes take that kind's sections, and the notes screen gets a second tab with that kind's example record (an invented patient, account, matter, candidate or customer that ships with the code)
+- **Kinds of meeting** — The person who brings Arlo in picks one of six (general, sales, clinical, interview, support, legal) with the Arlo icon on the home page or the meeting's screen, or in Settings; the live notes take that kind's sections, and the notes screen gets a second tab with that kind's example record (an invented patient, account, matter, candidate or customer that ships with the code)
 
 ### Not Available in Demo Mode:
 - Meeting history
