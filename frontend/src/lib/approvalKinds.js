@@ -107,7 +107,7 @@ function agentDetail({ askedBy, askerVerified, channel }) {
  */
 function agentRequestLine({ request, channel }) {
   if (request === null) return null;
-  return channel === 'chat' ? `They wrote in the chat: \u201c${request}\u201d` : `They asked: \u201c${request}\u201d`;
+  return channel === 'chat' ? `They wrote in the chat: \u201c${request}\u201d` : `Asked: \u201c${request}\u201d`;
 }
 
 /**
@@ -206,6 +206,19 @@ export const hasChoiceOption = (approval, option) => (
   approval !== null && typeof approval === 'object' && approval.kind === AGENT_CHOICE && typeof option === 'string'
     && (choiceOptions(approval.options) ?? []).some((one) => one.id === option)
 );
+
+/**
+ * A sheet's question as [the question, what follows from it], for display
+ * only: cut after the first "? ". Nothing is dropped or changed: both parts
+ * are shown, the first as the heading, and the two with one space between
+ * them are the text as it came. A text without "? ", or with nothing but
+ * blanks after it, is all heading.
+ */
+export function splitQuestion(question) {
+  const at = typeof question === 'string' ? question.indexOf('? ') : -1;
+  if (at === -1 || question.slice(at + 2).trim() === '') return [question, ''];
+  return [question.slice(0, at + 1), question.slice(at + 2)];
+}
 
 export const APPROVAL_KINDS = Object.freeze({
   share_notes: Object.freeze({

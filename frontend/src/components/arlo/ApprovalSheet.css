@@ -52,6 +52,14 @@
   overflow-wrap: anywhere;
 }
 
+/* What follows from agreeing: read with the question, not shouted with it */
+.arlo-sheet-consequence {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 /* What will be posted, whole: its own box, which scrolls when the text is long.
    Nothing is cut and nothing is hidden behind an ellipsis. */
 .arlo-sheet-body {

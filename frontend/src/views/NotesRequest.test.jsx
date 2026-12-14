@@ -25,7 +25,7 @@ const findArmedSheet = async () => {
   return dialog;
 };
 /** The seconds the sheet says are left. */
-const countdown = (dialog) => Number.parseInt(within(dialog).getByText(/^\d+s$/).textContent, 10);
+const countdown = (dialog) => Number.parseInt(within(dialog).getByText(/^Expires in \d+s$/).textContent.replace(/\D/g, ''), 10);
 const approvalCalls = (fetchMock) => fetchMock.mock.calls.filter(([url]) => String(url).startsWith(arloPath('approvals')));
 const attendee = (extra = {}) => createZoomSdk({ role: 'attendee', screenName: 'Ben', ...extra });
 
@@ -79,7 +79,7 @@ describe('the owner is asked in a sheet over the notes', () => {
     expect(dialog).toHaveAttribute('tabindex', '-1');
     expect(share).not.toHaveFocus();
     expect(within(dialog).getByRole('button', { name: 'Not now' })).toBeEnabled();
-    expect(within(dialog).getByText(/^\d+s$/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^Expires in \d+s$/)).toBeInTheDocument();
 
     // The notes are still there, dimmed and out of reach
     const behind = screen.getByText(NOTES.summary).closest('[inert]');

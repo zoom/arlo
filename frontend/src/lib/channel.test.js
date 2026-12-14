@@ -114,7 +114,7 @@ describe('a sheet for a request written in the chat', () => {
     expect(approvalTexts({ ...approval, channel: 'voice', askedBy: undefined }).detail).toBe('Someone in the meeting asked by voice.');
     expect(approvalTexts({ ...approval, channel: 'panel' }).detail).toBe('Someone in the meeting asked.');
     for (const channel of ['voice', 'panel', 'Chat', undefined]) {
-      expect(approvalTexts({ ...approval, channel }).requestLine).toBe(`They asked: “${approval.request}”`);
+      expect(approvalTexts({ ...approval, channel }).requestLine).toBe(`Asked: “${approval.request}”`);
     }
   });
 

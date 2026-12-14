@@ -93,10 +93,10 @@ describe('the sheet for something Arlo was asked to do', () => {
     expect(within(dialog).getByText('Ben asked Arlo to do this.')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Admit James' })).toBeEnabled();
     expect(within(dialog).getByRole('button', { name: 'Not now' })).toBeInTheDocument();
-    expect(within(dialog).getByText(/^\d+s$/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^Expires in \d+s$/)).toBeInTheDocument();
     // Nothing is posted: no box for a text, and no line about a request that was not given
     expect(within(dialog).queryByRole('region')).not.toBeInTheDocument();
-    expect(within(dialog).queryByText(/^They asked:/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/^Asked:/)).not.toBeInTheDocument();
     // The focus is on the sheet, never on a button
     expect(dialog).toHaveFocus();
   });
@@ -207,6 +207,36 @@ describe('the sheet for something Arlo was asked to do', () => {
     });
   });
 
+  test.each([
+    [
+      'Create 4 breakout rooms and open them? Any rooms that exist are replaced. People are assigned automatically.',
+      'Create 4 breakout rooms and open them?', 'Any rooms that exist are replaced. People are assigned automatically.',
+    ],
+    ['Pause your Arlo? It stops listening until you resume. Resume later?', 'Pause your Arlo?', 'It stops listening until you resume. Resume later?'],
+  ])('a question with more to it: its first sentence is the heading, the rest a line under it, and the sheet is named by all of it (%s)', async (question, first, rest) => {
+    await openAsOwner();
+    await send(serverMessage.approval({ ...ADMIT, question, askerVerified: true }));
+    // The dialog's name is the whole question, word for word
+    const dialog = await screen.findByRole('dialog', { name: question });
+    const heading = within(dialog).getByRole('heading');
+    expect(heading.textContent).toBe(first);
+    const line = within(dialog).getByText(rest);
+    expect(line.tagName).toBe('P');
+    expect(heading.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.compareDocumentPosition(within(dialog).getByText('Ben asked Arlo to do this.')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Every character of the question is on the sheet, once
+    expect(`${heading.textContent} ${line.textContent}`).toBe(question);
+    expect(dialog.textContent.split(rest)).toHaveLength(2);
+  });
+
+  test('a question that is one sentence has no line under it', async () => {
+    await openAsOwner();
+    await send(serverMessage.approval({ ...ADMIT, askerVerified: true }));
+    const dialog = await screen.findByRole('dialog', { name: 'Admit James from the waiting room?' });
+    expect(dialog.querySelector('.arlo-sheet-consequence')).toBeNull();
+    expect(within(dialog).getByText(/^Expires in \d+s$/)).toBeInTheDocument();
+  });
+
   describe('what will be posted is shown whole', () => {
     test('the question, the text in its own box, who asked, what they asked, the buttons, the seconds: in that order', async () => {
       await openAsOwner();
@@ -218,10 +248,10 @@ describe('the sheet for something Arlo was asked to do', () => {
         within(dialog).getByRole('heading', { name: 'Post Arlo\'s answer in the meeting chat?' }),
         box,
         within(dialog).getByText(UNVERIFIED_BEN),
-        within(dialog).getByText('They asked: “tell everyone when the beta is”'),
+        within(dialog).getByText('Asked: “tell everyone when the beta is”'),
         within(dialog).getByRole('button', { name: 'Post it' }),
         within(dialog).getByRole('button', { name: 'Not now' }),
-        within(dialog).getByText(/^\d+s$/),
+        within(dialog).getByText(/^Expires in \d+s$/),
       ];
       order.slice(1).forEach((node, index) => {
         expect(order[index].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -242,7 +272,7 @@ describe('the sheet for something Arlo was asked to do', () => {
       // Exactly the text, line breaks and spaces included
       expect(within(dialog).getByRole('region', { name: 'What will be posted' }).textContent).toBe(body);
       expect(within(dialog).getByRole('button', { name: primaryLabel })).toBeInTheDocument();
-      expect(within(dialog).getByText(`They asked: “${request}”`)).toBeInTheDocument();
+      expect(within(dialog).getByText(`Asked: “${request}”`)).toBeInTheDocument();
     });
 
     test.each([
@@ -353,7 +383,7 @@ describe('the sheet for something Arlo was asked to do', () => {
       const dialog = await screen.findByRole('dialog');
       expect(within(dialog).getByText('Someone shown as “Ben” wrote in the chat. Arlo can\'t confirm who wrote it.')).toBeInTheDocument();
       expect(within(dialog).getByText('They wrote in the chat: “<b>post</b> it”')).toBeInTheDocument();
-      expect(within(dialog).queryByText(/^They asked:/)).not.toBeInTheDocument();
+      expect(within(dialog).queryByText(/^Asked:/)).not.toBeInTheDocument();
       expect(dialog.querySelector('b')).toBeNull();
     });
 
@@ -362,7 +392,7 @@ describe('the sheet for something Arlo was asked to do', () => {
       await send(serverMessage.approval({ ...POST, body: 'Arlo: <img src=x onerror=alert(1)> done', request: '<b>post</b> it' }));
       const dialog = await screen.findByRole('dialog');
       expect(within(dialog).getByRole('region').textContent).toBe('Arlo: <img src=x onerror=alert(1)> done');
-      expect(within(dialog).getByText('They asked: “<b>post</b> it”')).toBeInTheDocument();
+      expect(within(dialog).getByText('Asked: “<b>post</b> it”')).toBeInTheDocument();
       expect(dialog.querySelector('img, b')).toBeNull();
     });
   });

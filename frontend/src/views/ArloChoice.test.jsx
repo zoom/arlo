@@ -75,7 +75,7 @@ describe('the sheet', () => {
     expect(within(dialog).getByRole('heading', { name: QUESTION })).toBeInTheDocument();
     expect(buttonNames(dialog)).toEqual([STOP_SHARING, CLOSE_NOTES, NONE]);
     expect(within(dialog).getByText('Ben asked Arlo to do this.')).toBeInTheDocument();
-    expect(within(dialog).getByText(/^\d+s$/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^Expires in \d+s$/)).toBeInTheDocument();
     // no single button that agrees to "it", no text to post, and nothing to scroll first
     expect(within(dialog).queryByRole('button', { name: 'Do it' })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Not now' })).not.toBeInTheDocument();
@@ -106,7 +106,7 @@ describe('the sheet', () => {
     await send(serverMessage.approval({ ...CHOICE, askerVerified: false, request: 'stop the notes' }));
     const dialog = await screen.findByRole('dialog', { name: QUESTION });
     expect(within(dialog).getByText('Someone shown as “Ben” asked by voice. Arlo can\'t confirm who spoke.')).toBeInTheDocument();
-    expect(within(dialog).getByText('They asked: “stop the notes”')).toBeInTheDocument();
+    expect(within(dialog).getByText('Asked: “stop the notes”')).toBeInTheDocument();
   });
 
   test('a request written in the chat says so, in both lines', async () => {
@@ -115,7 +115,7 @@ describe('the sheet', () => {
     const dialog = await screen.findByRole('dialog', { name: QUESTION });
     expect(within(dialog).getByText('Someone shown as “Ben” wrote in the chat. Arlo can\'t confirm who wrote it.')).toBeInTheDocument();
     expect(within(dialog).getByText('They wrote in the chat: “stop the notes”')).toBeInTheDocument();
-    expect(within(dialog).queryByText(/^They asked:/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/^Asked:/)).not.toBeInTheDocument();
   });
 
   test('a label is shown exactly as given, as text', async () => {

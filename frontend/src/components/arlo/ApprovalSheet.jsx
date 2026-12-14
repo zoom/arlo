@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useToast } from '../../contexts/ToastContext';
 import useSecondsLeft from '../../hooks/useSecondsLeft';
-import { approvalTexts } from '../../lib/approvalKinds';
+import { approvalTexts, splitQuestion } from '../../lib/approvalKinds';
 import { makeOutsideInert } from '../../lib/outsideInert';
 import Button from '../ui/Button';
 import './ApprovalSheet.css';
@@ -24,7 +24,10 @@ const END_SLACK_PX = 2;
  * all the panel does: the server runs it. The texts come from
  * lib/approvalKinds.js; an approval it has none for renders nothing.
  *
- * The owner approves exactly what they see. Text that will be posted (`body`)
+ * The owner approves exactly what they see. A question with more than one
+ * sentence is shown whole in two parts (`splitQuestion`): its first sentence
+ * as the heading, the rest as a line under it; the sheet's name is both.
+ * Text that will be posted (`body`)
  * is shown in full in its own box, which scrolls when it is long; the primary
  * button stays disabled until that box is on screen and, when the text is
  * taller than the box, until it has been scrolled to its end once. Under it:
@@ -76,6 +79,7 @@ export default function ApprovalSheet({
 }) {
   const { addToast } = useToast();
   const questionId = useId();
+  const restId = useId();
   const detailId = useId();
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -253,22 +257,27 @@ export default function ApprovalSheet({
             Not now
           </Button>
         </div>
-        {secondsLeft !== null && <p className="arlo-sheet-countdown">{`${secondsLeft}s`}</p>}
+        {secondsLeft !== null && <p className="arlo-sheet-countdown">{`Expires in ${secondsLeft}s`}</p>}
       </div>
     );
   }
+
+  // The question's first sentence is the heading, the rest a line under it:
+  // all of it is shown, and all of it is the sheet's name
+  const [heading, consequence] = splitQuestion(kind.question);
 
   return (
     <div
       className="arlo-sheet"
       role="dialog"
       aria-modal="true"
-      aria-labelledby={questionId}
+      aria-labelledby={consequence === '' ? questionId : `${questionId} ${restId}`}
       aria-describedby={detailId}
       tabIndex={-1}
       ref={sheetRef}
     >
-      <h2 className="arlo-sheet-question" id={questionId}>{kind.question}</h2>
+      <h2 className="arlo-sheet-question" id={questionId}>{heading}</h2>
+      {consequence !== '' && <p className="arlo-sheet-consequence" id={restId}>{consequence}</p>}
       {body !== null && (
         <div
           className="arlo-sheet-body"
@@ -308,7 +317,7 @@ export default function ApprovalSheet({
           {kind.secondary}
         </Button>
       </div>
-      {secondsLeft !== null && <p className="arlo-sheet-countdown">{`${secondsLeft}s`}</p>}
+      {secondsLeft !== null && <p className="arlo-sheet-countdown">{`Expires in ${secondsLeft}s`}</p>}
     </div>
   );
 }

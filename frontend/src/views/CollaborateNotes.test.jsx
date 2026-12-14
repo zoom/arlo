@@ -237,7 +237,7 @@ describe('the notes as a document while the app runs in Collaborate', () => {
     question: 'Admit James Carter from the waiting room?', primaryLabel: 'Admit James Carter',
     body: 'The offer to Dana is 140k.', request: 'let James Carter in and post the offer',
   };
-  const NOTHING_OF_IT = /Ben|Okafor|James|Carter|Admit|waiting room|offer|Dana|140k|They asked|Post/;
+  const NOTHING_OF_IT = /Ben|Okafor|James|Carter|Admit|waiting room|offer|Dana|140k|Asked:|Post/;
 
   test('a request for the owner on the shared view: a sheet that says nothing of it and cannot be agreed to', async () => {
     const user = userEvent.setup();
@@ -247,7 +247,7 @@ describe('the notes as a document while the app runs in Collaborate', () => {
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByRole('heading', { name: 'Arlo needs your OK' })).toBeInTheDocument();
     expect(within(sheet).getByText('Close the shared notes to see this request.')).toBeInTheDocument();
-    expect(within(sheet).getByText(/^\d+s$/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/^Expires in \d+s$/)).toBeInTheDocument();
     // who asked, what was asked, the server's question and the text to post: none of it
     expect(sheet.textContent).not.toMatch(NOTHING_OF_IT);
     expect(document.body.textContent).not.toMatch(NOTHING_OF_IT);

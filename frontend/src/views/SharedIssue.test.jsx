@@ -573,7 +573,7 @@ describe('a request for the owner\'s approval while the page is up', () => {
     question: 'Admit James Carter from the waiting room?', primaryLabel: 'Admit James Carter',
     body: 'The offer to Dana is 140k.', request: 'let James Carter in and post the offer',
   };
-  const NOTHING_OF_IT = /Ben|Okafor|James|Carter|Admit|waiting room|offer|Dana|140k|They asked|Post/;
+  const NOTHING_OF_IT = /Ben|Okafor|James|Carter|Admit|waiting room|offer|Dana|140k|Asked:|Post/;
 
   test('a sheet that says nothing of it and cannot be agreed to', async () => {
     const { fetchMock, user } = await showing();
@@ -582,7 +582,7 @@ describe('a request for the owner\'s approval while the page is up', () => {
     expect(within(sheet).getByRole('heading', { name: 'Arlo needs your OK' })).toBeInTheDocument();
     expect(within(sheet).getByText('Stop showing the issue to see this request.')).toBeInTheDocument();
     expect(within(sheet).queryByText(/shared notes/)).not.toBeInTheDocument();
-    expect(within(sheet).getByText(/^\d+s$/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/^Expires in \d+s$/)).toBeInTheDocument();
     expect(sheet.textContent).not.toMatch(NOTHING_OF_IT);
     expect(document.body.textContent).not.toMatch(NOTHING_OF_IT);
     expect(within(sheet).queryByRole('region')).not.toBeInTheDocument();

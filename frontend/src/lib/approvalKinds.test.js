@@ -1,5 +1,5 @@
 import {
-  AGENT_CHOICE, CHOICE_LIMITS, parseApproval, approvalTexts, firstShowableApproval,
+  AGENT_CHOICE, CHOICE_LIMITS, parseApproval, approvalTexts, firstShowableApproval, splitQuestion,
 } from './approvalKinds';
 
 // 'agent_choice': Arlo asks which of two or three things was meant. Read as
@@ -115,4 +115,38 @@ describe('approvalTexts: an agent_choice', () => {
     const good = choice({ id: 'b' });
     expect(firstShowableApproval([choice({ id: 'a', options: [TWO[0]] }), good])).toBe(good);
   });
+});
+
+describe('splitQuestion: the question, then what follows from it', () => {
+  const ROOMS = 'Create 4 breakout rooms and open them? Any rooms that exist are replaced. People are assigned automatically.';
+  const PAUSE = 'Pause your Arlo? It stops listening until you resume. Resume later?';
+
+  test('cut after the first "? "', () => {
+    expect(splitQuestion(ROOMS))
+      .toEqual(['Create 4 breakout rooms and open them?', 'Any rooms that exist are replaced. People are assigned automatically.']);
+    // A second question mark does not cut again
+    expect(splitQuestion(PAUSE)).toEqual(['Pause your Arlo?', 'It stops listening until you resume. Resume later?']);
+  });
+
+  test('a text with nothing after its question is all heading', () => {
+    expect(splitQuestion('Mute everyone in the meeting?')).toEqual(['Mute everyone in the meeting?', '']);
+    expect(splitQuestion('No question mark here')).toEqual(['No question mark here', '']);
+    expect(splitQuestion('What?No space')).toEqual(['What?No space', '']);
+    // Nothing but blanks after the "?": not cut, so not one of them is lost
+    expect(splitQuestion('Mute everyone?  ')).toEqual(['Mute everyone?  ', '']);
+  });
+
+  test('nothing is dropped or changed: the parts with one space between them are the question', () => {
+    for (const question of [ROOMS, PAUSE, 'A?  B', 'A? ?', '? x', `${'q'.repeat(100)}? ${'r'.repeat(98)}`]) {
+      const [heading, rest] = splitQuestion(question);
+      expect(rest).not.toBe('');
+      expect(`${heading} ${rest}`).toBe(question);
+    }
+  });
+});
+
+test('what was asked is quoted after "Asked:", and what was written in the chat as before', () => {
+  const approval = { id: ID, kind: 'agent_action', expiresAt: 1000, question: 'Mute everyone in the meeting?', primaryLabel: 'Mute everyone', request: 'mute all' };
+  expect(approvalTexts(parseApproval({ ...approval, channel: 'voice' })).requestLine).toBe('Asked: \u201cmute all\u201d');
+  expect(approvalTexts(parseApproval({ ...approval, channel: 'chat' })).requestLine).toBe('They wrote in the chat: \u201cmute all\u201d');
 });
