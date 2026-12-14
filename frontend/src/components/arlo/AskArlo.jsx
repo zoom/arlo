@@ -26,7 +26,9 @@ const WAITING_MS = 70 * 1000;
  * search (`searched: true`) says that instead, with the sites it names.
  *
  * `suggestion`: `{ text, n }` from an example request; it fills the box and
- * is never sent by itself.
+ * is never sent by itself: only a press of Enter (not one repeated by a held
+ * key) or of the button sends. One that arrives while a question is being
+ * answered stays in the box when the answer comes.
  */
 export default function AskArlo({ suggestion = null }) {
   const {
@@ -67,8 +69,15 @@ export default function AskArlo({ suggestion = null }) {
       searched: result.general === true && result.searched === true,
       sources: result.sources,
     });
-    setQuestion('');
+    // The box is emptied only when it still holds what was sent: an example pressed meanwhile stays
+    setQuestion((now) => (now === question ? '' : now));
     setWaiting(result.action?.status === 'waiting_approval' ? { id: result.action.id } : null);
+  };
+
+  // An Enter that repeats because the key is held sends nothing: the key that
+  // pressed an example is still down when the focus arrives in the box
+  const holdRepeatedEnter = (event) => {
+    if (event.key === 'Enter' && event.repeat) event.preventDefault();
   };
 
   // One place for what Arlo last answered: a result that arrives (over the
@@ -124,6 +133,7 @@ export default function AskArlo({ suggestion = null }) {
           maxLength={MAX_QUESTION_CHARS}
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
+          onKeyDown={holdRepeatedEnter}
           disabled={asking}
         />
         <Button type="submit" size="icon" aria-label="Ask" disabled={asking}>

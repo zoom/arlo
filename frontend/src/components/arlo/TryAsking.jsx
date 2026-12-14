@@ -18,7 +18,7 @@ export default function TryAsking({ onPick }) {
       <p className="arlo-try-label">Try asking, or say it aloud after “Arlo, …”</p>
       <div className="arlo-try-list">
         {EXAMPLES.map((text) => (
-          <Button key={text} variant="outline" size="sm" onClick={() => onPick(text)}>{text}</Button>
+          <Button key={text} type="button" variant="outline" size="sm" onClick={() => onPick(text)}>{text}</Button>
         ))}
       </div>
     </div>

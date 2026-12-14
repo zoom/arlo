@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
 import {
   FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage, arloPath,
@@ -99,4 +99,66 @@ test('when sharing stops the status goes with the notes', async () => {
   await send(serverMessage.arloState(SHARED));
   expect(await screen.findByText(NOTES.summary)).toBeInTheDocument();
   expect(screen.queryByText(BEHIND)).not.toBeInTheDocument();
+});
+
+/** A route whose answer the test gives later: `route` for mockFetch, `answer(response)` to give it. */
+function heldBack() {
+  let give;
+  const answered = new Promise((resolve) => { give = resolve; });
+  const route = vi.fn(() => answered);
+  return { route, answer: (response) => act(async () => { give(response); await answered; }) };
+}
+
+test('a read that answers after newer notes arrived does not call them behind', async () => {
+  const notesRoute = heldBack();
+  await open(OWNER, { [arloPath('notes')]: notesRoute.route });
+  await waitFor(() => expect(notesRoute.route).toHaveBeenCalled());
+  // The run that failed was tried again and succeeded while the read was on its way
+  const newer = { ...NOTES, summary: 'The beta moves to March 10.', throughSeqNo: NOTES.throughSeqNo + 5 };
+  await send(serverMessage.notes(newer));
+  await notesRoute.answer(json({ notes: NOTES, stalled: true }));
+  await settle();
+  expect(screen.getByText(newer.summary)).toBeInTheDocument();
+  expect(screen.queryByText(BEHIND)).not.toBeInTheDocument();
+});
+
+test('a read that answers after the socket said the notes are behind does not take that back', async () => {
+  const notesRoute = heldBack();
+  await open(OWNER, { [arloPath('notes')]: notesRoute.route });
+  await waitFor(() => expect(notesRoute.route).toHaveBeenCalled());
+  await send(serverMessage.notesStatus(true));
+  await notesRoute.answer(json({ notes: NOTES, stalled: false }));
+  expect(await screen.findByText(NOTES.summary)).toBeInTheDocument();
+  expect(screen.getByText(BEHIND)).toBeInTheDocument();
+});
+
+test('shared notes the server refuses to read again take the status with them', async () => {
+  const notesRoute = heldBack();
+  await open(SHARED, { [arloPath('notes')]: notesRoute.route });
+  await waitFor(() => expect(notesRoute.route).toHaveBeenCalled());
+  await send(serverMessage.notesStatus(true));
+  await notesRoute.answer(json({}, 403));
+  await settle();
+  // This person then brings Arlo in themselves: nothing of the earlier status shows
+  await send(serverMessage.arloState({ ...OWNER, notesShared: true }));
+  expect(await screen.findByText(LISTENING)).toBeInTheDocument();
+  expect(screen.queryByText(BEHIND_EMPTY)).not.toBeInTheDocument();
+});
+
+test('a status sent to a participant the notes are not shared with is not held for when they become an owner', async () => {
+  // The notes route says nothing: only a status held from before could show
+  await open(ANA_BROUGHT_ARLO, { [arloPath('notes')]: () => json({}, 500) });
+  await send(serverMessage.notesStatus(true));
+  await send(serverMessage.arloState(OWNER));
+  expect(await screen.findByText(LISTENING)).toBeInTheDocument();
+  expect(screen.queryByText(BEHIND_EMPTY)).not.toBeInTheDocument();
+});
+
+test('a status held while the notes were shared is gone when sharing stops, also for a later owner', async () => {
+  await open(SHARED, { [arloPath('notes')]: () => json({}, 500) });
+  await send(serverMessage.notesStatus(true));
+  await send(serverMessage.arloState(ANA_BROUGHT_ARLO));
+  await send(serverMessage.arloState(OWNER));
+  expect(await screen.findByText(LISTENING)).toBeInTheDocument();
+  expect(screen.queryByText(BEHIND_EMPTY)).not.toBeInTheDocument();
 });

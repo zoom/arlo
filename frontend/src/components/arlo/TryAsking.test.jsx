@@ -13,3 +13,10 @@ test('three fixed examples; pressing one hands its words over and does nothing e
   expect(onPick).toHaveBeenCalledTimes(1);
   expect(onPick).toHaveBeenCalledWith(EXAMPLES[1]);
 });
+
+test('an example is a plain button: it never sends a form it may stand in', () => {
+  render(<TryAsking onPick={() => {}} />);
+  const buttons = screen.getAllByRole('button');
+  expect(buttons).toHaveLength(EXAMPLES.length);
+  buttons.forEach((button) => expect(button).toHaveAttribute('type', 'button'));
+});

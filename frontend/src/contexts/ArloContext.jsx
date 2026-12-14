@@ -38,9 +38,11 @@ import { useServerSettings } from './ServerSettingsContext';
  *   `setShareNotes(true | false)` is the owner's switch.
  *   `notesStalled`: the server said its last run to write the notes failed
  *   (`notes.status`, or `stalled` with GET …/arlo/notes), for the same people
- *   and no one else. Only its own `true` counts; notes that arrive end it (the
- *   server does not say when a run succeeds again), as does no longer holding
- *   notes, another meeting, sign-out and the meeting being over.
+ *   and no one else. Only its own `true` counts; notes that arrive on the
+ *   socket end it (the server does not say when a run succeeds again), as does
+ *   no longer holding notes (also when the server refuses a read), another
+ *   meeting, sign-out and the meeting being over. The `stalled` of a read is
+ *   taken only when the socket said nothing about the notes since that read began.
  *   `shareNotesForOpening()` turns it on for an owner who opens the notes for
  *   everyone (POST …/arlo/open-notes).
  * - A message for another meeting id is ignored (an owner's socket can be
@@ -369,6 +371,9 @@ export function ArloProvider({ children }) {
   const [notesAnswered, setNotesAnswered] = useState(false);
   // The server said its last run to write the notes failed (`notes.status`, GET …/arlo/notes)
   const [notesStalled, setNotesStalled] = useState(false);
+  // How many times the socket spoke about this meeting's notes (`notes.updated`,
+  // `notes.status`): a read that began before the last one is older than it
+  const notesWordsRef = useRef(0);
   // The server said a stream started and has not yet sent the state that follows it
   const [awaitingState, setAwaitingState] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -587,10 +592,11 @@ export function ArloProvider({ children }) {
   }, []);
 
   // The server refused a read (401, 403): shared notes held by someone who is
-  // not an owner go. An owner's own notes follow their own rules.
+  // not an owner go, and what was said about them. An owner's own notes follow their own rules.
   const dropRefusedNotes = useCallback(() => {
     if (stateRef.current.role === 'owner' && signedInRef.current) return;
     setNotes(null);
+    setNotesStalled(false);
   }, []);
 
   // The state again, when something says it changed and the socket's word may
@@ -608,15 +614,17 @@ export function ArloProvider({ children }) {
   }, [applyState, dropRefusedNotes]);
 
   // Newer notes win. Notes for someone who may not see them are not kept: an
-  // owner is always signed in; anyone else holds notes only while they are shared
-  const applyNotes = useCallback((value) => {
+  // owner is always signed in; anyone else holds notes only while they are shared.
+  // `fromSocket`: they just arrived on the socket, so they are not behind; the
+  // answer of a read says for itself whether they are (`stalled`)
+  const applyNotes = useCallback((value, { fromSocket = true } = {}) => {
     const clean = cleanNotes(value);
     if (!clean) return;
     const current = stateRef.current;
     const asOwner = current.role === 'owner' && signedInRef.current;
     if (!asOwner && current.notesShared !== true) return;
     // Notes arrived: they are current (the server says nothing more when a run succeeds again)
-    setNotesStalled(false);
+    if (fromSocket) setNotesStalled(false);
     setNotes((prev) => (
       prev && prev.throughSeqNo !== null && clean.throughSeqNo !== null && prev.throughSeqNo > clean.throughSeqNo
         ? prev
@@ -813,9 +821,11 @@ export function ArloProvider({ children }) {
           applyState(data);
           break;
         case 'notes.updated':
+          notesWordsRef.current += 1;
           applyNotes(data.notes);
           break;
         case 'notes.status':
+          notesWordsRef.current += 1;
           // Only the server's own `true` says the notes are behind, and only
           // to someone who may hold the notes
           if (mayHoldNotes(stateRef.current)) setNotesStalled(data.stalled === true);
@@ -1008,6 +1018,7 @@ export function ArloProvider({ children }) {
     }
     if (!serverMeetingId || !accessVerified) return undefined;
     let cancelled = false;
+    const wordsBefore = notesWordsRef.current;
     fetch(arloUrl(serverMeetingId, 'notes'), { credentials: 'include' })
       .then((res) => {
         if (!cancelled && REFUSED.has(res.status)) dropRefusedNotes();
@@ -1015,7 +1026,9 @@ export function ArloProvider({ children }) {
       })
       .then((data) => {
         if (cancelled || !data) return;
-        applyNotes(data.notes);
+        applyNotes(data.notes, { fromSocket: false });
+        // What the socket said about the notes while this read was on its way is newer than its answer
+        if (notesWordsRef.current !== wordsBefore) return;
         if (mayHoldNotes(stateRef.current)) setNotesStalled(data.stalled === true);
       })
       .catch(() => {})
