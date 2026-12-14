@@ -276,9 +276,10 @@ describe('the page is on everyone\'s screen: nothing private is on it', () => {
     expect(screen.queryByText('Only you see this.')).not.toBeInTheDocument();
     for (const name of ['Post to chat', SHOW, 'Close', 'Show']) expect(button(name)).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain('octo-ana');
-    // the bar's buttons are the stream's own controls and the one way back
+    // the bar's one button is the way back: the stream's controls are not on everyone's screen
     const names = screen.getAllByRole('button').map((one) => one.textContent);
-    expect(names).toEqual(['Pause', 'Remove Arlo', STOP]);
+    expect(names).toEqual([STOP]);
+    for (const name of ['Pause', 'Resume', 'Remove Arlo']) expect(button(name)).not.toBeInTheDocument();
   });
 
   test('the shell has no back arrow, logo, search or settings, and no live-meeting banner; it is back after', async () => {

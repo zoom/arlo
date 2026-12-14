@@ -43,10 +43,13 @@ const CONFIRM_MS = 5000;
  * lib/channel.js): the dot and the label move by
  * those marks, in CSS only (views/ArloMeetingView.css), and stand still for
  * someone who asked for reduced motion.
+ * `quiet`: on a page everyone sees: where Arlo is, without Pause, Resume and
+ * Remove. Bringing Arlo back stays. (Arlo can still be asked to pause or
+ * leave: what the panel tells the server it can do does not read this.)
  */
 export default function StatusLine({
   present, paused, myStreamPaused = false, myStreamLive = null, canControl, thinking = false,
-  thinkingStep = null, thinkingChannel = null,
+  thinkingStep = null, thinkingChannel = null, quiet = false,
 }) {
   const {
     rtmsPhase, rtmsActive, rtmsPaused, rtmsLoading, rtmsError, rtmsWaitingLong,
@@ -78,8 +81,9 @@ export default function StatusLine({
     return () => clearTimeout(timer);
   }, [confirmingRemove]);
   useEffect(() => {
-    if (!inMeeting) setConfirmingRemove(false);
-  }, [inMeeting]);
+    // No armed "Remove Arlo?" is left behind for when the button is back
+    if (!inMeeting || quiet) setConfirmingRemove(false);
+  }, [inMeeting, quiet]);
 
   const remove = () => {
     if (!confirmingRemove) {
@@ -105,13 +109,13 @@ export default function StatusLine({
         </div>
         {canControl && (
           <div className="arlo-status-actions">
-            {status === 'live' && (
+            {!quiet && status === 'live' && (
               <Button variant="ghost" size="sm" onClick={() => pauseRTMS()} disabled={rtmsLoading}>Pause</Button>
             )}
-            {status === 'paused' && (
+            {!quiet && status === 'paused' && (
               <Button variant="ghost" size="sm" onClick={() => resumeRTMS({ pausedOnServer: myStreamPaused })} disabled={rtmsLoading}>Resume</Button>
             )}
-            {inMeeting && (
+            {!quiet && inMeeting && (
               <Button
                 variant="ghost"
                 size="sm"

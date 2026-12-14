@@ -216,6 +216,35 @@ describe('the notes as a document while the app runs in Collaborate', () => {
     expect(calls(fetchMock, 'ask')).toHaveLength(0);
   });
 
+  test('the shared page has no Pause or Remove Arlo: everyone is looking at it', async () => {
+    await open({ sdk: inCollaborate(), state: { ...OWNER, notesShared: true } });
+    await screen.findByRole('heading', { name: 'Meeting notes' });
+    expect(screen.getByText('Arlo is in the meeting')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove Arlo' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close for everyone' })).toBeInTheDocument();
+    // the one bar has that one button
+    expect(screen.getAllByRole('button').map((one) => one.textContent)).toEqual([CLOSE]);
+  });
+
+  test('a paused Arlo on the shared page: said, without Resume', async () => {
+    await open({ sdk: inCollaborate(), state: { ...OWNER, notesShared: true, myStreamPaused: true, paused: true } });
+    await screen.findByRole('heading', { name: 'Meeting notes' });
+    expect(await screen.findByText('Arlo is paused')).toBeInTheDocument();
+    for (const name of ['Resume', 'Pause', 'Remove Arlo']) expect(button(name)).not.toBeInTheDocument();
+  });
+
+  test('Arlo can still be asked to pause while the notes are open: the panel says so, and does it', async () => {
+    const lastHands = () => server().sent.filter((message) => message.type === 'arlo.hands').at(-1)?.payload;
+    const { sdk, fetchMock } = await open({ sdk: inCollaborate(), state: { ...OWNER, notesShared: true } });
+    await screen.findByRole('heading', { name: 'Meeting notes' });
+    await waitFor(() => expect(lastHands()?.can).toEqual(expect.arrayContaining(['pause_arlo', 'remove_arlo'])));
+    await send(serverMessage.action({ actionId: A1, tool: 'pause_arlo', args: {} }));
+    await waitFor(() => expect(results(fetchMock)).toHaveLength(1));
+    expect(results(fetchMock)[0]).toEqual({ ok: true });
+    expect(sdk.pauseRTMS).toHaveBeenCalledTimes(1);
+  });
+
   test('"Close for everyone" ends Collaborate and leaves sharing as it is; a failure is said', async () => {
     const user = userEvent.setup();
     const { sdk, fetchMock } = await open({ sdk: inCollaborate(), state: { ...OWNER, notesShared: true } });

@@ -321,6 +321,16 @@
   color: var(--muted-foreground);
 }
 
+/* "Arlo did" (or the first section) under the line that says there are no notes yet */
+.arlo-notes-empty + section {
+  margin-top: 16px;
+}
+
+/* "Notes by Zoom AI Services" (NotesBy) is not the list's last line */
+.arlo-notes-by {
+  margin-top: 12px;
+}
+
 /* What to ask, while there are no notes yet */
 .arlo-try {
   display: flex;

@@ -19,8 +19,9 @@ const NO_NOTES_YET = 'Notes appear after the first minute or so.';
  * it: no Ask Arlo (no question, no answer), no "who can ask", no sharing or
  * chat actions, and of what Arlo did only the public actions (`actions` is
  * filtered here; an owner's own private answers are in the list the server
- * gives them). The one bar has the status line, with the stream's own
- * controls, and "Close for everyone": it ends Collaborate for the meeting and
+ * gives them). The one bar has the status line, without the stream's
+ * controls (they are on the notes screen, and Arlo can be asked aloud), and
+ * "Close for everyone": it ends Collaborate for the meeting and
  * leaves sharing the notes as it is. The status line is told that Arlo is
  * thinking only for a request said aloud in the meeting or written in its
  * chat (one everyone could hear or read), and never the step
@@ -77,6 +78,7 @@ export default function CollaborateNotes({
         {owner && status && (
           <StatusLine
             {...status}
+            quiet
             thinking={status.thinking === true && isPublicChannel(status.thinkingChannel)}
             // The step can name a person or an issue: not on everyone's screen
             thinkingStep={null}

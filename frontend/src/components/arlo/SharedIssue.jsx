@@ -14,8 +14,8 @@ import { isPublicChannel } from '../../lib/channel';
  * opened for everyone (components/arlo/CollaborateNotes.jsx): no notes, no
  * Ask Arlo (no question, no answer), no result card, no "who can ask", no
  * sharing or chat actions, no link that leads away, and the owner's GitHub
- * login is not on it. The one bar has the status line, with the stream's own
- * controls, told that Arlo is thinking only for a request said aloud or
+ * login is not on it. The one bar has the status line, without the stream's
+ * controls (they are on the notes screen, and Arlo can be asked aloud), told that Arlo is thinking only for a request said aloud or
  * written in the meeting chat and never the step it is at, and "Stop showing". (A request for the owner's
  * approval rises over it as a reduced sheet: components/arlo/ApprovalHost.jsx.)
  *
@@ -37,6 +37,7 @@ export default function SharedIssue({
         {status && (
           <StatusLine
             {...status}
+            quiet
             thinking={status.thinking === true && isPublicChannel(status.thinkingChannel)}
             // The step can name a person or an issue: not on everyone's screen
             thinkingStep={null}
