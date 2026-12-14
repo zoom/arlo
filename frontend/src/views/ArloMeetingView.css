@@ -625,8 +625,8 @@
 }
 
 /* "Not from this meeting. May be wrong." or "From a web search. May be wrong.",
-   and under the second the line "Sources: …": under a general answer, in the
-   Ask box and on the card for one asked aloud */
+   and under the second the line "Sources: …": under a general answer, on the
+   card above the Ask box (typed or asked aloud) */
 .arlo-general-marker {
   margin-top: 4px;
   color: var(--muted-foreground);

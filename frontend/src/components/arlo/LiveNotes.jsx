@@ -35,7 +35,7 @@ import Button from '../ui/Button';
  * What Arlo was asked and did is in the meeting record (the link under the
  * notes), and "who can ask" is in Settings: this screen is the notes, one
  * place for what Arlo last answered, and one input. Of what Arlo did, one
- * line under the status line names the newest (components/arlo/LastDid.jsx),
+ * line under the status line names the one finished last (components/arlo/LastDid.jsx),
  * for someone who may control Arlo.
  * `thinking`: Arlo is handling a request right now; the status line says so,
  * with what it is doing (`thinkingStep`) and how it was asked (`thinkingChannel`).
@@ -122,7 +122,7 @@ export default function LiveNotes({
         thinkingChannel={thinkingChannel}
       />
       <SpokenFailure failure={spokenFailure} />
-      {/* The newest thing Arlo did, for someone who may control Arlo; the list is in the meeting record */}
+      {/* The thing Arlo finished last, for someone who may control Arlo; the list is in the meeting record */}
       {canControl && <LastDid />}
       {record ? (
         <Tabs.Root className="arlo-tabs" value={tab} onValueChange={setTab}>

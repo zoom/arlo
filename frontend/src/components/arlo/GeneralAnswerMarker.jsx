@@ -2,8 +2,8 @@ import React from 'react';
 import { GENERAL_ANSWER_MARKER, WEB_ANSWER_MARKER, webSourcesLine } from '../../lib/zoomMeetingsResult';
 
 /**
- * The fixed line under a general answer, in the Ask box and on the card for
- * one asked aloud: that it is not from this meeting and may be wrong, or,
+ * The fixed line under a general answer, on the card above the Ask box
+ * whether it was typed or asked aloud: that it is not from this meeting and may be wrong, or,
  * when the server says the model searched the web for it (`searched`, its own
  * `true` only), that it is from a web search. Under that second line, the
  * sites the server named, checked again here (lib/zoomMeetingsResult.js
