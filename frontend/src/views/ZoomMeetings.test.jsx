@@ -92,7 +92,7 @@ describe('Arlo\'s answer from past meetings, on the owner\'s notes screen', () =
     await user.type(screen.getByRole('textbox'), 'when did we last meet about pricing{Enter}');
     const region = await screen.findByRole('region', { name: 'From your Zoom meetings' });
     expect(region.querySelector('.arlo-github-body').textContent).toBe(ANSWER);
-    expect(document.querySelectorAll('.arlo-ask-answer')).toHaveLength(0);
+    expect(screen.queryByRole('region', { name: 'Arlo\'s answer' })).not.toBeInTheDocument();
   });
 
   test('one result at a time: it takes the place of a Zoom Doc card, and a new one takes its place', async () => {
@@ -142,6 +142,34 @@ describe('an answer to something the owner asked Arlo aloud', () => {
     await act(async () => { within(region).getByRole('button', { name: 'Post to chat' }).click(); });
     await act(async () => { within(region).getByRole('button', { name: 'Post' }).click(); });
     await waitFor(() => expect(sdk.sendMessageToChat).toHaveBeenCalledWith({ message: 'Arlo: You ship on <b>Friday</b>.' }));
+  });
+
+  test('the card says what it is in words on the screen, not only to a screen reader', async () => {
+    await open();
+    await send(result({ kind: 'meeting_answer', answer: 'Ship on Friday.' }));
+    const region = await screen.findByRole('region', { name: 'Arlo\'s answer' });
+    expect(within(region).getByRole('heading', { level: 2, name: 'Arlo\'s answer' })).toBeInTheDocument();
+    await send(result(RESULT));
+    const past = await screen.findByRole('region', { name: 'From your Zoom meetings' });
+    expect(within(past).getByRole('heading', { level: 2, name: 'From your Zoom meetings' })).toBeInTheDocument();
+  });
+
+  test('a typed answer is the same card, without "Post to chat"; one asked aloud then takes its place', async () => {
+    await open({ routes: { [`POST ${arloPath('ask')}`]: () => json({ answer: 'Ben will confirm.' }) } });
+    const { default: userEvent } = await import('@testing-library/user-event');
+    await userEvent.type(screen.getByRole('textbox'), 'what did Ben say{Enter}');
+    const typed = await screen.findByRole('region', { name: 'Arlo\'s answer' });
+    expect(typed).toHaveClass('arlo-github');
+    expect(within(typed).getByRole('heading', { level: 2, name: 'Arlo\'s answer' })).toBeInTheDocument();
+    expect(typed.querySelector('.arlo-github-body').textContent).toBe('Ben will confirm.');
+    expect(within(typed).getByText('Only you see this.')).toBeInTheDocument();
+    expect(within(typed).getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(within(typed).queryByRole('button', { name: 'Post to chat' })).not.toBeInTheDocument();
+    await send(result({ kind: 'meeting_answer', answer: 'You ship on Friday.' }));
+    await screen.findByText('You ship on Friday.');
+    expect(screen.getAllByRole('region', { name: 'Arlo\'s answer' })).toHaveLength(1);
+    expect(screen.queryByText('Ben will confirm.')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Close' })).toHaveLength(1);
   });
 
   test('never for a participant', async () => {

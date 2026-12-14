@@ -254,7 +254,7 @@ describe('live notes (owner)', () => {
 });
 
 describe('ask Arlo', () => {
-  test('asking shows the answer above the input, and Clear removes it', async () => {
+  test('asking shows the answer above the input, and Close removes it', async () => {
     const bodies = [];
     await openAsOwner({
       routes: {
@@ -274,7 +274,7 @@ describe('ask Arlo', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
     await waitFor(() => expect(bodies).toHaveLength(2));
 
-    await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText('Ben will confirm the date.')).not.toBeInTheDocument();
   });
 

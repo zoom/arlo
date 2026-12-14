@@ -1159,17 +1159,17 @@ describe('asking Arlo to do something', () => {
     // It stays until the answer is cleared
     await act(async () => { vi.advanceTimersByTime(60000); });
     expect(screen.getByText(NO_ANSWER)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText(NO_ANSWER)).not.toBeInTheDocument();
   });
 
-  test('Clear takes the waiting line away with the answer', async () => {
+  test('Close takes the waiting line away with the answer', async () => {
     await openAsOwner({
       routes: askWith(json({ answer: 'I asked for approval.', action: { id: ID1, tool: 'post_to_chat', status: 'waiting_approval', label: 'Post' } })),
     });
     await type('post it');
     await screen.findByText(WAITING);
-    await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText(WAITING)).not.toBeInTheDocument();
   });
 
@@ -1194,10 +1194,10 @@ describe('asking Arlo to do something', () => {
       await openAsOwner({ routes: askWith(json({ answer: 'January 1, <b>New Year\'s Day</b>.', general: true })) });
       await type('when is the next holiday');
       const answer = await screen.findByText('January 1, <b>New Year\'s Day</b>.');
-      const box = answer.closest('.arlo-ask-answer');
+      const box = answer.closest('section[aria-label="Arlo\'s answer"]');
       expect(box.querySelector('b, a')).toBeNull();
       expect(within(box).getByText(MARKER)).toBeInTheDocument();
-      await userEvent.click(within(box).getByRole('button', { name: 'Clear' }));
+      await userEvent.click(within(box).getByRole('button', { name: 'Close' }));
       expect(screen.queryByText(MARKER)).not.toBeInTheDocument();
     });
 
@@ -1218,12 +1218,12 @@ describe('asking Arlo to do something', () => {
       test('says that instead, and names the sites as text that is not a link', async () => {
         await openAsOwner({ routes: askWith(json({ answer: 'Sunny, 12 degrees.', general: true, searched: true, sources: ['weather.gov', 'en.wikipedia.org'] })) });
         await type('what is the weather in Denver');
-        const box = (await screen.findByText('Sunny, 12 degrees.')).closest('.arlo-ask-answer');
+        const box = (await screen.findByText('Sunny, 12 degrees.')).closest('section[aria-label="Arlo\'s answer"]');
         expect(within(box).getByText(WEB)).toBeInTheDocument();
         expect(within(box).queryByText(MARKER)).not.toBeInTheDocument();
         expect(within(box).getByText('Sources: weather.gov, en.wikipedia.org')).toBeInTheDocument();
         expect(box.querySelector('a, [href], [role="link"]')).toBeNull();
-        await userEvent.click(within(box).getByRole('button', { name: 'Clear' }));
+        await userEvent.click(within(box).getByRole('button', { name: 'Close' }));
         expect(screen.queryByText(WEB)).not.toBeInTheDocument();
         expect(screen.queryByText(/^Sources:/)).not.toBeInTheDocument();
       });
@@ -1232,7 +1232,7 @@ describe('asking Arlo to do something', () => {
         const sources = ['Weather.gov', 'https://evil.example/x', 'weather.gov/denver', 'two words.com', `${'a'.repeat(97)}.com`, 7, 'a.com', 'a.com', 'b.org', 'c.net', 'd.io'];
         await openAsOwner({ routes: askWith(json({ answer: 'Sunny.', general: true, searched: true, sources })) });
         await type('what is the weather in Denver');
-        const box = (await screen.findByText('Sunny.')).closest('.arlo-ask-answer');
+        const box = (await screen.findByText('Sunny.')).closest('section[aria-label="Arlo\'s answer"]');
         expect(within(box).getByText('Sources: a.com, b.org, c.net')).toBeInTheDocument();
         expect(box.textContent).not.toMatch(/evil|Weather|denver|two words|d\.io/);
         expect(box.querySelector('a')).toBeNull();
@@ -1245,7 +1245,7 @@ describe('asking Arlo to do something', () => {
       ])('%s: the line about the search alone', async (_name, answered) => {
         await openAsOwner({ routes: askWith(json(answered)) });
         await type('what is the weather in Denver');
-        const box = (await screen.findByText('Sunny.')).closest('.arlo-ask-answer');
+        const box = (await screen.findByText('Sunny.')).closest('section[aria-label="Arlo\'s answer"]');
         expect(within(box).getByText(WEB)).toBeInTheDocument();
         expect(within(box).queryByText(/Sources/)).not.toBeInTheDocument();
       });
@@ -1257,7 +1257,7 @@ describe('asking Arlo to do something', () => {
       ])('searched as %s is not a search: the answer looks as one from what the model knows, without sources', async (_name, answered) => {
         await openAsOwner({ routes: askWith(json(answered)) });
         await type('when is the next holiday');
-        const box = (await screen.findByText('January 1.')).closest('.arlo-ask-answer');
+        const box = (await screen.findByText('January 1.')).closest('section[aria-label="Arlo\'s answer"]');
         expect(within(box).getByText(MARKER)).toBeInTheDocument();
         expect(within(box).queryByText(WEB)).not.toBeInTheDocument();
         expect(box.textContent).not.toMatch(/Sources|weather\.gov/);
@@ -1266,7 +1266,7 @@ describe('asking Arlo to do something', () => {
       test('an answer from the meeting is never marked as searched', async () => {
         await openAsOwner({ routes: askWith(json({ answer: 'Ben will confirm.', searched: true, sources: ['weather.gov'] })) });
         await type('what did Ben say');
-        const box = (await screen.findByText('Ben will confirm.')).closest('.arlo-ask-answer');
+        const box = (await screen.findByText('Ben will confirm.')).closest('section[aria-label="Arlo\'s answer"]');
         expect(box.textContent).not.toMatch(/web search|Sources|weather\.gov|Not from this meeting/);
       });
     });

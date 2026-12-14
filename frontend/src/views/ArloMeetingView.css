@@ -624,23 +624,6 @@
   min-width: 0;
 }
 
-.arlo-ask-answer {
-  max-height: 40vh;
-  overflow-y: auto;
-  padding: 10px 12px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-
-.arlo-ask-answer-text {
-  font-family: var(--font-serif);
-  font-size: 0.9375rem;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 /* "Not from this meeting. May be wrong." or "From a web search. May be wrong.",
    and under the second the line "Sources: …": under a general answer, in the
    Ask box and on the card for one asked aloud */
@@ -846,6 +829,16 @@
   font-size: 0.75rem;
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+/* What a card is, in small words above it */
+.arlo-card-heading {
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .arlo-github-body {

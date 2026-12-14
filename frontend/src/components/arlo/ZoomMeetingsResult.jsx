@@ -21,6 +21,9 @@ import Button from '../ui/Button';
  * the fixed line under it that it is not from this meeting and may be wrong,
  * or that it is from a web search, with the sites it names as text.
  *
+ * The card says what it is in a small heading, the same words as its region's
+ * name. A typed answer is the same card (AskArlo), without "Post to chat".
+ *
  * Everything is rendered as text. "Post to chat" first shows the one message
  * that is then posted (the answer, as Arlo; never a meeting's topic or a site): the
  * owner posts what they read. A new result replaces this one; "Close" takes
@@ -32,9 +35,11 @@ export default function ZoomMeetingsResult() {
   if (!result) return null;
   const message = chatSupported ? zoomAnswerChatMessage(result) : '';
   const fromPastMeetings = result.kind !== MEETING_ANSWER && result.kind !== GENERAL_ANSWER;
+  const title = fromPastMeetings ? 'From your Zoom meetings' : 'Arlo\'s answer';
 
   return (
-    <section className="arlo-github" aria-label={fromPastMeetings ? 'From your Zoom meetings' : 'Arlo\'s answer'}>
+    <section className="arlo-github" aria-label={title}>
+      <h2 className="arlo-card-heading">{title}</h2>
       <div aria-live="polite">
         <p className="arlo-github-body" style={{ whiteSpace: 'pre-wrap' }}>{result.answer}</p>
         {/* Where it is from, in one line: a list of rows with the same generic topic said nothing more */}

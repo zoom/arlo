@@ -13,7 +13,11 @@ const WAITING_MS = 70 * 1000;
 
 /**
  * One input for a private question or request. The answer comes from the
- * server and is shown to the asker only, above the input. When what was asked
+ * server and is shown to the asker only, above the input, as the same card as
+ * an answer to something said aloud (ZoomMeetingsResult): the heading "Arlo's
+ * answer", the text, "Only you see this." and "Close". It has no "Post to
+ * chat": a participant who may ask uses this box too, and posting is an
+ * owner's act on the spoken answer's card. When what was asked
  * needs an owner's approval first, a line under the answer says so until the
  * server says how that request ended (an `arlo.did` for the action's id, in
  * ArloContext `actions`; another person's request for the same thing is
@@ -29,8 +33,10 @@ const WAITING_MS = 70 * 1000;
  * is never sent by itself: only a press of Enter (not one repeated by a held
  * key) or of the button sends. One that arrives while a question is being
  * answered stays in the box when the answer comes.
+ *
+ * `stale`: marks the answer's card (`data-stale`).
  */
-export default function AskArlo({ suggestion = null }) {
+export default function AskArlo({ suggestion = null, stale = false }) {
   const {
     ask, asking, actions, githubResult, zoomDocResult, zoomMeetingsResult,
   } = useArlo();
@@ -81,7 +87,9 @@ export default function AskArlo({ suggestion = null }) {
   };
 
   // One place for what Arlo last answered: a result that arrives (over the
-  // socket, after an approval or for something said aloud) takes this answer's place
+  // socket, after an approval or for something said aloud) takes this answer's place.
+  // The answer is not drawn beside a result even for the one frame before the
+  // effect below has dropped it: two regions "Arlo's answer" are never on screen
   const shownResult = githubResult ?? zoomDocResult ?? zoomMeetingsResult ?? null;
   useEffect(() => {
     if (shownResult !== null) setAnswer(null);
@@ -110,15 +118,18 @@ export default function AskArlo({ suggestion = null }) {
 
   return (
     <div className="arlo-ask">
-      {answer !== null && (
-        <div className="arlo-ask-answer" aria-live="polite">
-          <p className="arlo-ask-answer-text">{answer.text}</p>
-          {answer.general && <GeneralAnswerMarker searched={answer.searched} sources={answer.sources} />}
+      {answer !== null && shownResult === null && (
+        <section className="arlo-github" aria-label="Arlo's answer" data-stale={stale ? 'true' : undefined}>
+          <h2 className="arlo-card-heading">Arlo&apos;s answer</h2>
+          <div aria-live="polite">
+            <p className="arlo-github-body" style={{ whiteSpace: 'pre-wrap' }}>{answer.text}</p>
+            {answer.general && <GeneralAnswerMarker searched={answer.searched} sources={answer.sources} />}
+          </div>
           <div className="arlo-ask-answer-foot">
             <span className="arlo-muted">Only you see this.</span>
-            <Button variant="link" size="sm" onClick={clear}>Clear</Button>
+            <Button variant="link" size="sm" onClick={clear}>Close</Button>
           </div>
-        </div>
+        </section>
       )}
       {waiting && <p className="arlo-muted" role="status">Waiting for approval…</p>}
       {unanswered && <p className="arlo-muted" role="status">No answer to that request.</p>}

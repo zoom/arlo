@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import AskArlo from './AskArlo';
@@ -68,4 +68,27 @@ test('an example pressed while Arlo answers is still in the box when the answer 
   expect(screen.getByText('March 3.')).toBeInTheDocument();
   expect(input).toHaveValue('Set a five-minute timer');
   expect(ask).toHaveBeenCalledTimes(1);
+});
+
+test('the answer is a card that says what it is, announced when it comes, and "Close" takes it away', async () => {
+  ask.mockResolvedValue({ answer: 'March 3.\nBen confirms.' });
+  render(<AskArlo />);
+  await userEvent.type(screen.getByLabelText('Ask Arlo'), 'When is the beta?{Enter}');
+  const card = await screen.findByRole('region', { name: 'Arlo\'s answer' });
+  expect(within(card).getByRole('heading', { level: 2, name: 'Arlo\'s answer' })).toBeVisible();
+  const text = within(card).getByText(/March 3\./);
+  expect(text.textContent).toBe('March 3.\nBen confirms.');
+  expect(text.closest('[aria-live="polite"]')).not.toBeNull();
+  expect(card).not.toHaveAttribute('data-stale');
+  expect(within(card).queryByRole('button', { name: 'Post to chat' })).not.toBeInTheDocument();
+  await userEvent.click(within(card).getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('region', { name: 'Arlo\'s answer' })).not.toBeInTheDocument();
+});
+
+test('`stale` marks the answer\'s card', async () => {
+  const { rerender } = render(<AskArlo />);
+  await userEvent.type(screen.getByLabelText('Ask Arlo'), 'When is the beta?{Enter}');
+  const card = await screen.findByRole('region', { name: 'Arlo\'s answer' });
+  rerender(<AskArlo stale />);
+  expect(card).toHaveAttribute('data-stale', 'true');
 });
