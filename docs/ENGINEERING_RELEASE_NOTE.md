@@ -1,7 +1,9 @@
 # Engineering Release Note (ERN)
 
+> **Older document.** Written before the current build; parts of it describe the database-enabled version of Arlo, which this branch does not contain (it runs in demo mode with no database). What is true of the code today is in [`CLAUDE.md`](../CLAUDE.md) and [`docs/reference/`](reference/).
+
 **Application:** Arlo Meeting Assistant
-**Client ID (Production):** Supplied at runtime through encrypted configuration
+**Client ID (Production):** (not kept in this repository)
 **Version:** 1.0.0
 **Date:** 2026-05-14
 **Classification:** Internal / Security Review
@@ -192,10 +194,10 @@ Zoom RTMS WebSocket → RTMS Service → Backend API → PostgreSQL
 | Level | Content |
 |-------|---------|
 | `info` (default) | API requests, errors, system events |
-| `debug` | Transcript content, PII (development only) |
+| `debug` | Request and response shapes: field names, types and sizes (development only) |
 
 ### PII in Logs
-- Transcript content only logged at `debug` level
+- Transcript content, names, ids and tokens are not logged at any level
 - Production deployments should use `LOG_LEVEL=info`
 - No tokens or secrets logged at any level
 

@@ -1,3 +1,6 @@
+# Database version: written for the database-enabled version of Arlo (managed database).
+# The code on this branch runs in demo mode with no database, so this file does not work
+# with it as it stands. It is kept for the database version. See the README, "Deployment".
 # Multi-service hosted layout: public backend, internal frontend + RTMS, managed Postgres.
 # Only Zoom creds are manual; secrets and service URLs wire automatically.
 services:

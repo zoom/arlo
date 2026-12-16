@@ -1,4 +1,5 @@
-require('dotenv').config({ path: '../.env' });
+// config.js loads .env (and deliberately skips it under test, so tests never
+// read the developer's real settings or secrets).
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -10,6 +11,8 @@ const path = require('path');
 const { initWebSocketServer } = require('./services/websocket');
 const config = require('./config');
 const logger = require('./lib/logger');
+const { isInternalRequest } = require('./lib/internalAuth');
+const { accessLog } = require('./lib/accessLog');
 const { version } = require('../package.json');
 const rateLimit = require('express-rate-limit');
 
@@ -65,7 +68,16 @@ app.use(cors(corsOptions));
 app.use(cookieParser());
 
 // Body parsing
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({
+  limit: '10mb',
+  // Zoom signs the exact bytes of a webhook. Keep them for signature checks:
+  // the parsed-then-reserialized body is not byte-identical.
+  verify: (req, res, buf) => {
+    if (req.originalUrl && req.originalUrl.startsWith('/api/rtms/webhook')) {
+      req.rawBody = Buffer.from(buf);
+    }
+  },
+}));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // Debug mode: Log all POST/PUT/PATCH request bodies
@@ -80,8 +92,10 @@ if (logger.isDebug) {
 
 // HTTP request logging (morgan)
 if (config.nodeEnv !== 'test') {
-  // Use 'dev' format in debug mode for more readable output, 'combined' otherwise
-  app.use(morgan(logger.isDebug ? 'dev' : 'combined'));
+  // Paths without query strings: OAuth codes, state and the GitHub connect
+  // flow's ticket travel in query parameters and must not reach logs
+  // (lib/accessLog.js; the short format in debug mode, 'combined' otherwise).
+  app.use(accessLog(morgan, { debug: logger.isDebug }));
 }
 
 // =============================================================================
@@ -95,18 +109,16 @@ const globalLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests, please try again later' },
+  // The rtms service posts every transcript segment from one container IP;
+  // counting those against a per-IP limit silently drops transcript under load.
+  skip: (req) => isInternalRequest(req),
 });
 app.use('/api/', globalLimiter);
 
 // Stricter rate limit for auth endpoints (poll-code has its own limiter below).
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 120, // Raised from 30: OAuth + meeting bootstrap can burst during app open.
-  skip: (req) => req.path === '/poll-code', // poll-code uses authPollLimiter instead.
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Too many authentication attempts' },
-});
+// "Connect GitHub" puts its own routes under this limiter or under one of its
+// own (routes/connectors.js): reading a connection must not use up sign-in
+const { authLimiter } = require('./middleware/authLimiter');
 app.use('/api/auth/', authLimiter);
 
 // Poll-code endpoint needs a higher ceiling for temporary OAuth polling bursts.
@@ -118,16 +130,6 @@ const authPollLimiter = rateLimit({
   message: { error: 'Too many authentication status checks' },
 });
 app.use('/api/auth/poll-code', authPollLimiter);
-
-// Stricter rate limit for AI endpoints
-const aiLimiter = rateLimit({
-  windowMs: 1 * 60 * 1000, // 1 minute
-  max: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Too many AI requests, please try again later' },
-});
-app.use('/api/ai/', aiLimiter);
 
 // =============================================================================
 // ROUTES
@@ -143,16 +145,26 @@ app.get('/health', (req, res) => {
   });
 });
 
+// The demo's terms, support and documentation pages are static files of the
+// frontend (frontend/public/*.html). The listing may link to them without
+// ".html"; the frontend's servers differ in what they answer for that (the
+// production one answers with the app), so the short addresses are sent to the
+// files here. Fixed targets only: nothing of the request goes into the address.
+const DEMO_PAGES = Object.freeze({ '/terms': '/terms.html', '/support': '/support.html', '/docs': '/docs.html' });
+app.get(Object.keys(DEMO_PAGES), (req, res) => {
+  res.redirect(302, DEMO_PAGES[req.path] || '/');
+});
+
 // API routes
 app.use('/api/auth', require('./routes/auth'));
+// Before the generic meetings router, whose /:id routes would otherwise answer
+app.use('/api/meetings/by-zoom-id/:zoomMeetingId/arlo', require('./routes/arlo'));
 app.use('/api/meetings', require('./routes/meetings'));
-app.use('/api/search', require('./routes/search'));
-app.use('/api/ai', require('./routes/ai'));
 app.use('/api/rtms', require('./routes/rtms'));
-app.use('/api/highlights', require('./routes/highlights'));
-app.use('/api/home', require('./routes/home'));
 app.use('/api/preferences', require('./routes/preferences'));
 app.use('/api/zoom-meetings', require('./routes/zoom-meetings'));
+app.use('/api/tokens', require('./routes/tokens'));
+app.use('/api/connectors', require('./routes/connectors'));
 
 // =============================================================================
 // FRONTEND PROXY (with friendly startup page)
@@ -193,6 +205,9 @@ checkFrontendHealth().then(ready => {
         clearInterval(healthCheckInterval);
       }
     }, 2000);
+    // The listening server keeps the process running, not this poll: a
+    // server that was closed can exit
+    healthCheckInterval.unref();
   }
 });
 
@@ -310,7 +325,6 @@ if (hasProductionBuild) {
     // Log Zoom Marketplace webhook validation attempts
     if (req.headers['user-agent']?.includes('Zoom Marketplace')) {
       console.log('⚠️ Zoom Marketplace POST to:', req.path);
-      console.log('Body:', JSON.stringify(req.body, null, 2));
       console.log('💡 This should be going to /api/rtms/webhook instead');
     }
 
@@ -388,7 +402,13 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`Demo Mode: ENABLED (no data persistence)`);
   console.log(`AI Enabled: ${config.aiEnabled}`);
   console.log(`Default Model: ${config.defaultModel}`);
-  console.log(`Log Level: ${logger.level}${logger.isDebug ? ' (request bodies will be logged)' : ''}`);
+  // Which provider does which job; never the key
+  const aiProviderLine = require('./services/aiProvider').getAiProvider().describe();
+  if (aiProviderLine) console.log(aiProviderLine);
+  // That it is set, never which one
+  if (config.githubRepo) console.log('GitHub issues: configured');
+  if (config.githubConnectAvailable) console.log('Connect GitHub: available');
+  console.log(`Log Level: ${logger.level}${logger.isDebug ? ' (request shapes are logged, never their content)' : ''}`);
   console.log('='.repeat(60));
   console.log(`Health check: http://localhost:${PORT}/health`);
   console.log(`WebSocket: ws://localhost:${PORT}`);

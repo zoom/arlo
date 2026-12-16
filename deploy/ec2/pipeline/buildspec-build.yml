@@ -13,14 +13,20 @@ phases:
       - COMMIT_SHA="$(tr -d '[:space:]' < .arlo-commit-sha)"
       - '[[ "$COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid source commit: $COMMIT_SHA"; exit 1; }'
       - export COMMIT_SHA IMAGE_TAG="release-${COMMIT_SHA}"
-      - npm ci
-      - PUBLIC_URL=https://example.invalid ZOOM_CLIENT_ID=test ZOOM_CLIENT_SECRET=test ZOOM_WEBHOOK_TOKEN=test SESSION_SECRET=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef TOKEN_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef REDIS_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef node --test backend/test/auth-encryption.test.js
       - aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
   build:
     commands:
       - docker buildx build --load --platform linux/amd64 --provenance=false -t "${FRONTEND_REPOSITORY_URI}:${IMAGE_TAG}" frontend
       - docker buildx build --load --platform linux/amd64 --provenance=false -t "${BACKEND_REPOSITORY_URI}:${IMAGE_TAG}" backend
       - docker buildx build --load --platform linux/amd64 --provenance=false -t "${RTMS_REPOSITORY_URI}:${IMAGE_TAG}" rtms
+      # The tests run inside the images that were just built, so they run on the
+      # Node version the services run on (the rtms service needs 22.20 or newer)
+      # and nothing is installed on the build host. They use throwaway secrets
+      # of their own and need no credentials.
+      - docker run --rm "${BACKEND_REPOSITORY_URI}:${IMAGE_TAG}" npm test
+      - docker run --rm "${RTMS_REPOSITORY_URI}:${IMAGE_TAG}" npm test
+      - docker buildx build --load --platform linux/amd64 --provenance=false --target build -t arlo-frontend-build frontend
+      - docker run --rm arlo-frontend-build npm test
   post_build:
     commands:
       - set -euo pipefail

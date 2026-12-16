@@ -1,5 +1,7 @@
 # Self-Hosted First Cut
 
+> **Database version.** This deployment path was written for the database-enabled version of Arlo (MySQL). The code on this branch runs in demo mode with no database, so this path does not work with it as it stands. It is kept for the database version. See the README, "Deployment".
+
 Target runtime:
 
 - Docker Compose

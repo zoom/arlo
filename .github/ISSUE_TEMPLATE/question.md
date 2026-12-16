@@ -23,4 +23,4 @@ Have you looked at any documentation or tried any approaches? What happened?
 
 ## Environment (if relevant)
 - **Setup method:** Docker / Manual
-- **RTMS Access:** Yes / No / Pending
+- **RTMS on the account (Zoom Developer Pack):** Yes / No

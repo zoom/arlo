@@ -47,7 +47,7 @@ export default function useZoomAuth() {
       const response = await fetch('/api/auth/authorize');
       if (!response.ok) throw new Error('Failed to get auth challenge');
       const { codeChallenge, state } = await response.json();
-      console.log('Got PKCE challenge, state:', state);
+      console.log('Got PKCE challenge');
 
       // Helper to exchange code for session
       const exchangeCode = async (code) => {
@@ -64,7 +64,7 @@ export default function useZoomAuth() {
         }
 
         const data = await callbackResponse.json();
-        login(data.user, data.wsToken);
+        login(data.user);
         return data;
       };
 
@@ -146,7 +146,8 @@ export default function useZoomAuth() {
           if (resolved) return;
           resolved = true;
           cleanup();
-          console.log('onAuthorized event received:', event);
+          // Never log the event itself: it carries the OAuth authorization code.
+          console.log('onAuthorized event received');
           cleanupRef.current = null;
 
           const { code } = event;
@@ -177,7 +178,7 @@ export default function useZoomAuth() {
       console.log('Calling zoomSdk.authorize with challenge...');
       try {
         const authorizeResult = await zoomSdk.authorize({ codeChallenge, state });
-        console.log('zoomSdk.authorize returned:', authorizeResult);
+        console.log('zoomSdk.authorize returned:', authorizeResult?.message || 'ok');
       } catch (authError) {
         console.error('zoomSdk.authorize failed:', authError);
         // Stop polling/listening if authorize() throws before onAuthorized fires.

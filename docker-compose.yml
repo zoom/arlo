@@ -14,6 +14,8 @@ services:
       NODE_ENV: development
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DEMO_MODE: "true"
+      # Container-network address; overrides a localhost FRONTEND_URL in .env (that's for `npm run dev`).
+      FRONTEND_URL: http://frontend:3000
     ports:
       - "3000:3000"
     volumes:
@@ -29,10 +31,9 @@ services:
       dockerfile: Dockerfile
     container_name: arlo-meeting-assistant-frontend
     restart: unless-stopped
-    environment:
-      REACT_APP_API_URL: http://localhost:3000
-      REACT_APP_WS_URL: ws://localhost:3000
-      DANGEROUSLY_DISABLE_HOST_CHECK: "true"
+    # Serves a built bundle, rebuilt on every source change (see
+    # frontend/scripts/serve-built.mjs). The app calls the API on its own origin
+    # (through the backend proxy), so it needs no API/WS URL variables.
     ports:
       - "3001:3000"
     volumes:
@@ -62,9 +63,10 @@ services:
       PORT: 3002
       # RTMS maps ZOOM_* → ZM_RTMS_* at startup (see rtms/src/index.js); no duplicate vars needed here.
       # ZOOM_CLIENT_ID, ZOOM_CLIENT_SECRET, and ZOOM_WEBHOOK_TOKEN come from env_file (.env)
-      # RTMS SDK v1.0 logging (replaces configureLogger())
-      ZM_RTMS_LOG_LEVEL: debug
-      # Log level for PII gating
+      # The @zoom/rtms SDK's own log level (1.2: the native core's too). Keep it at
+      # info: debug and trace log stream ids and event payloads.
+      ZM_RTMS_LOG_LEVEL: info
+      # Log verbosity. No level logs transcript text, names, ids or tokens.
       LOG_LEVEL: ${LOG_LEVEL:-info}
     # Note: Port 3002 is NOT exposed to host — RTMS service is only accessible
     # from the Docker internal network via http://rtms:3002 (from backend)

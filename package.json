@@ -3,7 +3,7 @@
   "version": "1.0.0-demo",
   "description": "Arlo - Open-source Zoom Apps meeting assistant with RTMS and AI (Demo Mode - No Database)",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "private": true,
   "workspaces": [
@@ -23,8 +23,7 @@
     "setup:backend": "cd backend && npm install",
     "setup:frontend": "cd frontend && npm install",
     "setup:rtms": "cd rtms && npm install",
-    "test:smoke": "node tests/smoke.test.js",
-    "test": "npm run test:smoke"
+    "test": "npm test -w backend && npm test -w frontend && npm test -w rtms"
   },
   "keywords": [
     "zoom",
@@ -40,5 +39,8 @@
   "license": "MIT",
   "devDependencies": {
     "concurrently": "^8.2.2"
+  },
+  "overrides": {
+    "qs": "^6.16.2"
   }
 }

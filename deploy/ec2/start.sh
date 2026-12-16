@@ -30,15 +30,51 @@ export ZOOM_CLIENT_SECRET="$(read_parameter "${PARAMETER_PREFIX}/zoom-client-sec
 export ZOOM_WEBHOOK_TOKEN="$(read_parameter "${PARAMETER_PREFIX}/zoom-webhook-secret-token")"
 export SESSION_SECRET="$(read_parameter "${PARAMETER_PREFIX}/session-secret")"
 TOKEN_ENCRYPTION_KEY="$(read_optional_parameter "${PARAMETER_PREFIX}/token-encryption-key")"
-if [[ -z "$TOKEN_ENCRYPTION_KEY" ]]; then
-  TOKEN_ENCRYPTION_KEY="$(read_parameter "${PARAMETER_PREFIX}/redis-encryption-key")"
+# This build takes a 32-byte key only. The older 16-byte value in
+# ${PARAMETER_PREFIX}/redis-encryption-key is not read any more: the backend
+# refuses it. Nothing was encrypted with it that outlives a restart.
+if [[ ! "$TOKEN_ENCRYPTION_KEY" =~ ^[0-9a-fA-F]{64}$ ]]; then
+  echo "${PARAMETER_PREFIX}/token-encryption-key is missing or is not 64 hexadecimal characters." >&2
+  echo "Create it as a SecureString (openssl rand -hex 32) and start the service again." >&2
+  exit 1
 fi
 export TOKEN_ENCRYPTION_KEY
 export OPENROUTER_API_KEY="$(read_optional_parameter "${PARAMETER_PREFIX}/openrouter-api-key")"
 
+# Optional settings, each read from Parameter Store under the same prefix. A
+# parameter that exists wins over the value from /etc/arlo/images.env; one that
+# does not exist leaves the variable as it was, or unset, and the feature it
+# belongs to stays off. Values are never printed.
+optional_setting() {
+  local value
+  value="$(read_optional_parameter "${PARAMETER_PREFIX}/$2")"
+  if [[ -n "$value" && "$value" != "None" ]]; then
+    export "$1=$value"
+    echo "Optional setting $1: set from Parameter Store"
+  fi
+}
+
+# Secrets (SecureString)
+optional_setting ZOOM_AI_SERVICES_KEY zoom-ai-services-key
+optional_setting GITHUB_APP_CLIENT_SECRET github-app-client-secret
+# Plain settings (String)
+optional_setting GITHUB_APP_CLIENT_ID github-app-client-id
+optional_setting GITHUB_DEFAULT_REPO github-default-repo
+optional_setting ZOOM_MCP_ENABLED zoom-mcp-enabled
+optional_setting WEB_SEARCH_ENABLED web-search-enabled
+optional_setting WEB_SEARCH_ENGINE web-search-engine
+optional_setting CHAT_REQUESTS_ENABLED chat-requests-enabled
+optional_setting OPENROUTER_MODELS openrouter-models
+optional_setting DEFAULT_MODEL default-model
+optional_setting FALLBACK_MODEL fallback-model
+optional_setting AGENT_MODEL agent-model
+optional_setting NOTES_MODEL notes-model
+
 export PUBLIC_URL="${PUBLIC_URL:?PUBLIC_URL is required}"
-export OPENROUTER_MODELS="${OPENROUTER_MODELS:-nex-agi/nex-n2.5-mini:free,nvidia/nemotron-3.5-lightning:free,google/gemma-4-31b-it:free,thinkingmachines/inkling:free,poolside/laguna-s-2.1:free,liquid/lfm-2.5-2.6b:free}"
-export DEFAULT_MODEL="${DEFAULT_MODEL:-nex-agi/nex-n2.5-mini:free}"
+# The backend's own defaults (docs/reference/setup.md), used when neither
+# images.env nor Parameter Store names any.
+export OPENROUTER_MODELS="${OPENROUTER_MODELS:-nvidia/nemotron-3-ultra-550b-a55b:free,nvidia/nemotron-3.5-lightning:free,google/gemma-4-31b-it:free}"
+export DEFAULT_MODEL="${DEFAULT_MODEL:-nvidia/nemotron-3-ultra-550b-a55b:free}"
 export FALLBACK_MODEL="${FALLBACK_MODEL:-nvidia/nemotron-3.5-lightning:free}"
 
 export FRONTEND_IMAGE="${FRONTEND_IMAGE:?FRONTEND_IMAGE is required}"

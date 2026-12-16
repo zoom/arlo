@@ -1,23 +1,6 @@
 const crypto = require('crypto');
 const config = require('../config');
-
-/**
- * Generate PKCE code verifier and challenge
- *
- * NOTE: For Zoom in-client OAuth (Zoom Apps), the SDK defaults to "plain" PKCE method,
- * not S256. This means code_verifier === code_challenge.
- * See: https://devforum.zoom.us/t/pkce-does-not-work-but-is-obligatory-while-using-sdk-v0-16-x/76414
- */
-function generatePKCE() {
-  // Generate random code verifier (43-128 characters)
-  const codeVerifier = base64URLEncode(crypto.randomBytes(32));
-
-  // For Zoom in-client OAuth, use "plain" method: code_challenge = code_verifier
-  // The S256 method doesn't work with the Zoom SDK's authorize() for in-client apps
-  const codeChallenge = codeVerifier;
-
-  return { codeVerifier, codeChallenge };
-}
+const deauthorized = require('../lib/deauthorized');
 
 /**
  * Base64 URL encode (RFC 7636)
@@ -30,141 +13,48 @@ function base64URLEncode(buffer) {
     .replace(/=/g, '');
 }
 
-/**
- * Generate random state parameter
- */
-function generateState() {
-  return base64URLEncode(crypto.randomBytes(32));
-}
-
-const TOKEN_ENCRYPTION_VERSION = 'v2';
-const TOKEN_KEY_DERIVATION_CONTEXT = Buffer.from('arlo:oauth-token:v2\0', 'utf8');
-
-function getEncryptionKeyBytes() {
-  const key = Buffer.from(config.encryptionKey, 'hex');
-  if (key.length !== 16 && key.length !== 32) {
-    throw new Error('Token encryption key must be 16 or 32 bytes');
-  }
-  return key;
-}
-
-function getLegacyEncryptionKeyBytes() {
-  const key = Buffer.from(config.legacyEncryptionKey || config.encryptionKey, 'hex');
-  if (key.length !== 16 && key.length !== 32) {
-    throw new Error('Legacy token encryption key must be 16 or 32 bytes');
-  }
-  return key;
-}
-
-function getGcmKey() {
-  const key = getEncryptionKeyBytes();
-  if (key.length === 32) return key;
-
-  // Derive a dedicated AES-256 key while retaining 16-byte deployment secrets.
-  return crypto.createHash('sha256')
-    .update(TOKEN_KEY_DERIVATION_CONTEXT)
-    .update(key)
-    .digest();
-}
-
-function decryptGcm(ivHex, authTagHex, ciphertextHex) {
-  if (!/^[0-9a-f]{24}$/i.test(ivHex) ||
-      !/^[0-9a-f]{32}$/i.test(authTagHex) ||
-      !/^[0-9a-f]+$/i.test(ciphertextHex)) {
-    throw new Error('Invalid encrypted token format');
-  }
-
-  const decipher = crypto.createDecipheriv(
-    'aes-256-gcm',
-    getGcmKey(),
-    Buffer.from(ivHex, 'hex')
-  );
-  decipher.setAuthTag(Buffer.from(authTagHex, 'hex'));
-
-  let decrypted = decipher.update(ciphertextHex, 'hex', 'utf8');
-  decrypted += decipher.final('utf8');
-  return decrypted;
-}
-
-function decryptUnversionedGcm(ivHex, authTagHex, ciphertextHex) {
-  if (!/^[0-9a-f]{24}$/i.test(ivHex) ||
-      !/^[0-9a-f]{32}$/i.test(authTagHex) ||
-      !/^[0-9a-f]+$/i.test(ciphertextHex)) {
-    throw new Error('Invalid encrypted token format');
-  }
-
-  const key = getEncryptionKeyBytes();
-  const decipher = crypto.createDecipheriv(
-    `aes-${key.length * 8}-gcm`,
-    key,
-    Buffer.from(ivHex, 'hex')
-  );
-  decipher.setAuthTag(Buffer.from(authTagHex, 'hex'));
-
-  let decrypted = decipher.update(ciphertextHex, 'hex', 'utf8');
-  decrypted += decipher.final('utf8');
-  return decrypted;
-}
+const TOKEN_CIPHER = 'aes-256-gcm';
 
 /**
- * Encrypt access tokens with authenticated encryption.
- * Format: v2:iv:authTag:ciphertext (all binary values are hexadecimal).
+ * Encrypt a token with AES-256-GCM (authenticated encryption).
+ * Format: iv:authTag:ciphertext, all hex. A fresh 12-byte nonce every time.
  */
 function encryptToken(token) {
-  if (typeof token !== 'string' || token.length === 0) {
-    throw new Error('Token must be a non-empty string');
-  }
+  const key = Buffer.from(config.encryptionKey, 'hex');
+  const iv = crypto.randomBytes(12); // GCM recommended IV size is 12 bytes
 
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', getGcmKey(), iv);
-  let ciphertext = cipher.update(token, 'utf8', 'hex');
-  ciphertext += cipher.final('hex');
+  const cipher = crypto.createCipheriv(TOKEN_CIPHER, key, iv);
+  let encrypted = cipher.update(token, 'utf8', 'hex');
+  encrypted += cipher.final('hex');
+  const authTag = cipher.getAuthTag(); // 16 bytes
 
-  return [
-    TOKEN_ENCRYPTION_VERSION,
-    iv.toString('hex'),
-    cipher.getAuthTag().toString('hex'),
-    ciphertext,
-  ].join(':');
+  return `${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted}`;
 }
 
 /**
- * Decrypt current GCM tokens and legacy AES-128-CBC tokens.
+ * Decrypt a token produced by encryptToken. Throws if it was modified, was
+ * made with another key, or is not in the iv:authTag:ciphertext format. The
+ * older unauthenticated CBC format (iv:ciphertext) is not accepted.
  */
 function decryptToken(encryptedToken) {
-  if (typeof encryptedToken !== 'string') {
+  const parts = typeof encryptedToken === 'string' ? encryptedToken.split(':') : [];
+  if (parts.length !== 3) {
+    throw new Error('Invalid encrypted token format');
+  }
+  const [ivHex, authTagHex, encrypted] = parts;
+  const iv = Buffer.from(ivHex, 'hex');
+  const authTag = Buffer.from(authTagHex, 'hex');
+  if (iv.length !== 12 || authTag.length !== 16) {
     throw new Error('Invalid encrypted token format');
   }
 
-  const parts = encryptedToken.split(':');
+  const key = Buffer.from(config.encryptionKey, 'hex');
+  const decipher = crypto.createDecipheriv(TOKEN_CIPHER, key, iv);
+  decipher.setAuthTag(authTag);
 
-  if (parts.length === 4 && parts[0] === TOKEN_ENCRYPTION_VERSION) {
-    return decryptGcm(parts[1], parts[2], parts[3]);
-  }
-
-  // Compatibility with the previously deployed unversioned GCM format.
-  if (parts.length === 3) {
-    return decryptUnversionedGcm(parts[0], parts[1], parts[2]);
-  }
-
-  if (parts.length === 2) {
-    const [ivHex, ciphertextHex] = parts;
-    if (!/^[0-9a-f]{32}$/i.test(ivHex) || !/^[0-9a-f]+$/i.test(ciphertextHex)) {
-      throw new Error('Invalid encrypted token format');
-    }
-
-    const legacyKey = getLegacyEncryptionKeyBytes().subarray(0, 16);
-    const decipher = crypto.createDecipheriv(
-      'aes-128-cbc',
-      legacyKey,
-      Buffer.from(ivHex, 'hex')
-    );
-    let decrypted = decipher.update(ciphertextHex, 'hex', 'utf8');
-    decrypted += decipher.final('utf8');
-    return decrypted;
-  }
-
-  throw new Error('Invalid encrypted token format');
+  let decrypted = decipher.update(encrypted, 'hex', 'utf8');
+  decrypted += decipher.final('utf8');
+  return decrypted;
 }
 
 /**
@@ -221,9 +111,24 @@ function verifyToken(token) {
   }
 }
 
+/**
+ * Verify a *session* token. Rejects other token kinds signed with the same key
+ * (e.g. meeting-access tokens) so they can't be replayed as a login session.
+ */
+function verifySessionToken(token) {
+  const payload = verifyToken(token);
+  if (payload.kind || !payload.userId) {
+    throw new Error('Invalid token');
+  }
+  // The user removed the app: their session ends now, not when the token expires
+  if (payload.zoomUserId && deauthorized.isDeauthorized(payload.zoomUserId)) {
+    throw new Error('Invalid token');
+  }
+  return payload;
+}
+
 module.exports = {
-  generatePKCE,
-  generateState,
+  verifySessionToken,
   encryptToken,
   decryptToken,
   generateToken,

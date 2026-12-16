@@ -17,8 +17,8 @@ const crypto = require('crypto');
 const rtmsModule = require('@zoom/rtms');
 const rtms = rtmsModule.default; // ES module default export
 const axios = require('axios');
-
-// Logging is now configured via ZM_RTMS_LOG_LEVEL env var (e.g. "debug")
+const { createSessionManager } = require('./sessions');
+const { keepSdkPolled, sdkLogLine, chatRequestsEnabled } = require('./sdkGlue');
 
 const app = express();
 
@@ -34,6 +34,39 @@ if (!WEBHOOK_SECRET) {
   console.error('   (This is NOT the same as ZOOM_CLIENT_SECRET which is for OAuth)');
   process.exit(1);
 }
+
+// Internal service-to-service key (must match backend/src/lib/internalAuth.js).
+// INTERNAL_API_SECRET if set, otherwise derived from ZOOM_WEBHOOK_TOKEN.
+const INTERNAL_KEY_HEADER = 'x-arlo-internal-key';
+const INTERNAL_KEY = process.env.INTERNAL_API_SECRET
+  || crypto.createHmac('sha256', WEBHOOK_SECRET).update('arlo-internal-v1').digest('hex');
+
+function isInternalRequest(req) {
+  const provided = req.headers[INTERNAL_KEY_HEADER];
+  if (typeof provided !== 'string' || provided.length === 0) return false;
+  const a = crypto.createHash('sha256').update(provided).digest();
+  const b = crypto.createHash('sha256').update(INTERNAL_KEY).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+const internalHttp = axios.create({
+  timeout: 5000,
+  headers: { [INTERNAL_KEY_HEADER]: INTERNAL_KEY },
+});
+
+// This service never logs transcript text, chat text, names or webhook
+// payloads, at any log level. Of meeting chat one line per stream says the
+// shape of its first payload and no value of it (./chatPayload.js). ZM_RTMS_LOG_LEVEL controls the @zoom/rtms SDK's own logging, and
+// since 1.2 its native core's too: keep it at info. At debug and trace the SDK
+// logs stream ids, option values and event payloads, which is outside this
+// service's control. The SDK's records are printed here, through sdkLogLine,
+// which leaves out the stream id the SDK puts on every record of its core.
+rtms.configureLogger({
+  sink: (record) => {
+    const print = record && (record.levelName === 'error' || record.levelName === 'warn') ? console.error : console.log;
+    print(sdkLogLine(record));
+  },
+});
 
 /**
  * Verify Zoom webhook HMAC signature
@@ -86,33 +119,55 @@ app.use(express.json({
   }
 }));
 
-// Store active RTMS sessions — keyed by rtms_stream_id for proper failover handling
-// Each meeting gets its own Client instance
-const activeSessions = new Map();
+// Session lifecycle lives in ./sessions.js (tested with a fake client). This
+// file only wires it to the real Zoom SDK client, the backend and the webhook.
+// CHAOS_DROP_STREAM_AFTER_SEC (testing only, off by default): drop the stream
+// connection that many seconds after each join, to watch the reconnection flow
+// in a real meeting. Modelled on Zoom's reconnection_and_chaos_mode_js sample.
+const chaosSeconds = Number.parseInt(process.env.CHAOS_DROP_STREAM_AFTER_SEC || '0', 10);
+const CHAOS_DROP_AFTER_MS = Number.isInteger(chaosSeconds) && chaosSeconds > 0 && chaosSeconds <= 3600
+  ? chaosSeconds * 1000
+  : 0;
+if (CHAOS_DROP_AFTER_MS > 0) {
+  console.warn(`CHAOS MODE: every stream connection is dropped ${chaosSeconds}s after it joins`);
+}
 
-// TTL sweep: Remove stale sessions older than 24 hours (prevents unbounded growth)
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+// Meeting chat is delivered by the Linux SDK only (the README's "RTMS SDK
+// Version per Platform"; on macOS "The chat callback never fires"). Where it
+// is not, no client is asked for it and nothing changes.
+// CHAT_REQUESTS_ENABLED=false (or 0, off, no; any case) turns it off on a deployment: chat was built
+// from Zoom's reference before it could be run in a meeting.
+const CHAT_DELIVERED = Boolean(rtms.SdkFeatures) && rtms.SdkFeatures.CHAT === 1;
+const CHAT_SUPPORTED = CHAT_DELIVERED && chatRequestsEnabled(process.env.CHAT_REQUESTS_ENABLED);
+if (!CHAT_DELIVERED) console.log('Meeting chat: not delivered by the SDK on this platform');
+else console.log(`Meeting chat: ${CHAT_SUPPORTED ? 'asked for with every stream' : 'off (CHAT_REQUESTS_ENABLED)'}`);
+
+const sessions = createSessionManager({
+  createClient: () => new rtms.Client(),
+  chaosDropAfterMs: CHAOS_DROP_AFTER_MS,
+  chatSupported: CHAT_SUPPORTED,
+  backend: {
+    status: notifyBackend,
+    segment: broadcastSegment,
+    participantEvents: broadcastParticipantEvents,
+    chat: sendChatMessage,
+  },
+});
+
+// Without this a stream can be joined only once per process: see sdkGlue.js
+const sdkKeeper = keepSdkPolled({
+  createClient: () => new rtms.Client(),
+  isReady: () => rtms.isInitialized(),
+});
+
+// Remove sessions older than 24 hours (prevents unbounded growth)
 const SESSION_SWEEP_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
-
 setInterval(() => {
-  const now = Date.now();
-  let swept = 0;
-  for (const [streamId, session] of activeSessions) {
-    if (now - session.startTime.getTime() > SESSION_TTL_MS) {
-      console.log(`Sweeping stale session: ${streamId} (age > 24h)`);
-      try {
-        session.client.leave();
-      } catch (e) {
-        // Ignore leave errors for stale sessions
-      }
-      activeSessions.delete(streamId);
-      swept++;
-    }
-  }
+  const swept = sessions.sweep();
   if (swept > 0) {
-    console.log(`TTL sweep: removed ${swept} stale session(s), ${activeSessions.size} remaining`);
+    console.log(`TTL sweep: removed ${swept} stale session(s), ${sessions.size()} remaining`);
   }
-}, SESSION_SWEEP_INTERVAL_MS);
+}, SESSION_SWEEP_INTERVAL_MS).unref();
 
 // =============================================================================
 // RTMS WEBHOOK HANDLER
@@ -123,14 +178,14 @@ setInterval(() => {
  * Receive RTMS webhooks from Zoom (or forwarded from backend)
  */
 app.post('/webhook', async (req, res) => {
-  const { event, payload } = req.body;
+  const { event, payload, event_ts: eventTs } = req.body;
 
   // Skip HMAC verification for:
   // - endpoint.url_validation (uses its own CRC mechanism)
   // - Requests forwarded from the backend, already verified against Zoom's
   //   original body bytes. Axios re-serializes the parsed JSON so a second
   //   HMAC here would fail on the reserialized body.
-  const isInternal = req.headers['x-arlo-internal'] === 'true';
+  const isInternal = isInternalRequest(req);
   if (event !== 'endpoint.url_validation' && !isInternal) {
     const rawBody = req.rawBody || JSON.stringify(req.body);
     if (!verifyWebhookSignature(req, rawBody)) {
@@ -140,30 +195,24 @@ app.post('/webhook', async (req, res) => {
   }
 
   console.log('='.repeat(60));
-  console.log(`RTMS Webhook Received: ${event} (signature verified)`);
+  console.log(`RTMS Webhook Received: ${event} (${isInternal ? 'forwarded by the backend' : 'signature verified'})`);
   console.log('='.repeat(60));
-  // Only log payload details in debug mode to avoid PII exposure
-  if (process.env.LOG_LEVEL === 'debug' || process.env.ZM_RTMS_LOG_LEVEL === 'debug') {
-    console.log(JSON.stringify(payload, null, 2));
-  } else {
-    console.log(`Meeting UUID: ${payload?.meeting_uuid || 'N/A'}`);
-  }
-
   // Acknowledge webhook immediately
   res.status(200).send('OK');
 
   try {
     switch (event) {
       case 'meeting.rtms_started':
-        await handleRTMSStarted(payload);
+        await sessions.started(payload);
         break;
 
       case 'meeting.rtms_stopped':
-        await handleRTMSStopped(payload);
+        await sessions.stopped(payload);
         break;
 
       case 'meeting.rtms_interrupted':
-        await handleRTMSInterrupted(payload);
+        // Signaling dropped: rejoin within Zoom's ~60s window
+        await sessions.interrupted(payload, eventTs);
         break;
 
       default:
@@ -175,339 +224,28 @@ app.post('/webhook', async (req, res) => {
 });
 
 /**
- * Handle RTMS started event — creates a new Client per stream
- *
- * Sessions are keyed by rtms_stream_id (not meeting_uuid) to properly handle:
- * - Server failover: same meeting_uuid, new rtms_stream_id → new session
- * - True duplicates: same rtms_stream_id → ignore
+ * Which stream a report is about and whose it is, as sent to the backend.
+ * `operatorId` and `originalHost` go with lines and participant events too, so
+ * a backend that restarted mid-meeting learns them from the next line.
  */
-async function handleRTMSStarted(payload) {
-  const {
-    meeting_uuid,
-    rtms_stream_id,
-    server_urls,
-    operator_id
-  } = payload;
-
-  console.log('Starting RTMS session...');
-  console.log(`Meeting UUID: ${meeting_uuid}`);
-  console.log(`Stream ID: ${rtms_stream_id}`);
-  console.log(`Server URLs: ${server_urls}`);
-  console.log(`Operator ID: ${operator_id || 'not provided'}`);
-
-  // Check if already connected to this stream (true duplicate)
-  // Note: We key by rtms_stream_id, not meeting_uuid, so failovers with new stream_ids work
-  if (activeSessions.has(rtms_stream_id)) {
-    console.log('Already connected to this stream, ignoring duplicate webhook');
-    return;
-  }
-
-  // Check for existing session with same meeting_uuid but different stream_id (failover)
-  // Clean up the old session before starting the new one
-  for (const [existingStreamId, session] of activeSessions) {
-    if (session.meetingUuid === meeting_uuid && existingStreamId !== rtms_stream_id) {
-      console.log(`Failover detected: cleaning up old stream ${existingStreamId} for meeting ${meeting_uuid}`);
-      try {
-        session.client.leave();
-      } catch (e) {
-        console.warn('Error leaving old session during failover:', e.message);
-      }
-      activeSessions.delete(existingStreamId);
-    }
-  }
-
-  try {
-    // Create a new Client instance for this meeting (v1.0 class-based API)
-    const client = new rtms.Client();
-
-    // Set up transcript data handler BEFORE joining
-    // v1.0 callback signature: (data, size, timestamp, metadata)
-    // metadata: { userId, userName }
-    client.onTranscriptData((data, size, timestamp, metadata) => {
-      try {
-        const text = data.toString('utf-8');
-        // Only log PII (transcript text, user info) in debug mode
-        const isDebug = process.env.LOG_LEVEL === 'debug' || process.env.ZM_RTMS_LOG_LEVEL === 'debug';
-        if (isDebug) {
-          console.log('Raw transcript event:');
-          console.log(`  Text: ${text}`);
-          console.log(`  Size: ${size}`);
-          console.log(`  Timestamp: ${timestamp}`);
-          console.log(`  Metadata:`, metadata);
-        }
-
-        // Mark first transcript received — boundary between initial roster and real joins
-        const session = activeSessions.get(rtms_stream_id);
-        if (session && !session.firstTranscriptReceived) {
-          session.firstTranscriptReceived = true;
-          console.log('First transcript received — subsequent joins are real joins');
-        }
-
-        // Record participant name from transcript for leave event lookup
-        if (metadata?.userId && metadata?.userName) {
-          if (session) session.participantNames.set(String(metadata.userId), metadata.userName);
-        }
-
-        const transcriptData = {
-          text,
-          timestamp, // Use real Zoom-provided timestamp
-          userId: metadata?.userId,
-          userName: metadata?.userName,
-        };
-
-        handleTranscript(meeting_uuid, transcriptData).catch(err => {
-          console.error('Error handling transcript:', err);
-        });
-      } catch (err) {
-        console.error('Error processing transcript buffer:', err);
-      }
-    });
-
-    // Set up join confirmation handler
-    client.onJoinConfirm((reason) => {
-      console.log('Joined RTMS session, reason:', reason);
-    });
-
-    // Set up leave handler — v1.0 now receives a reason parameter
-    client.onLeave((reason) => {
-      console.log('RTMS Connection Closed, reason:', reason);
-      activeSessions.delete(rtms_stream_id);
-    });
-
-    // Set up session update handler — v1.0 receives (event, session) object
-    client.onSessionUpdate((event, session) => {
-      console.log('Session update:', event, session);
-    });
-
-    // Handle media connection interruption (signaling survives, media only drops)
-    // Note: This is different from meeting.rtms_interrupted webhook which is full signaling loss
-    client.onMediaConnectionInterrupted((ts) => {
-      console.warn(`Media connection interrupted at ${ts} for meeting ${meeting_uuid}`);
-      // Notify backend so UI can show reconnecting state
-      notifyBackend(meeting_uuid, 'media_interrupted').catch(err => {
-        console.warn('Failed to notify backend of media interruption:', err.message);
-      });
-      // The SDK will automatically attempt to reconnect media
-    });
-
-    // Set up participant event handler — renamed from onUserUpdate in v1.0
-    client.onParticipantEvent((event, timestamp, participants) => {
-      console.log('Participant event:', event, timestamp, participants);
-
-      const session = activeSessions.get(rtms_stream_id);
-
-      // Suppress leave events fired during RTMS shutdown — SDK teardown artifacts
-      if (session?.stopping && (event === 'leave' || event === 'user_leave')) {
-        console.log('Suppressing leave events during RTMS shutdown');
-        return;
-      }
-
-      const isJoin = event === 'join' || event === 'user_join';
-
-      // Always record participant names from join events for later lookup
-      if (isJoin && session) {
-        (participants || []).forEach(p => {
-          const pid = p.participantId ? String(p.participantId) : (p.userId ? String(p.userId) : null);
-          const name = p.userName || p.name;
-          if (pid && name) session.participantNames.set(pid, name);
-        });
-      }
-
-      // Classify join events: before first transcript = initial roster, after = real join.
-      // The RTMS SDK always reports existing participants as "join" before transcript data flows.
-      const events = (participants || []).map(p => {
-        const pid = p.participantId ? String(p.participantId) : (p.userId ? String(p.userId) : null);
-        // Look up display name: prefer SDK-provided name, fall back to stored name
-        const name = p.userName || p.name || session?.participantNames.get(pid) || `Participant ${pid || 'unknown'}`;
-
-        let eventType;
-        if (isJoin) {
-          eventType = (session && !session.firstTranscriptReceived) ? 'initial_roster' : 'joined';
-        } else if (event === 'leave' || event === 'user_leave') {
-          eventType = 'left';
-        } else {
-          eventType = event;
-        }
-
-        return {
-          eventType,
-          participantName: name,
-          participantId: pid,
-          timestamp: Date.now(),
-        };
-      });
-
-      if (events.length > 0) {
-        broadcastParticipantEvents(meeting_uuid, events).catch(err => {
-          console.error('Error forwarding participant events:', err);
-        });
-      }
-    });
-
-    // Store session info BEFORE joining to prevent duplicate handling
-    // Keyed by rtms_stream_id for proper failover support
-    activeSessions.set(rtms_stream_id, {
-      client,
-      meetingUuid: meeting_uuid, // Store meeting_uuid for lookups
-      stopping: false,
-      firstTranscriptReceived: false, // Set true on first transcript — used to classify initial roster vs real joins
-      participantNames: new Map(), // userId → displayName lookup
-      streamId: rtms_stream_id,
-      startTime: new Date(),
-      operatorId: operator_id || null,
-      seqCounter: 0, // Atomic counter for transcript sequence numbers
-    });
-
-    // Join the RTMS session — v1.0 no longer uses pollInterval
-    const result = client.join({
-      meeting_uuid,
-      rtms_stream_id,
-      server_urls,
-    });
-
-    console.log('Join result:', result);
-
-    // Notify backend that RTMS is active
-    await notifyBackend(meeting_uuid, 'rtms_started', operator_id);
-
-  } catch (error) {
-    console.error('Failed to start RTMS:', error);
-    console.error('Stack:', error.stack);
-    activeSessions.delete(rtms_stream_id);
-  }
-}
-
-/**
- * Helper: Find session by meeting_uuid (since rtms_stopped only provides meeting_uuid)
- */
-function findSessionByMeetingUuid(meeting_uuid) {
-  for (const [streamId, session] of activeSessions) {
-    if (session.meetingUuid === meeting_uuid) {
-      return { streamId, session };
-    }
-  }
-  return null;
-}
-
-/**
- * Handle RTMS stopped event
- */
-async function handleRTMSStopped(payload) {
-  const { meeting_uuid, rtms_stream_id } = payload;
-
-  console.log(`Stopping RTMS for meeting: ${meeting_uuid}`);
-
-  // Try to find by rtms_stream_id first (if provided), then by meeting_uuid
-  let session = rtms_stream_id ? activeSessions.get(rtms_stream_id) : null;
-  let streamIdToDelete = rtms_stream_id;
-
-  if (!session) {
-    const found = findSessionByMeetingUuid(meeting_uuid);
-    if (found) {
-      session = found.session;
-      streamIdToDelete = found.streamId;
-    }
-  }
-
-  if (session) {
-    try {
-      // Set stopping flag to suppress false leave events during teardown
-      session.stopping = true;
-      session.client.leave();
-      activeSessions.delete(streamIdToDelete);
-      console.log('RTMS session stopped');
-    } catch (error) {
-      console.error('Error stopping RTMS:', error);
-    }
-  }
-
-  // Notify backend (backend handles marking meeting as completed)
-  await notifyBackend(meeting_uuid, 'rtms_stopped');
-}
-
-/**
- * Handle RTMS interrupted event (signaling connection lost)
- * The app should attempt to reconnect with exponential backoff.
- */
-async function handleRTMSInterrupted(payload) {
-  const { meeting_uuid, rtms_stream_id } = payload;
-
-  console.log(`RTMS interrupted for meeting: ${meeting_uuid}, stream: ${rtms_stream_id}`);
-
-  // Find and clean up the session
-  let session = rtms_stream_id ? activeSessions.get(rtms_stream_id) : null;
-  let streamIdToDelete = rtms_stream_id;
-
-  if (!session) {
-    const found = findSessionByMeetingUuid(meeting_uuid);
-    if (found) {
-      session = found.session;
-      streamIdToDelete = found.streamId;
-    }
-  }
-
-  if (session) {
-    try {
-      session.stopping = true;
-      session.client.leave();
-      activeSessions.delete(streamIdToDelete);
-      console.log('Cleaned up interrupted RTMS session');
-    } catch (error) {
-      console.error('Error cleaning up interrupted session:', error);
-    }
-  }
-
-  // Notify backend of interruption (so UI can show reconnecting state)
-  await notifyBackend(meeting_uuid, 'rtms_interrupted');
-
-  // Note: Zoom will send a new meeting.rtms_started webhook when reconnection is possible
-  // The handleRTMSStarted function will create a new session with the new rtms_stream_id
-}
-
-/**
- * Handle individual transcript segment
- */
-async function handleTranscript(meetingId, transcript) {
-  const { text, timestamp, userId, userName } = transcript;
-
-  // Find session by meeting_uuid (sessions are now keyed by rtms_stream_id)
-  const found = findSessionByMeetingUuid(meetingId);
-  const session = found?.session;
-  const seqNo = session ? ++session.seqCounter : Date.now();
-
-  // Use Zoom-provided timestamp if available, fallback to Date.now()
-  // Zoom RTMS timestamps are in microseconds, convert to milliseconds
-  const tStartMs = typeof timestamp === 'number' ? Math.floor(timestamp / 1000) : Date.now();
-
-  const segment = {
-    speakerId: userId ? String(userId) : 'unknown',
-    speakerLabel: userName || (userId ? `Speaker ${userId}` : 'Speaker'),
-    text: text || '',
-    tStartMs: tStartMs,
-    tEndMs: tStartMs,
-    seqNo: seqNo,
-  };
-
-  await broadcastSegment(meetingId, segment);
-  // Only log transcript content in debug mode to avoid PII exposure
-  const isDebug = process.env.LOG_LEVEL === 'debug' || process.env.ZM_RTMS_LOG_LEVEL === 'debug';
-  if (isDebug) {
-    console.log(`Broadcast segment: "${(text || '').substring(0, 50)}..."`);
-  }
-}
+const streamFields = ({ streamId, operatorId, originalHost } = {}) => ({
+  ...(streamId && { streamId }),
+  ...(operatorId && { operatorId }),
+  ...(originalHost === true && { originalHost: true }),
+});
 
 /**
  * Broadcast segment to WebSocket clients via backend
  */
-async function broadcastSegment(meetingId, segment) {
+async function broadcastSegment(meetingId, segment, stream) {
   try {
     // Use Docker service name for inter-container communication
     const backendUrl = process.env.BACKEND_URL || 'http://backend:3000';
-    await axios.post(`${backendUrl}/api/rtms/broadcast`, {
+    await internalHttp.post(`${backendUrl}/api/rtms/broadcast`, {
       meetingId,
       segment,
+      ...streamFields(stream),
     });
-    console.log('Sent to backend for broadcast');
   } catch (error) {
     // Non-critical, just log
     console.warn('Failed to broadcast segment:', error.message);
@@ -517,12 +255,13 @@ async function broadcastSegment(meetingId, segment) {
 /**
  * Broadcast participant events to frontend via backend
  */
-async function broadcastParticipantEvents(meetingId, events) {
+async function broadcastParticipantEvents(meetingId, events, stream) {
   try {
     const backendUrl = process.env.BACKEND_URL || 'http://backend:3000';
-    await axios.post(`${backendUrl}/api/rtms/participant-event`, {
+    await internalHttp.post(`${backendUrl}/api/rtms/participant-event`, {
       meetingId,
       events,
+      ...streamFields(stream),
     });
     console.log(`Sent ${events.length} participant events to backend for broadcast`);
   } catch (error) {
@@ -531,15 +270,44 @@ async function broadcastParticipantEvents(meetingId, events) {
 }
 
 /**
- * Notify backend of RTMS status change
+ * A new message someone wrote to everyone in the meeting chat, for the
+ * backend to look for a request to Arlo in. Sent with the same key as the
+ * transcript; nothing of it is logged, also not when it cannot be sent
+ * (axios's message names the status or the network error, never the body).
  */
-async function notifyBackend(meetingId, status, operatorId) {
+async function sendChatMessage(meetingId, {
+  senderId, senderName, text, messageId, timestamp,
+}) {
   try {
     const backendUrl = process.env.BACKEND_URL || 'http://backend:3000';
-    await axios.post(`${backendUrl}/api/rtms/status`, {
+    await internalHttp.post(`${backendUrl}/api/rtms/chat`, {
+      meetingId, senderId, senderName, text, messageId, timestamp,
+    });
+  } catch (error) {
+    console.warn('Failed to send a chat message:', error.message);
+  }
+}
+
+/**
+ * Notify backend of RTMS status change. `streamId` says which stream it is
+ * about (a meeting can have several); `operatorId` and `originalHost` say whose
+ * stream it is.
+ */
+async function notifyBackend(meetingId, status, {
+  streamId, operatorId, originalHost, fault, meetingEnded, replaced,
+} = {}) {
+  try {
+    const backendUrl = process.env.BACKEND_URL || 'http://backend:3000';
+    await internalHttp.post(`${backendUrl}/api/rtms/status`, {
       meetingId,
       status,
+      ...(streamId && { streamId }),
       ...(operatorId && { operatorId }),
+      ...(originalHost === true && { originalHost: true }),
+      ...(fault === true && { fault: true }),
+      ...(meetingEnded === true && { meetingEnded: true }),
+      // The stream ended because its user started a new one (see sessions.js)
+      ...(replaced === true && { replaced: true }),
     });
     console.log(`Notified backend: ${status}`);
   } catch (error) {
@@ -554,8 +322,7 @@ async function notifyBackend(meetingId, status, operatorId) {
 app.get('/health', (req, res) => {
   res.json({
     status: 'ok',
-    activeSessions: activeSessions.size,
-    sessions: Array.from(activeSessions.keys()),
+    activeSessions: sessions.size(),
   });
 });
 
@@ -583,16 +350,8 @@ app.listen(PORT, '0.0.0.0', () => {
 // Graceful shutdown
 function shutdown(signal) {
   console.log(`${signal} received. Closing RTMS sessions...`);
-  for (const [meetingId, session] of activeSessions) {
-    try {
-      session.stopping = true;
-      session.client.leave();
-      console.log(`Closed RTMS session for meeting: ${meetingId}`);
-    } catch (err) {
-      console.error(`Error closing session ${meetingId}:`, err.message);
-    }
-  }
-  activeSessions.clear();
+  sessions.closeAll();
+  sdkKeeper.stop();
   process.exit(0);
 }
 

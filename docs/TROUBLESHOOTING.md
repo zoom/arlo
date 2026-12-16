@@ -1,5 +1,7 @@
 # Troubleshooting Guide
 
+> **Older document.** Written before the current build; parts of it describe the database-enabled version of Arlo, which this branch does not contain (it runs in demo mode with no database). What is true of the code today is in [`CLAUDE.md`](../CLAUDE.md) and [`docs/reference/`](reference/).
+
 Common issues and solutions when running Arlo Meeting Assistant.
 
 ---
@@ -146,7 +148,7 @@ docker-compose down -v && docker-compose up --build
 
 **Causes:**
 - RTMS not started
-- RTMS access not approved
+- The Zoom account has no RTMS (it comes with the Zoom Developer Pack)
 - WebSocket not connected
 
 **Solutions:**
@@ -164,8 +166,8 @@ docker-compose down -v && docker-compose up --build
    - Event endpoint: `https://YOUR-NGROK-URL/api/rtms/webhook`
    - Events: `meeting.rtms_started`, `meeting.rtms_stopped`
 
-4. **Confirm RTMS access is approved:**
-   - RTMS requires approval from Zoom
+4. **Confirm the account has RTMS:**
+   - RTMS comes with the [Zoom Developer Pack](https://zoom.us/pricing/developer); there is no access request to send
    - Check your Zoom Marketplace app status
 
 ---
@@ -367,7 +369,7 @@ docker-compose restart backend
 1. **Check if using free models (no API key needed):**
    ```bash
    # .env should have:
-   DEFAULT_MODEL=nex-agi/nex-n2.5-mini:free
+   DEFAULT_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
    FALLBACK_MODEL=nvidia/nemotron-3.5-lightning:free
    ```
 
@@ -428,7 +430,7 @@ lsof -i :3002
    - Docker running
    - ngrok running with correct URL
    - All environment variables set
-   - RTMS access approved by Zoom
+   - RTMS on the Zoom account (Zoom Developer Pack)
 
 3. **Fresh start:**
    ```bash

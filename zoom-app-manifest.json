@@ -1,8 +1,8 @@
 {
     "display_information": {
-        "description": "AI meeting assistant with live transcription",
-        "display_name": "Arlo - Meeting Assistant Demo",
-        "long_description": "Arlo is an intelligent meeting companion that lives inside Zoom. It captures real-time transcripts using RTMS (Realtime Media Streams) without requiring a meeting bot, and provides AI-powered summaries, action items, transcript search, and meeting highlights."
+        "description": "Live notes and an AI agent in your Zoom meeting, with no bot",
+        "display_name": "Arlo Meeting Assistant",
+        "long_description": "Arlo is an AI agent you bring into your Zoom meeting. It reads the live transcript through Realtime Media Streams (RTMS), so no bot joins the call, and it writes notes as you talk: a summary, decisions and action items. Pick the kind of meeting (general, sales, clinical, interview, support or legal) and the notes take that kind's sections.\n\nAsk Arlo by typing, by voice (\"Arlo, ...\") or in the meeting chat. It can answer a question about the meeting, start a timer, share the notes with everyone, create breakout rooms, find or create a GitHub issue, or save the notes as a Zoom Doc. Arlo posts to the chat, mutes or admits someone, or creates anything only after you typed that request or confirmed it on your own panel.\n\nArlo is an open-source reference app for developers building realtime agents with the Zoom Apps SDK and RTMS. This hosted demo stores nothing. A meeting's transcript and notes stay in memory while the meeting runs and are deleted when it ends. Transcript text is sent to the AI provider that writes the notes and answers."
     },
     "oauth_information": {
         "usage": "USER_OPERATION",
@@ -23,15 +23,47 @@
                 "optional": false
             },
             {
+                "scope": "meeting:read:meeting_transcript",
+                "optional": false
+            },
+            {
+                "scope": "meeting:read:list_meetings",
+                "optional": false
+            },
+            {
                 "scope": "meeting:write:open_app",
                 "optional": true
             },
             {
-                "scope": "user:read",
+                "scope": "meeting:delete:open_app",
+                "optional": true
+            },
+            {
+                "scope": "user:read:user",
+                "optional": true
+            },
+            {
+                "scope": "meeting:update:participant_rtms_app_status",
+                "optional": true
+            },
+            {
+                "scope": "meeting:read:meeting_chat",
+                "optional": true
+            },
+            {
+                "scope": "meeting:read:search",
+                "optional": true
+            },
+            {
+                "scope": "meeting:read:assets",
+                "optional": true
+            },
+            {
+                "scope": "docs:write:import",
                 "optional": true
             }
         ],
-        "scope_description": "Arlo needs meeting access for live transcription via RTMS, meeting list access for the upcoming meetings feature, and optional auto-open registration for hands-free meeting start."
+        "scope_description": "Arlo runs inside your meetings and receives the live transcript via RTMS. It reads meeting details and your upcoming meetings list, and can optionally register itself to auto-open in a meeting (and remove that registration). It optionally reads your profile to show your name. Optionally it reads the public meeting chat through RTMS for requests written to Arlo, looks up your past meetings and their summaries when you ask about them, and saves the meeting notes as a Zoom Doc in your account when you approve it."
     },
     "features": {
         "products": [
@@ -47,12 +79,21 @@
             {
                 "domain": "appssdk.zoom.us",
                 "explanation": "Required for Zoom Apps SDK"
+            },
+            {
+                "domain": "github.com",
+                "explanation": "Opens a GitHub issue the user asked Arlo to open (GITHUB_DEFAULT_REPO)"
+            },
+            {
+                "domain": "us01docs.zoom.us",
+                "explanation": "Opens the Zoom Doc Arlo saved the meeting notes to (ZOOM_MCP_ENABLED); use the host of your account's Zoom Docs links"
             }
         ],
         "in_client_feature": {
             "zoom_app_api": {
                 "enable": true,
                 "zoom_app_apis": [
+                    "getAppContext",
                     "getMeetingContext",
                     "getMeetingUUID",
                     "getRunningContext",
@@ -61,11 +102,30 @@
                     "authorize",
                     "onAuthorized",
                     "promptAuthorize",
-                    "onMessage",
-                    "postMessage",
+                    "startRTMS",
+                    "stopRTMS",
+                    "pauseRTMS",
+                    "resumeRTMS",
+                    "getRTMSStatus",
+                    "onRTMSStatusChange",
+                    "setDynamicIndicator",
+                    "removeDynamicIndicator",
+                    "extendDynamicIndicator",
                     "showNotification",
                     "sendMessageToChat",
+                    "getWaitingRoomParticipants",
+                    "admitParticipantFromWaitingRoom",
+                    "toggleParticipantMediaAudio",
+                    "createBreakoutRooms",
+                    "openBreakoutRooms",
+                    "closeBreakoutRooms",
+                    "setEmojiReaction",
                     "openUrl",
+                    "promptShareScreen",
+                    "shareApp",
+                    "onShareApp",
+                    "stopShareScreen",
+                    "onShareScreen",
                     "onRunningContextChange",
                     "onMyUserContextChange",
                     "sendAppInvitationToAllParticipants",
@@ -74,6 +134,11 @@
                     "onSendAppInvitation",
                     "startCollaborate",
                     "endCollaborate",
+                    "joinCollaborate",
+                    "leaveCollaborate",
+                    "onCollaborateChange",
+                    "onMessage",
+                    "postMessage",
                     "runRenderingContext"
                 ]
             },
@@ -130,7 +195,9 @@
                     "subscription_name": "Arlo RTMS Events",
                     "event_types": [
                         "meeting.rtms_started",
-                        "meeting.rtms_stopped"
+                        "meeting.rtms_stopped",
+                        "meeting.rtms_interrupted",
+                        "rtms.request_status"
                     ],
                     "development_webhook_url": "https://your-ngrok-url.ngrok-free.app/api/rtms/webhook",
                     "production_webhook_url": "https://your-ngrok-url.ngrok-free.app/api/rtms/webhook",

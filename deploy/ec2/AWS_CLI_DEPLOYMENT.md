@@ -303,7 +303,7 @@ Confirm these required names exist under the selected prefix:
 - `zoom-client-secret`
 - `zoom-webhook-secret-token`
 - `session-secret`
-- `token-encryption-key`, or legacy `redis-encryption-key`
+- `token-encryption-key` (64 hexadecimal characters; the older `redis-encryption-key` is no longer read)
 
 `openrouter-api-key` is optional. If the required parameters exist, continue
 at ECR image creation/build and set the same `PARAMETER_PREFIX` in

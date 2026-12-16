@@ -1,5 +1,7 @@
 # Fresh Install Testing Checklist
 
+> **Older document.** Written before the current build; parts of it describe the database-enabled version of Arlo, which this branch does not contain (it runs in demo mode with no database). What is true of the code today is in [`CLAUDE.md`](../CLAUDE.md) and [`docs/reference/`](reference/).
+
 Use this checklist to verify that the Arlo reference implementation works correctly from a fresh clone.
 
 ---
@@ -10,7 +12,7 @@ Use this checklist to verify that the Arlo reference implementation works correc
 - [ ] Docker + Docker Compose installed
 - [ ] ngrok CLI installed and authenticated
 - [ ] Zoom account with Marketplace access
-- [ ] **RTMS access approved** (critical — app won't work without this)
+- [ ] **RTMS on the Zoom account**, through the [Zoom Developer Pack](https://zoom.us/pricing/developer) (critical — app won't work without this)
 
 ---
 
@@ -32,8 +34,8 @@ Use this checklist to verify that the Arlo reference implementation works correc
   # SESSION_SECRET (64 chars)
   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 
-  # REDIS_ENCRYPTION_KEY (32 chars)
-  node -e "console.log(require('crypto').randomBytes(16).toString('hex'))"
+  # TOKEN_ENCRYPTION_KEY (64 hex chars = 32 bytes, AES-256-GCM)
+  node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
   ```
 
 - [ ] Verify `.env` has all required values:
@@ -41,7 +43,7 @@ Use this checklist to verify that the Arlo reference implementation works correc
   - [ ] `ZOOM_CLIENT_SECRET`
   - [ ] `ZOOM_APP_ID`
   - [ ] `SESSION_SECRET`
-  - [ ] `REDIS_ENCRYPTION_KEY`
+  - [ ] `TOKEN_ENCRYPTION_KEY`
   - [ ] `PUBLIC_URL` (will be set after ngrok)
   - [ ] `DATABASE_URL` (default works for Docker)
 
@@ -189,7 +191,7 @@ Use this checklist to verify that the Arlo reference implementation works correc
 ### "RTMS webhook not received"
 - Verify event subscriptions are configured correctly
 - Check ngrok is forwarding to correct port
-- Verify RTMS access is approved for your Zoom account
+- Verify your Zoom account has RTMS (Zoom Developer Pack)
 
 ### "OAuth fails with invalid_grant"
 - Client secret may be incorrect

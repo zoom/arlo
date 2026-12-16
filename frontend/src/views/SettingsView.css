@@ -172,51 +172,6 @@
   color: var(--muted-foreground);
 }
 
-.settings-select {
-  font-family: var(--font-sans);
-  font-size: 0.875rem;
-  padding: 8px 12px;
-  border: 1px solid var(--input);
-  border-radius: var(--radius-md);
-  background: var(--input-background);
-  color: var(--foreground);
-  width: 100%;
-  cursor: pointer;
-  appearance: auto;
-}
-
-.settings-select:focus {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-}
-
-/* API Key input wrapper */
-.settings-api-key-wrapper {
-  position: relative;
-}
-
-.settings-api-key-wrapper .input {
-  padding-right: 40px;
-}
-
-.settings-api-key-toggle {
-  position: absolute;
-  right: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  background: none;
-  border: none;
-  color: var(--muted-foreground);
-  cursor: pointer;
-  padding: 0;
-  display: flex;
-  transition: color 0.15s;
-}
-
-.settings-api-key-toggle:hover {
-  color: var(--foreground);
-}
-
 /* Test connection */
 .settings-test-row {
   display: flex;
@@ -298,7 +253,10 @@
   margin-top: 2px;
 }
 
+/* May break anywhere: a long name without a space (an OAuth scope) is wider
+   than a card in a narrow panel and made the page scroll sideways */
 .settings-code-inline {
+  overflow-wrap: anywhere;
   font-family: monospace;
   font-size: 0.75rem;
   padding: 1px 4px;
@@ -452,3 +410,30 @@
   color: var(--destructive);
 }
 
+
+/* The row that opens the classic dashboard */
+.settings-classic-link {
+  color: var(--foreground);
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+
+.settings-classic-link:hover {
+  text-decoration: underline;
+}
+
+/* Connectors: one row per account, its status and the one action that fits */
+.settings-connector-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.settings-connector-confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}

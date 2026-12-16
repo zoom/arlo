@@ -43,8 +43,9 @@ coverage/
 backend/prisma/migrations/
 !backend/prisma/migrations/.gitkeep
 
-# Storage
+# Storage (uploaded/exported files). The backend's storage code is source, not data.
 storage/
+!backend/src/storage/
 uploads/
 *.vtt
 *.mp4
@@ -80,3 +81,5 @@ override.tf.json
 docs/DEMO_VIDEO_SCRIPT.md
 
 FIGMA
+# Filled-in Zoom app manifest (contains your ngrok URL)
+my-zoom-app-manifest.json

@@ -9,6 +9,8 @@
  * - OAuth tokens (encrypted, in-memory only)
  * - PKCE challenges (short-lived)
  *
+ * Meeting content (transcripts, timeline) is not kept here: see storage/.
+ *
  * All data is automatically cleared when:
  * - The server restarts
  * - The session expires
@@ -80,6 +82,28 @@ const userStore = {
     }
 
     return user;
+  },
+
+  /**
+   * Put back a user with their original id (session restore after a restart).
+   * Does nothing if the id or the Zoom user is already present.
+   */
+  restore(user) {
+    if (users.has(user.id) || usersByZoomId.has(user.zoomUserId)) return null;
+    const restored = {
+      id: user.id,
+      zoomUserId: user.zoomUserId,
+      email: user.email,
+      displayName: user.displayName,
+      avatarUrl: user.avatarUrl || null,
+      // Only the one choice that travels with a restored session, and only as off
+      preferences: user.preferences && user.preferences.actOnVoice === false ? { actOnVoice: false } : {},
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    users.set(restored.id, restored);
+    usersByZoomId.set(restored.zoomUserId, restored.id);
+    return restored;
   },
 
   /**
@@ -165,15 +189,6 @@ const tokenStore = {
   delete(userId) {
     tokens.delete(userId);
   },
-
-  /**
-   * Check if tokens exist and are not expired
-   */
-  isValid(userId) {
-    const tokenData = tokens.get(userId);
-    if (!tokenData) return false;
-    return new Date(tokenData.expiresAt) > new Date();
-  },
 };
 
 /**
@@ -186,20 +201,8 @@ function clearAll() {
   console.log('Memory store cleared');
 }
 
-/**
- * Get store statistics (for debugging)
- */
-function getStats() {
-  return {
-    users: users.size,
-    tokens: tokens.size,
-  };
-}
-
 module.exports = {
   userStore,
   tokenStore,
   clearAll,
-  getStats,
-  generateId,
 };

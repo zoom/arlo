@@ -221,16 +221,6 @@
   text-decoration: underline;
 }
 
-.home-upcoming-empty {
-  padding: 32px 16px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  gap: 8px;
-}
-
 .home-upcoming-card {
   transition: background-color 0.15s;
 }
@@ -607,4 +597,21 @@
   .home-stat-number {
     font-size: 1.125rem;
   }
+}
+
+/* Home in demo mode: three lines, nothing else */
+.home-demo {
+  gap: 12px;
+  padding-top: 8px;
+}
+
+.home-demo-link {
+  align-self: flex-start;
+  color: var(--accent);
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+}
+
+.home-demo-link:hover {
+  text-decoration: underline;
 }

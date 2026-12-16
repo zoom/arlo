@@ -1,5 +1,7 @@
 # Arlo Meeting Assistant Architecture
 
+> **Older document.** Written before the current build; parts of it describe the database-enabled version of Arlo, which this branch does not contain (it runs in demo mode with no database). What is true of the code today is in [`CLAUDE.md`](../CLAUDE.md) and [`docs/reference/`](reference/).
+
 ## Executive Summary
 
 This document outlines the architecture for a Zoom Apps-based meeting assistant that demonstrates the power of Real-Time Media Streams (RTMS) **without requiring a meeting bot**. The application showcases how developers can build intelligent meeting assistants that run natively inside Zoom meetings, providing real-time transcription, AI-powered summaries, action items, and meeting insights.
@@ -247,7 +249,7 @@ Rate Limiting:
 Default Configuration:
 {
   provider: 'OpenRouter',
-  defaultModel: 'nex-agi/nex-n2.5-mini:free',
+  defaultModel: 'nvidia/nemotron-3-ultra-550b-a55b:free',
   fallbackModel: 'nvidia/nemotron-3.5-lightning:free',
   requiresKey: false,  // Works without API key
   rateLimits: {
@@ -696,10 +698,10 @@ ZOOM_CLIENT_ID, ZOOM_CLIENT_SECRET    # From Zoom Marketplace
 PUBLIC_URL                             # Your public HTTPS URL
 DATABASE_URL                           # Postgres connection string
 SESSION_SECRET                         # 64-char random string
-REDIS_ENCRYPTION_KEY                   # 32-char random string (token encryption)
+TOKEN_ENCRYPTION_KEY                   # 64 hex characters = 32 bytes (AES-256-GCM token encryption)
 OPENROUTER_API_KEY                     # Optional (free models work without)
 OPENROUTER_MODELS                     # Ordered free-model allowlist
-DEFAULT_MODEL                          # Default: nex-agi/nex-n2.5-mini:free
+DEFAULT_MODEL                          # Default: nvidia/nemotron-3-ultra-550b-a55b:free
 ```
 
 ---
@@ -753,7 +755,7 @@ DEFAULT_MODEL                          # Default: nex-agi/nex-n2.5-mini:free
 
 ### AI
 - **Provider**: OpenRouter
-- **Default Model**: nex-agi/nex-n2.5-mini:free
+- **Default Model**: nvidia/nemotron-3-ultra-550b-a55b:free
 - **Fallback**: nvidia/nemotron-3.5-lightning:free, followed by google/gemma-4-31b-it:free
 - **Features**: RAG via Postgres FTS, summarization, action items
 

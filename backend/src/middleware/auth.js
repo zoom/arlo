@@ -1,5 +1,7 @@
-const { verifyToken } = require('../services/auth');
+const { verifySessionToken } = require('../services/auth');
 const config = require('../config');
+const { restoreIfMissing } = require('../services/sessionRestore');
+const { verifyMeetingAccessToken } = require('../services/zoomAppContext');
 
 /**
  * Authentication middleware
@@ -23,7 +25,11 @@ function requireAuth(req, res, next) {
     }
 
     // Verify token
-    const payload = verifyToken(token);
+    const payload = verifySessionToken(token);
+
+    // After a server restart the user is gone from memory; rebuild them from
+    // their encrypted restore cookie if they sent one.
+    restoreIfMissing(req, payload);
 
     // Attach user info to request
     req.user = {
@@ -51,7 +57,8 @@ function optionalAuth(req, res, next) {
     const token = req.cookies?.sessionToken;
 
     if (token) {
-      const payload = verifyToken(token);
+      const payload = verifySessionToken(token);
+      restoreIfMissing(req, payload);
       req.user = {
         id: payload.userId,
         zoomUserId: payload.zoomUserId,
@@ -66,12 +73,39 @@ function optionalAuth(req, res, next) {
 }
 
 /**
+ * Meeting-scoped routes (`/…/by-zoom-id/:zoomMeetingId/…`).
+ * The caller must hold a verified meeting-access cookie for exactly that
+ * meeting: the same proof that opens the WebSocket. It is issued by
+ * POST /api/auth/meeting-access from the Zoom App Context, so it works for
+ * guests, and being signed in does not replace it.
+ */
+function requireMeetingAccess(req, res, next) {
+  const token = req.cookies?.meetingAccess;
+  if (!token) {
+    return res.status(401).json({ error: 'Unauthorized', message: 'Meeting access required' });
+  }
+  let access;
+  try {
+    access = verifyMeetingAccessToken(token);
+  } catch {
+    return res.status(401).json({ error: 'Unauthorized', message: 'Invalid or expired meeting access' });
+  }
+  if (access.meetingId !== req.params.zoomMeetingId) {
+    return res.status(403).json({ error: 'Forbidden', message: 'Not a participant of this meeting' });
+  }
+  req.meetingAccess = access;
+  return next();
+}
+
+/**
  * Development mode bypass
  * Allows query param userId in dev mode for testing
  */
 function devAuthBypass(req, res, next) {
-  // Only in development and test modes
-  if (config.nodeEnv !== 'development' && config.nodeEnv !== 'test') {
+  // Explicit opt-in only, and never in production. docker-compose runs with
+  // NODE_ENV=development behind a public ngrok URL, so NODE_ENV alone must not
+  // enable impersonation via ?userId=.
+  if (process.env.ALLOW_DEV_AUTH_BYPASS !== 'true' || config.nodeEnv === 'production') {
     return next();
   }
 
@@ -82,7 +116,7 @@ function devAuthBypass(req, res, next) {
       id: userId,
       zoomUserId: `dev-user-${userId}`,
     };
-    console.warn(`⚠️  Dev mode: Using userId from query param: ${userId}`);
+    console.warn('⚠️  Dev mode: using the userId query parameter as the signed-in user');
   }
 
   next();
@@ -91,5 +125,6 @@ function devAuthBypass(req, res, next) {
 module.exports = {
   requireAuth,
   optionalAuth,
+  requireMeetingAccess,
   devAuthBypass,
 };

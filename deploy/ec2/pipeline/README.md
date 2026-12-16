@@ -18,7 +18,8 @@ runtime settings.
 2. The checker compares GitHub's branch SHA with `/arlo/cicd/deployed-commit`.
 3. For a new SHA, it uploads an exact source archive to versioned S3 and starts
    CodePipeline with that S3 object version.
-4. The build job runs the encryption test, builds `linux/amd64` images, pushes
+4. The build job builds `linux/amd64` images, runs the backend, RTMS and
+   frontend tests inside them, pushes
    immutable `release-<full-sha>` tags, and publishes a checksummed release
    bundle.
 5. The deploy job invokes a custom SSM document on EC2. The host pre-pulls all

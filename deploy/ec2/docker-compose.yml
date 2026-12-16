@@ -33,7 +33,21 @@ services:
       OPENROUTER_MODELS: ${OPENROUTER_MODELS}
       DEFAULT_MODEL: ${DEFAULT_MODEL}
       FALLBACK_MODEL: ${FALLBACK_MODEL}
+      # Demo version: nothing is stored, a meeting's data is in memory only.
+      DEMO_MODE: "true"
       AI_ENABLED: "true"
+      # Optional settings. A bare name passes the value start.sh exported and
+      # leaves the variable unset when there is none, so the backend's own
+      # default holds (docs/reference/setup.md says what each accepts).
+      AGENT_MODEL:
+      NOTES_MODEL:
+      ZOOM_AI_SERVICES_KEY:
+      ZOOM_MCP_ENABLED:
+      GITHUB_APP_CLIENT_ID:
+      GITHUB_APP_CLIENT_SECRET:
+      GITHUB_DEFAULT_REPO:
+      WEB_SEARCH_ENABLED:
+      WEB_SEARCH_ENGINE:
       EXTRACTION_ENABLED: "false"
       PUBLIC_LINKS_ENABLED: "false"
       DISABLE_MEETING_PERSISTENCE: "false"
@@ -63,6 +77,8 @@ services:
       RTMS_PORT: "3002"
       LOG_LEVEL: info
       ZM_RTMS_LOG_LEVEL: info
+      # Optional: "false" turns requests written in the meeting chat off.
+      CHAT_REQUESTS_ENABLED:
     expose:
       - "3002"
     logging:

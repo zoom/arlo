@@ -17,11 +17,17 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Lint frontend
+        run: npm run lint --workspace=frontend
+
+      - name: Test frontend
+        run: npm test --workspace=frontend
 
       - name: Build frontend
         run: npm run build --workspace=frontend
@@ -29,6 +35,31 @@ jobs:
       - name: Check for security vulnerabilities
         run: npm audit --audit-level=critical
         continue-on-error: true
+
+  backend-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Security + guest-access tests. Uses random throwaway secrets; needs no .env.
+      - name: Run backend tests
+        run: npm test --workspace=backend
+
+      # Session lifecycle with a fake Zoom RTMS client, and what the service relies on
+      # in the real @zoom/rtms module (loaded, never joined; needs no credentials)
+      - name: Run RTMS service tests
+        run: npm test --workspace=rtms
 
   docker-build:
     runs-on: ubuntu-latest
@@ -43,6 +74,6 @@ jobs:
           ZOOM_CLIENT_ID: test
           ZOOM_CLIENT_SECRET: test
           PUBLIC_URL: https://example.com
-          DATABASE_URL: postgresql://postgres:postgres@postgres:5432/test
           SESSION_SECRET: testsecrettestsecrettestsecrettestsecrettestsecrettestsecret1234
-          REDIS_ENCRYPTION_KEY: testkeytestkeytestkey12345678901
+          # Build-time placeholder only (64 hex characters); not a real key
+          TOKEN_ENCRYPTION_KEY: 0000000000000000000000000000000000000000000000000000000000000000
