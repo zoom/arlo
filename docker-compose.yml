@@ -16,8 +16,6 @@ services:
       DEMO_MODE: "true"
       # Container-network address; overrides a localhost FRONTEND_URL in .env (that's for `npm run dev`).
       FRONTEND_URL: http://frontend:3000
-      # Workaround for Docker SSL certificate issues with OpenRouter
-      NODE_TLS_REJECT_UNAUTHORIZED: "0"
     ports:
       - "3000:3000"
     volumes:
