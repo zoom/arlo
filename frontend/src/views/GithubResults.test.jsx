@@ -112,7 +112,7 @@ describe('a list of issues', () => {
     await userEvent.click(await screen.findByRole('button', { name: '#12 Login fails on Safari' }));
 
     await waitFor(() => expect(sdk.openUrl).toHaveBeenCalledTimes(1));
-    expect(sdk.openUrl).toHaveBeenCalledWith({ url: 'https://github.com/acme/arlo-app/issues/12' });
+    expect(sdk.openUrl).toHaveBeenCalledWith({ url: 'https://www.github.com/acme/arlo-app/issues/12' });
   });
 
   test('Zoom refuses to open it: an error toast', async () => {
@@ -146,7 +146,7 @@ describe('one issue, and a created issue', () => {
     expect(region.querySelector('.arlo-github-created').textContent).toBe('Created issue #31 Write the release notes');
     expect(within(region).queryByRole('button', { name: 'Post to chat' })).not.toBeInTheDocument();
     await userEvent.click(within(region).getByRole('button', { name: '#31 Write the release notes' }));
-    await waitFor(() => expect(sdk.openUrl).toHaveBeenCalledWith({ url: 'https://github.com/acme/arlo-app/issues/31' }));
+    await waitFor(() => expect(sdk.openUrl).toHaveBeenCalledWith({ url: 'https://www.github.com/acme/arlo-app/issues/31' }));
   });
 });
 
