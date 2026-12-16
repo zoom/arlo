@@ -145,6 +145,16 @@ app.get('/health', (req, res) => {
   });
 });
 
+// The demo's terms, support and documentation pages are static files of the
+// frontend (frontend/public/*.html). The listing may link to them without
+// ".html"; the frontend's servers differ in what they answer for that (the
+// production one answers with the app), so the short addresses are sent to the
+// files here. Fixed targets only: nothing of the request goes into the address.
+const DEMO_PAGES = Object.freeze({ '/terms': '/terms.html', '/support': '/support.html', '/docs': '/docs.html' });
+app.get(Object.keys(DEMO_PAGES), (req, res) => {
+  res.redirect(302, DEMO_PAGES[req.path] || '/');
+});
+
 // API routes
 app.use('/api/auth', require('./routes/auth'));
 // Before the generic meetings router, whose /:id routes would otherwise answer
