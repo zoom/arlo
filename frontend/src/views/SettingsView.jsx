@@ -97,7 +97,9 @@ export default function SettingsView() {
   const [settingsUpcoming, setSettingsUpcoming] = useState([]);
 
   // Chat notifications state
-  const [chatNotificationsEnabled, setChatNotificationsEnabled] = useState(true);
+  // Off until the person turns it on: Settings saves this state when it opens,
+  // so a default of on would start chat messages for anyone who only looked
+  const [chatNotificationsEnabled, setChatNotificationsEnabled] = useState(false);
   const [notifyOnStart, setNotifyOnStart] = useState(true);
   const [notifyOnPause, setNotifyOnPause] = useState(true);
   const [notifyOnResume, setNotifyOnResume] = useState(true);

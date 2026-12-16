@@ -113,6 +113,19 @@ test('in Settings, what matters in a meeting comes first: "This meeting", then "
   expect(new Set(names).size).toBe(names.length);
 });
 
+test('chat notifications are off until the person turns them on: opening Settings does not start them', async () => {
+  localStorage.removeItem('arlo-chat-notices');
+  try {
+    await open({ state: OWNER_WITH_MODES });
+    await goToSettings();
+    expect(screen.getByRole('checkbox', { name: 'Enable Chat Notifications' })).not.toBeChecked();
+    expect(screen.queryByText('Notify when transcription:')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('arlo-chat-notices')).enabled).toBe(false);
+  } finally {
+    localStorage.removeItem('arlo-chat-notices');
+  }
+});
+
 describe('choosing the kind of meeting', () => {
   test('on a deployment without modes there is no picker anywhere', async () => {
     await open({ state: ARLO_ABSENT });
