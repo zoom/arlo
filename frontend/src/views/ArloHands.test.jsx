@@ -116,9 +116,8 @@ describe('what the panel says it can do', () => {
   test('a host whose Zoom client has no waiting-room APIs does not announce that tool', async () => {
     const sdk = createZoomSdk({ waitingRoomApis: false });
     await openAsOwner({ sdk });
-    // The tiers asked for after the waiting room (muting, reactions) go with it
-    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: ['post_to_chat', 'invite_everyone', ...TIMERS, OPEN_NOTES, CLOSE_NOTES, ...STREAM_LIVE], state: IDLE }));
-    // The rest of what the client accepts is kept: Zoom's indicator APIs are still asked for
+    // Only that tool goes: the panel asks Zoom group by group (lib/sdkCapabilities.js)
+    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: HOST_HANDS.filter((tool) => tool !== 'admit_from_waiting_room'), state: IDLE }));
     expect(sdk.config.mock.calls.at(-1)[0].capabilities).toContain('setDynamicIndicator');
     expect(sdk.config.mock.calls.at(-1)[0].capabilities).not.toContain('getWaitingRoomParticipants');
   });
@@ -127,19 +126,17 @@ describe('what the panel says it can do', () => {
     const sdk = createZoomSdk({ waitingRoomRefused: true });
     expect(typeof sdk.admitParticipantFromWaitingRoom).toBe('function');
     await openAsOwner({ sdk });
-    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: ['post_to_chat', 'invite_everyone', ...TIMERS, OPEN_NOTES, CLOSE_NOTES, ...STREAM_LIVE], state: IDLE }));
+    await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can: HOST_HANDS.filter((tool) => tool !== 'admit_from_waiting_room'), state: IDLE }));
     await settle();
     expect(hands()).toHaveLength(1);
   });
 
   test.each([
-    ['the reaction APIs', ['setEmojiReaction'], ['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', 'mute_participant', ...TIMERS, OPEN_NOTES, CLOSE_NOTES, ...AUDIO, ...STREAM_LIVE]],
-    ['the participant-audio API', ['toggleParticipantMediaAudio'], ['post_to_chat', 'admit_from_waiting_room', 'invite_everyone', ...TIMERS, OPEN_NOTES, CLOSE_NOTES, ...STREAM_LIVE]],
-    // The two tiers asked for last; muting everyone is in neither. The rooms were asked for with the timer's extension and go with it
-    ['more time for a timer', ['extendDynamicIndicator'], HOST_HANDS.filter((tool) => tool !== EXTEND && !ROOMS.includes(tool))],
-    // The rooms' own tier is the first to go, and nothing else goes with it: the timer can still be given more time
-    ['closing breakout rooms', ['closeBreakoutRooms'], HOST_HANDS.filter((tool) => !ROOMS.includes(tool))],
-  ])('%s refused at config: what the client had before is still announced', async (_name, refusedApis, can) => {
+    ['the reaction APIs', ['setEmojiReaction'], HOST_HANDS.filter((tool) => tool !== 'send_reaction')],
+    ['the participant-audio API', ['toggleParticipantMediaAudio'], HOST_HANDS.filter((tool) => tool !== 'mute_participant' && !AUDIO.includes(tool))],
+    ['more time for a timer', ['extendDynamicIndicator'], HOST_HANDS.filter((tool) => tool !== EXTEND)],
+    ['closing breakout rooms', ['closeBreakoutRooms'], HOST_HANDS.filter((tool) => tool !== 'close_breakout_rooms')],
+  ])('%s refused at config: everything else the client has is still announced', async (_name, refusedApis, can) => {
     await openAsOwner({ sdk: createZoomSdk({ refusedApis }) });
     await waitFor(() => expect(lastHands()).toEqual({ zoomRole: 'host', can, state: IDLE }));
     await settle();
