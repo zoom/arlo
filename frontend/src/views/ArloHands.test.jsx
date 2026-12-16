@@ -513,7 +513,7 @@ describe('an action from the server', () => {
       await send(serverMessage.action({ actionId: A1, tool: 'open_issue', args: ISSUE }));
       await waitFor(() => expect(results(fetchMock)).toHaveLength(1));
       expect(sdk.openUrl).toHaveBeenCalledTimes(1);
-      expect(sdk.openUrl).toHaveBeenCalledWith({ url: ISSUE_URL });
+      expect(sdk.openUrl).toHaveBeenCalledWith({ url: `https://www.github.com/${REPO}/issues/123` });
       expect(sdk.promptShareScreen).toHaveBeenCalledTimes(1);
       expect(sdk.promptShareScreen).toHaveBeenCalledWith();
       expect(results(fetchMock)[0].body).toEqual({ ok: true });

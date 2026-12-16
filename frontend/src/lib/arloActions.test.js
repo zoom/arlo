@@ -683,6 +683,8 @@ describe('mute_participant', () => {
 describe('open_issue', () => {
   const REPO = 'acme/arlo-app';
   const URL_123 = `https://github.com/${REPO}/issues/123`;
+  // What Zoom is given: the same issue at the allowlisted host
+  const OPENED_123 = `https://www.github.com/${REPO}/issues/123`;
   const browserSdk = () => ({
     openUrl: vi.fn(async () => ({ message: 'Success' })),
     promptShareScreen: vi.fn(async () => ({ message: 'Success' })),
@@ -696,7 +698,7 @@ describe('open_issue', () => {
     const sdk = browserSdk();
     expect(await openIssue(sdk, issue())).toEqual({ ok: true });
     expect(sdk.openUrl).toHaveBeenCalledTimes(1);
-    expect(sdk.openUrl).toHaveBeenCalledWith({ url: URL_123 });
+    expect(sdk.openUrl).toHaveBeenCalledWith({ url: OPENED_123 });
     expect(sdk.promptShareScreen).not.toHaveBeenCalled();
   });
 
@@ -707,14 +709,14 @@ describe('open_issue', () => {
     sdk.promptShareScreen.mockImplementation(async (...given) => { order.push(['share', given]); });
     expect(await openIssue(sdk, issue({ share: true }))).toEqual({ ok: true });
     expect(order).toEqual(['open', ['share', []]]);
-    expect(sdk.openUrl).toHaveBeenCalledWith({ url: URL_123 });
+    expect(sdk.openUrl).toHaveBeenCalledWith({ url: OPENED_123 });
   });
 
   test('the URL is github.com, the settings\' repository, "/issues/", the number', async () => {
     const sdk = browserSdk();
     const repo = 'A-b9/My_repo.js';
     expect(await openIssue(sdk, { url: `https://github.com/${repo}/issues/1`, number: 1, share: false }, { githubRepo: repo })).toEqual({ ok: true });
-    expect(sdk.openUrl).toHaveBeenCalledWith({ url: `https://github.com/${repo}/issues/1` });
+    expect(sdk.openUrl).toHaveBeenCalledWith({ url: `https://www.github.com/${repo}/issues/1` });
     expect(await openIssue(sdk, { url: `https://github.com/${repo}/issues/9999999`, number: 9999999, share: false }, { githubRepo: repo }))
       .toEqual({ ok: true });
     // and not the same issue number in another repository
@@ -727,6 +729,7 @@ describe('open_issue', () => {
     ['another host', 'https://evil.example/acme/arlo-app/issues/123'],
     ['a host that only starts like it', 'https://github.com.evil.com/acme/arlo-app/issues/123'],
     ['a subdomain', 'https://gist.github.com/acme/arlo-app/issues/123'],
+    ['the host Zoom is given, from the server', 'https://www.github.com/acme/arlo-app/issues/123'],
     ['http', 'http://github.com/acme/arlo-app/issues/123'],
     ['another scheme', 'javascript:alert(1)//github.com/acme/arlo-app/issues/123'],
     ['an extra path', 'https://github.com/acme/arlo-app/issues/123/../../settings'],
@@ -851,7 +854,7 @@ describe('open_issue', () => {
     const sdk = browserSdk();
     delete sdk.promptShareScreen;
     expect(await openIssue(sdk, issue({ share: true }))).toEqual({ ok: false, code: 'share_failed' });
-    expect(sdk.openUrl).toHaveBeenCalledWith({ url: URL_123 });
+    expect(sdk.openUrl).toHaveBeenCalledWith({ url: OPENED_123 });
     // without share it is simply done
     expect(await openIssue(sdk, issue())).toEqual({ ok: true });
   });

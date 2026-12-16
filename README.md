@@ -333,7 +333,7 @@ Switch Collaborate mode on for the app (Zoom asks for a resubmission for review)
 | Setting | Value |
 |---------|-------|
 | Home URL | `https://YOUR-NGROK-URL` |
-| Domain Allow List | `YOUR-NGROK-URL`, `appssdk.zoom.us`, the host of your Zoom Docs links (for example `us01docs.zoom.us`) when `ZOOM_MCP_ENABLED` is set, and `github.com` when `GITHUB_DEFAULT_REPO` is set (for a domain that is not listed Zoom shows its "Accessing Untrusted Web Site" page first) |
+| Domain Allow List | `YOUR-NGROK-URL`, `appssdk.zoom.us`, the host of your Zoom Docs links (for example `us01docs.zoom.us`) when `ZOOM_MCP_ENABLED` is set, and `www.github.com` when `GITHUB_DEFAULT_REPO` is set (for a domain that is not listed Zoom shows its "Accessing Untrusted Web Site" page first, or opens nothing) |
 
 </details>
 
