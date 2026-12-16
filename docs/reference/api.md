@@ -38,6 +38,10 @@ All under `/api/meetings/by-zoom-id/:zoomMeetingId/arlo`. Every route needs the 
 
 There is no route for a list of meetings, one stored meeting, an export, search or highlights, and none under `/api/ai`: they went with the old dashboard and the stored-meeting views (2026-12-10). What a model writes for a meeting is asked for through Arlo's routes above. `GET /api/zoom-meetings` and `POST`/`DELETE /api/zoom-meetings/:id/auto-open` (the welcome page and Settings) still answer with demo-mode stubs.
 
+### The demo's pages
+
+- `GET /terms`, `GET /support`, `GET /docs` — 302 to `/terms.html`, `/support.html`, `/docs.html`: the static pages of the frontend that the Marketplace listing links to (`setup.md`, "Listing links"). No sign-in. The target is fixed per path; nothing of the request is put into it.
+
 ## WebSocket Protocol
 
 **Security:** every WebSocket connection is authenticated by httpOnly cookies sent on the handshake (`meetingAccess`, plus `sessionToken` for signed-in users). No token goes in the URL.
