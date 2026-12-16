@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+// Throwaway settings before anything reads the configuration: without them this
+// file passes only on a machine that has a .env (it failed in the built image)
+require('./helpers').setTestEnv();
 const { createMemoryMeetingStore } = require('../src/storage/memoryMeetingStore');
 
 const ID = 'MEETING-1==';
