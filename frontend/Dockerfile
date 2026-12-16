@@ -5,8 +5,8 @@ WORKDIR /app
 # Copy package files
 COPY package*.json ./
 
-# Install dependencies
-RUN npm install
+# Install dependencies (including dev for vite)
+RUN npm install --include=dev
 
 # Copy source code
 COPY . .

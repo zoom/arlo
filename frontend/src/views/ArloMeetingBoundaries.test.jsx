@@ -1,7 +1,7 @@
 import { screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
-  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, renderClassic, resetHarness, serverMessage,
+  createZoomSdk, FakeWebSocket, json, mockFetch, renderInMeeting, resetHarness, serverMessage,
   arloPath, ARLO_ABSENT, MEETING, server, send, ANA_BROUGHT_ARLO, NOTES,
 } from '../test/harness';
 
@@ -91,45 +91,6 @@ describe('messages for another meeting', () => {
   });
 });
 
-describe('messages for another meeting, on the earlier screens', () => {
-  test('the guest transcript screen: another meeting\'s stream stopping does not end this one', async () => {
-    mockFetch({}, { signedIn: false });
-    renderInMeeting({ guest: true });
-    await socketOpen();
-    await act(async () => { window.location.hash = `#/guest/${ID}`; });
-    await send(serverMessage.status('rtms_started'));
-    await send(serverMessage.segment(1, 'Said in this meeting.'));
-    expect(await screen.findByText('Said in this meeting.')).toBeInTheDocument();
-    expect(screen.getByText('Live')).toBeInTheDocument();
-
-    await send(forMeeting(serverMessage.status('rtms_stopped'), OTHER));
-    expect(screen.getByText('Live')).toBeInTheDocument();
-    expect(screen.queryByText('Install Arlo to access this anytime')).not.toBeInTheDocument();
-
-    // This meeting's own stop still ends the live view
-    await send(serverMessage.status('rtms_stopped'));
-    expect(await screen.findByText('Install Arlo to access this anytime')).toBeInTheDocument();
-    expect(screen.queryByText('Live')).not.toBeInTheDocument();
-  });
-
-  test('the classic screen: another meeting\'s suggestion is not shown', async () => {
-    mockFetch();
-    renderClassic();
-    await screen.findByText('Transcription not started');
-    await socketOpen();
-    await send(serverMessage.status('rtms_started'));
-    await send(serverMessage.segment(1, 'Said in this meeting.'));
-    await screen.findByText('Said in this meeting.');
-
-    await send(forMeeting(serverMessage.suggestion({ text: 'Suggested for another meeting.' }), OTHER));
-    expect(screen.queryByText('Suggested for another meeting.')).not.toBeInTheDocument();
-
-    await send(serverMessage.suggestion({ text: 'Suggested for this meeting.' }));
-    expect(await screen.findByText('Suggested for this meeting.')).toBeInTheDocument();
-    expect(screen.queryByText('Suggested for another meeting.')).not.toBeInTheDocument();
-  });
-});
-
 describe('a second meeting after a first', () => {
   test('the owner of the first sees none of its notes or transcript in the second', async () => {
     const { sdk } = await openAsOwnerWithNotes({
@@ -148,10 +109,21 @@ describe('a second meeting after a first', () => {
     expect(await screen.findByText('Nothing has been said since Arlo joined.')).toBeInTheDocument();
     expect(screen.queryByText('Said in the first meeting.')).not.toBeInTheDocument();
 
-    // Home no longer offers the first meeting's notes
+    // Home no longer offers the first meeting's notes: it leads to the second meeting
     await act(async () => { window.location.hash = '#/home'; });
-    await screen.findByRole('link', { name: 'Back to the meeting' });
+    await waitFor(() => expect(window.location.hash).toBe(`#/meeting/${ID_2}`));
+    expect(await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Back to your notes' })).not.toBeInTheDocument();
+    expect(screen.queryByText(NOTES.summary)).not.toBeInTheDocument();
+
+    // Nor does Back from Settings: it leads to the second meeting, not to the notes of the first
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    await waitFor(() => expect(window.location.hash).toBe('#/settings'));
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(window.location.hash).toBe(`#/meeting/${ID_2}`));
+    expect(window.location.hash).not.toBe(`#/meeting/${ID}`);
+    expect(await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' })).toBeInTheDocument();
+    expect(screen.queryByText(NOTES.summary)).not.toBeInTheDocument();
   });
 
   test('a participant of the first sees no owner name or "ended" state from it in the second', async () => {
@@ -171,8 +143,9 @@ describe('a second meeting after a first', () => {
 
     await leaveMeeting(sdk);
     await waitFor(() => expect(window.location.hash).toBe('#/home'));
+    // Home, in the second meeting, leads to that meeting's screen by itself
     await joinMeeting(sdk, MEETING_2);
-    await userEvent.click(await screen.findByRole('link', { name: 'Back to the meeting' }));
+    await waitFor(() => expect(window.location.hash).toBe(`#/meeting/${ID_2}`));
 
     expect(await screen.findByRole('heading', { name: 'Arlo isn\'t in this meeting yet' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Ask the host to bring Arlo in' })).toBeInTheDocument();
@@ -227,7 +200,7 @@ describe('after the meeting, the notes are one tap away from everywhere', () => 
     return result;
   }
 
-  test('"Meeting record" shows what was said, and its Back link returns to the notes', async () => {
+  test('"Meeting record" shows what was said, and the header\'s Back, the one way back, returns to the notes', async () => {
     await onAfterScreen();
     await userEvent.click(screen.getByRole('link', { name: 'Meeting record' }));
 
@@ -235,8 +208,10 @@ describe('after the meeting, the notes are one tap away from everywhere', () => 
     expect(screen.getByText('Said in the first meeting.')).toBeInTheDocument();
     expect(window.location.hash).toBe(`#/meeting/${ID}/record`);
 
-    await userEvent.click(screen.getByRole('link', { name: 'Back' }));
+    expect(screen.queryByRole('link', { name: 'Back' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByRole('button', { name: 'Copy notes' })).toBeInTheDocument();
+    expect(window.location.hash).toBe(`#/meeting/${ID}`);
     expect(screen.getByText(NOTES.summary)).toBeInTheDocument();
   });
 
@@ -263,14 +238,47 @@ describe('after the meeting, the notes are one tap away from everywhere', () => 
 
   test('Home has one link, "Back to your notes", that returns to them', async () => {
     await onAfterScreen();
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
-    await waitFor(() => expect(window.location.hash).toBe('#/home'));
+    // The notes' screen has no Back; Home is reached by its address
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+    await act(async () => { window.location.hash = '#/home'; });
+    await screen.findByRole('heading', { name: 'Arlo' });
+    // Out of the meeting Home stays Home
+    expect(window.location.hash).toBe('#/home');
     expect(screen.queryByRole('link', { name: 'Back to the meeting' })).not.toBeInTheDocument();
 
     await userEvent.click(await screen.findByRole('link', { name: 'Back to your notes' }));
     expect(await screen.findByRole('button', { name: 'Copy notes' })).toBeInTheDocument();
     expect(screen.getByText(NOTES.summary)).toBeInTheDocument();
     expect(window.location.hash).toBe(`#/meeting/${ID}`);
+  });
+});
+
+describe('Home and the meeting\'s screen never send a panel back and forth', () => {
+  test('the meeting ended and the panel is still in it: Home leads to the notes, and the panel stays there', async () => {
+    await openAsOwnerWithNotes();
+    await send(serverMessage.status('rtms_stopped', { meetingEnded: true }));
+    await screen.findByRole('button', { name: 'Copy notes' });
+
+    await act(async () => { window.location.hash = '#/home'; });
+    await waitFor(() => expect(window.location.hash).toBe(`#/meeting/${ID}`));
+    expect(await screen.findByRole('button', { name: 'Copy notes' })).toBeInTheDocument();
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+    expect(window.location.hash).toBe(`#/meeting/${ID}`);
+    expect(screen.getByText(NOTES.summary)).toBeInTheDocument();
+  });
+
+  test('out of a meeting with nothing held: the meeting\'s address leads Home, and the panel stays there', async () => {
+    const { sdk } = await openArlo();
+    await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' });
+    await leaveMeeting(sdk);
+    await waitFor(() => expect(window.location.hash).toBe('#/home'));
+    await screen.findByRole('heading', { name: 'Arlo' });
+
+    await act(async () => { window.location.hash = `#/meeting/${ID}`; });
+    await waitFor(() => expect(window.location.hash).toBe('#/home'));
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+    expect(window.location.hash).toBe('#/home');
+    expect(screen.getByText('Open Arlo from a Zoom meeting to bring it in.')).toBeInTheDocument();
   });
 });
 
@@ -282,7 +290,7 @@ describe('after the meeting, the session ends', () => {
         '/api/auth/me': () => (sessionValid
           ? json({ user: { id: 'user-1', displayName: 'Ana' } })
           : json({ error: 'Not authenticated' }, 401)),
-        '/api/highlights': () => (sessionValid ? json({}) : json({ error: 'Unauthorized' }, 401)),
+        '/api/preferences': () => (sessionValid ? json({}) : json({ error: 'Unauthorized' }, 401)),
       },
     });
     await leaveMeeting(sdk);
@@ -290,7 +298,7 @@ describe('after the meeting, the session ends', () => {
 
     // The session is lost (expiry, sign-out elsewhere, deauthorization): the next API call is refused
     sessionValid = false;
-    await act(async () => { await fetch('/api/highlights', { credentials: 'include' }); });
+    await act(async () => { await fetch('/api/preferences', { credentials: 'include' }); });
     await waitFor(() => expect(screen.queryByText(NOTES.summary)).not.toBeInTheDocument());
 
     await act(async () => { window.location.hash = `#/guest-meeting/${ID}`; });

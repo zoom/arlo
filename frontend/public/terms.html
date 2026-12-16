@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Arlo demo: terms</title>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link href="/fonts/fonts.css" rel="stylesheet" />
+    <link href="/demo-pages.css" rel="stylesheet" />
+  </head>
+  <body>
+    <main>
+      <nav>
+        <a href="/terms.html">Terms</a>
+        <a href="/support.html">Support</a>
+        <a href="/docs.html">Documentation</a>
+        <a href="https://zoom.us/privacy" rel="noopener noreferrer">Zoom Privacy Statement</a>
+      </nav>
+
+      <h1>Arlo demo: terms</h1>
+
+      <p class="notice">
+        Arlo is a demo. Zoom hosts it to show developers what they can build with the Zoom Apps SDK and Realtime
+        Media Streams (RTMS). It is not a Zoom product, and it is not offered as a software service.
+      </p>
+
+      <h2>What the demo is for</h2>
+      <p>
+        Arlo is an open-source reference app. This hosted copy lets you try it in a meeting before you read or run
+        the code. Use it to see how a realtime agent works inside Zoom. Do not use it to run your meetings.
+      </p>
+
+      <h2>What you should not expect</h2>
+      <ul>
+        <li>The demo can change, be reset or go offline at any time, without notice.</li>
+        <li>Nobody promises that it is available, correct or supported.</li>
+        <li>
+          The notes and answers are written by AI models and can be wrong or incomplete. Do not rely on them for a
+          decision.
+        </li>
+        <li>
+          The kinds of meeting (sales, clinical, interview, support, legal) are examples, and the records shown
+          with them are invented. The demo is not a tool for patient care, legal work, hiring or any other
+          professional use.
+        </li>
+      </ul>
+
+      <h2>What you should not put into it</h2>
+      <p>
+        Do not use the demo in a meeting where people discuss confidential, regulated or sensitive information.
+        The transcript leaves Zoom and goes to third-party AI providers, as described below. Zoom shows everyone in
+        the meeting a notice when Arlo starts. Bring Arlo in only where everyone in the meeting is fine with that.
+      </p>
+
+      <h2 id="data">How the demo handles meeting data</h2>
+      <ul>
+        <li>
+          <strong>In memory, for the meeting only.</strong> While a meeting runs, the demo server keeps its
+          transcript, notes and meeting record in memory. Nothing is written to a disk or a database.
+        </li>
+        <li>
+          <strong>Deleted when the meeting ends.</strong> The server deletes a meeting's transcript and notes when
+          Zoom reports that the meeting ended. It also deletes them two minutes after Arlo was stopped and the
+          last Arlo panel closed, and in every case after 12 hours. Nothing carries over to another meeting, and
+          there is no meeting history.
+        </li>
+        <li>
+          <strong>Processed by open models.</strong> To write the notes and answer questions, the server sends
+          transcript text to AI models. The demo uses open models, such as NVIDIA Nemotron and Google Gemma, that
+          third-party providers run and that the server reaches through
+          <a href="https://openrouter.ai/privacy" rel="noopener noreferrer">OpenRouter</a>. Those providers'
+          own terms decide how long they keep what they receive and what they may do with it. The demo does not
+          control that.
+        </li>
+        <li>
+          <strong>Meeting chat.</strong> A message in the public meeting chat that begins "Arlo, ..." is a request
+          to Arlo and goes to the same models. The server drops every other chat message at once and stores no
+          chat.
+        </li>
+        <li>
+          <strong>Other questions.</strong> A general question (a fact, a date, a conversion) sends the question,
+          today's date and your time zone to the models, and may be answered after a web search. Nothing of the
+          meeting goes with it. If you ask about your earlier meetings, what Zoom returns about them goes to the
+          models to write the answer, and the server does not keep it.
+        </li>
+        <li>
+          <strong>Your sign-in.</strong> The server holds your Zoom name, user id and Zoom tokens encrypted in
+          memory, and an encrypted cookie in your Zoom client restores your session after a server restart.
+          Removing the app from your Zoom account deletes what the server holds about you.
+        </li>
+        <li><strong>No audio or video.</strong> The demo receives the transcript and the public chat only.</li>
+      </ul>
+      <p>
+        Your use of Zoom itself stays under the
+        <a href="https://zoom.us/privacy" rel="noopener noreferrer">Zoom Privacy Statement</a> and the
+        <a href="https://zoom.us/terms" rel="noopener noreferrer">Zoom Terms of Service</a>.
+      </p>
+
+      <h2>If you want to use Arlo for real work</h2>
+      <p>
+        Run your own copy. The code is on <a href="https://github.com/zoom/arlo" rel="noopener noreferrer">GitHub</a>
+        under the
+        <a href="https://github.com/zoom/arlo/blob/main/LICENSE" rel="noopener noreferrer">MIT License</a>, which
+        provides it as is, without warranty. Your deployment needs its own Zoom app, AI provider, terms and
+        privacy policy.
+      </p>
+
+      <footer>
+        <a href="/terms.html">Terms</a>
+        <a href="/support.html">Support</a>
+        <a href="/docs.html">Documentation</a>
+        <a href="https://zoom.us/privacy" rel="noopener noreferrer">Zoom Privacy Statement</a>
+      </footer>
+    </main>
+  </body>
+</html>

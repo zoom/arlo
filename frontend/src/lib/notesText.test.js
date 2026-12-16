@@ -166,3 +166,63 @@ test('who wrote the notes is kept only as one of the two known writers', () => {
     expect(Object.prototype.hasOwnProperty.call(cleanNotes({ ...base, by }), 'by')).toBe(false);
   }
 });
+
+describe('notes written in a mode', () => {
+  const SALES = {
+    summary: 'A call about exports.', decisions: [], actionItems: [], updatedAt: '2026-12-10T12:00:00.000Z', throughSeqNo: 4,
+    mode: 'sales', notice: 'A draft.',
+    sections: [
+      { key: 'summary', heading: 'Summary', kind: 'text', text: 'A call about exports.' },
+      { key: 'needs', heading: 'What they need', kind: 'list', lines: ['Faster exports'] },
+    ],
+  };
+
+  test('keep their sections and notice, rebuilt from known fields', () => {
+    const clean = cleanNotes({
+      ...SALES,
+      sections: [
+        { ...SALES.sections[0], extra: 1 }, SALES.sections[1], SALES.sections[1],
+        { key: 'x', heading: 'X', kind: 'table', rows: [] }, null, 'x',
+        { heading: 'No key', kind: 'list', lines: ['a'] }, { key: 'bad key', heading: 'B', kind: 'list', lines: ['a'] },
+        { key: 'empty', heading: 'E', kind: 'list', lines: [' ', 7] }, { key: 'text', heading: 'T', kind: 'text', text: 7 },
+      ],
+      extra: 1,
+    });
+    expect(clean.sections).toEqual(SALES.sections);
+    expect(clean.notice).toBe('A draft.');
+    expect(clean.mode).toBe('sales');
+    expect('extra' in clean).toBe(false);
+  });
+
+  test('at most eight sections are kept', () => {
+    const many = [...Array(12)].map((_, i) => ({ key: `k${'a'.repeat(i)}`, heading: 'H', kind: 'list', lines: ['a'] }));
+    expect(cleanNotes({ ...SALES, sections: many }).sections).toHaveLength(8);
+  });
+
+  test('notes without a mode, or with no well-formed section, have no sections and no notice', () => {
+    for (const value of [
+      { summary: 'S', decisions: [], actionItems: [], sections: 'x', notice: 'n' },
+      { summary: 'S', decisions: [], actionItems: [], sections: SALES.sections, notice: 'n' },
+      { ...SALES, mode: '<b>' },
+      { ...SALES, sections: [null] },
+    ]) {
+      const clean = cleanNotes(value);
+      expect(['sections' in clean, 'notice' in clean, 'mode' in clean]).toEqual([false, false, false]);
+    }
+  });
+
+  test('as text: the title, the sections, then the notice', () => {
+    expect(notesToText(SALES, { title: 'Planning' })).toBe('Planning\n\nSummary\nA call about exports.\n\nWhat they need\n- Faster exports\n\nA draft.');
+  });
+
+  test('as a chat message: the sections, then the notice', () => {
+    expect(notesToChatMessage(SALES)).toBe('Notes from Arlo\n\nSummary\nA call about exports.\n\nWhat they need\n- Faster exports\n\nA draft.');
+  });
+
+  test('a chat message that is shortened still ends with the notice, and fits', () => {
+    const long = { ...SALES, sections: [...Array(8)].map((_, i) => ({ key: `k${'a'.repeat(i)}`, heading: `Part ${i}`, kind: 'list', lines: [...Array(20)].map(() => 'x'.repeat(280)) })) };
+    const message = notesToChatMessage(long);
+    expect(message.length).toBeLessThanOrEqual(CHAT_MESSAGE_MAX_CHARS);
+    expect(message.endsWith('… (shortened)\n\nA draft.')).toBe(true);
+  });
+});

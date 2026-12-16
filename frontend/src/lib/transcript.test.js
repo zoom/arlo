@@ -1,4 +1,4 @@
-import { addSegment, mergeHistory, transcriptToText } from './transcript';
+import { addSegment, mergeHistory } from './transcript';
 
 const seg = (seqNo, text, extra = {}) => ({
   seqNo, text, speakerId: '1', speakerLabel: 'Ana', tStartMs: 1000 * seqNo, tEndMs: 1000 * seqNo, ...extra,
@@ -33,21 +33,5 @@ describe('mergeHistory', () => {
     const live = [seg(2, 'two'), seg(3, 'three')];
     const stored = [seg(1, 'one'), seg(2, 'two')];
     expect(mergeHistory(stored, live).map((s) => s.text)).toEqual(['one', 'two', 'three']);
-  });
-});
-
-describe('transcriptToText', () => {
-  test('uses the speaker name the server sends (speakerLabel)', () => {
-    expect(transcriptToText([seg(1, 'We ship Friday.'), seg(2, 'Agreed.', { speakerLabel: 'Ben' })]))
-      .toBe('Ana: We ship Friday.\nBen: Agreed.');
-  });
-
-  test('falls back for older data and unknown speakers', () => {
-    expect(transcriptToText([{ speakerName: 'Old', text: 'x' }, { text: 'y' }])).toBe('Old: x\nUnknown: y');
-  });
-
-  test('is empty for no segments', () => {
-    expect(transcriptToText([])).toBe('');
-    expect(transcriptToText(undefined)).toBe('');
   });
 });

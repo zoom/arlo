@@ -303,7 +303,7 @@ test('an owner types "show the open issues": GitHub is asked at once as that own
   // thinking and its steps: the asker's panel only
   assert.ok(s.t.thinking.length >= 3);
   for (const told of s.t.thinking) assert.deepEqual(told.userIds, ['user-ana']);
-  assert.deepEqual(s.t.thinking.filter((told) => told.on).map((told) => told.step), ['Working out what was asked', 'Looking at GitHub issues']);
+  assert.deepEqual(s.t.thinking.filter((told) => told.on).map((told) => told.step), ['Reading the request', 'Looking at GitHub issues']);
   // the model that picks saw the request and nothing else; no model saw what GitHub answered
   // the request and the meeting's state as fixed sentences, nothing else
   assert.deepEqual(s.t.chosen, [{ request: 'show the open issues about checkout', state: ['The notes are not shared.', 'Not known: whether the notes are open as a document, a screen is shared or a timer runs.'] }]);

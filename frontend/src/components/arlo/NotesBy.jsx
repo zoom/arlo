@@ -10,5 +10,5 @@ import { useNotesProvider } from '../../contexts/ServerSettingsContext';
  */
 export default function NotesBy({ by = null }) {
   if (useNotesProvider() !== 'zoom' || by === 'openrouter') return null;
-  return <p className="arlo-muted">Notes by Zoom AI Services</p>;
+  return <p className="arlo-muted arlo-notes-by">Notes by Zoom AI Services</p>;
 }

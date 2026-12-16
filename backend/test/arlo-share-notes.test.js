@@ -239,7 +239,7 @@ test('who gets the notes: owners always, everyone verified for the meeting while
     const res = await getNotes(m, headers);
     assert.equal(res.status, 200);
     assert.equal(res.cache, 'no-store');
-    assert.deepEqual(res.body, { notes: current });
+    assert.deepEqual(res.body, { notes: current, stalled: false });
   }
   // still: another meeting's access is not this meeting's, signed in or not
   assert.equal((await getNotes(m, cookies(otherPass, m.ben.session))).status, 403);
@@ -278,7 +278,7 @@ test('turning sharing on with no notes yet sends none', async () => {
   await share(m, true);
   await h.wait(100);
   assert.deepEqual(notesSent(benPanel), []);
-  assert.deepEqual((await getNotes(m, m.participant)).body, { notes: null });
+  assert.deepEqual((await getNotes(m, m.participant)).body, { notes: null, stalled: false });
   closeAll(benPanel);
 });
 
@@ -432,9 +432,9 @@ test('shared notes stay readable while Arlo is out of the meeting, until its dat
     const notes = await getNotes(m, headers);
     assert.equal(notes.status, 200);
     assert.equal(notes.cache, 'no-store');
-    assert.deepEqual(notes.body, { notes: current });
+    assert.deepEqual(notes.body, { notes: current, stalled: false });
   }
-  assert.deepEqual((await getNotes(m, m.owner)).body, { notes: current });
+  assert.deepEqual((await getNotes(m, m.owner)).body, { notes: current, stalled: false });
   // still only for this meeting, and only while shared
   const otherPass = await access('SN-ABSENT-OTHER==');
   assert.equal((await getNotes(m, cookies(otherPass, m.ben.session))).status, 403);
@@ -514,4 +514,55 @@ test('a change of sharing is logged without names, ids or notes', async () => {
   for (const personal of ['Ben Okafor', 'Dee Marsh', 'Ana Ruiz', 'Okafor', 'Friday', 'line 1', m.ben.user.id, m.dee.user.id, m.ana.user.id, m.ana.zoomUserId]) {
     assert.equal(logged.includes(personal), false, 'logged something personal');
   }
+});
+
+test('notes shared, or a panel connecting, while the last run to write them failed: the readers are told they are behind', async () => {
+  const m = await meetingWith('SN-STALLED==');
+  const statusSent = (ws) => ws.messages.filter((msg) => msg.type === 'notes.status').map((msg) => msg.data);
+  const [ownerPanel, benPanel] = await Promise.all([panel(m.meetingId, m.owner), panel(m.meetingId, m.participant)]);
+  await sayMany(m.meetingId, 5);
+  await h.wait(150);
+  const stored = getMeetingStore().getNotes(m.meetingId);
+  assert.ok(stored);
+
+  // the next run fails: the owner is told, the participant (not shared) is not
+  const fake = openrouter.generateLiveNotes;
+  openrouter.generateLiveNotes = async () => { throw Object.assign(new Error('secret reason'), { code: 'timeout' }); };
+  try {
+    await sayMany(m.meetingId, 2, 'more');
+    assert.equal(await getNotesEngine().runNow(m.meetingId), false);
+  } finally {
+    openrouter.generateLiveNotes = fake;
+  }
+  await h.wait(100);
+  assert.equal(getNotesEngine().stalled(m.meetingId), true);
+  assert.deepEqual(statusSent(ownerPanel), [{ meetingId: m.meetingId, stalled: true }]);
+  assert.deepEqual(statusSent(benPanel), []);
+
+  // shared now: the old notes go out, and after them that they are behind
+  await share(m, true);
+  await h.wait(100);
+  assert.deepEqual(getMeetingStore().getNotes(m.meetingId), stored);
+  for (const ws of [ownerPanel, benPanel]) {
+    const types = ws.messages.map((msg) => msg.type);
+    assert.ok(types.lastIndexOf('notes.status') > types.lastIndexOf('notes.updated'), 'the status comes after the old notes');
+    const last = statusSent(ws)[statusSent(ws).length - 1];
+    // the boolean and nothing else
+    assert.deepEqual(last, { meetingId: m.meetingId, stalled: true });
+  }
+  assert.deepEqual(statusSent(benPanel).length, 1);
+  assert.deepEqual((await getNotes(m, m.participant)).body, { notes: stored, stalled: true });
+
+  // a panel that connects now missed all of that: it is told too
+  const guestPanel = await panel(m.meetingId, m.guest);
+  await h.wait(100);
+  assert.deepEqual(statusSent(guestPanel), [{ meetingId: m.meetingId, stalled: true }]);
+  assert.equal(JSON.stringify(guestPanel.messages).includes('secret reason'), false);
+
+  // not shared any more: a guest's panel connecting is told nothing
+  await share(m, false);
+  const lateGuest = await panel(m.meetingId, m.guest);
+  await h.wait(100);
+  assert.deepEqual(statusSent(lateGuest), []);
+  closeAll(ownerPanel, benPanel, guestPanel, lateGuest);
 });

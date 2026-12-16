@@ -419,11 +419,11 @@ describe('an action from the server', () => {
       const { sdk, release } = await admitHeld({
         routes: {
           '/api/auth/me': () => (sessionValid ? json({ user: { id: 'user-1', displayName: 'Ana' } }) : json({ error: 'Not authenticated' }, 401)),
-          '/api/highlights': () => json({ error: 'Unauthorized' }, 401),
+          '/api/preferences': () => json({ error: 'Unauthorized' }, 401),
         },
       });
       sessionValid = false;
-      await act(async () => { await fetch('/api/highlights', { credentials: 'include' }); });
+      await act(async () => { await fetch('/api/preferences', { credentials: 'include' }); });
       await waitFor(() => expect(screen.queryByText('Arlo is in the meeting')).not.toBeInTheDocument());
       await release();
       await settle();

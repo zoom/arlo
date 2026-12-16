@@ -101,7 +101,7 @@ describe('the GitHub row', () => {
 
   test('no section while the server has not said how things stand', async () => {
     await openSettings({ routes: { '/api/connectors': () => json({ error: 'x' }, 500) } });
-    await screen.findByRole('heading', { name: 'Transcription Preferences' });
+    await screen.findByRole('heading', { name: 'Starting Arlo' });
     expect(screen.queryByRole('heading', { name: 'Connectors' })).not.toBeInTheDocument();
   });
 });

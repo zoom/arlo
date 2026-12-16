@@ -48,6 +48,22 @@ CHAT_REQUESTS_ENABLED=true      # Read by the rtms service. Off for false, 0, of
 
 The rtms container runs `npm start` and does not reload: after a change in `rtms/src`, or to a variable the rtms service reads (`CHAT_REQUESTS_ENABLED`), run `docker-compose restart rtms` (`docker-compose up -d rtms` for a changed `.env`), or the old code keeps running. Its first log lines say whether meeting chat is asked for ("Meeting chat: asked for with every stream", "off (CHAT_REQUESTS_ENABLED)" or "not delivered by the SDK on this platform"). A later line "Meeting chat is off until this service restarts: two streams in a row could only be joined without it" means the service stopped asking by itself (`streams.md`, "Meeting chat").
 
+### Certificate errors inside Docker
+
+If the backend container cannot reach OpenRouter or Zoom because of a certificate error ("self-signed certificate in certificate chain", "unable to get local issuer certificate"), something on that machine's network (a company proxy, a VPN, a security agent) is re-signing HTTPS. Fix it on that machine only, in `docker-compose.override.yml`, which docker-compose reads by itself and git ignores. Give Node the certificate of whatever re-signs the traffic (ask IT for it, or export it from the system keychain as a `.pem` file):
+
+```yaml
+# docker-compose.override.yml (never committed)
+services:
+  backend:
+    environment:
+      NODE_EXTRA_CA_CERTS: /certs/local-ca.pem
+    volumes:
+      - ./local-ca.pem:/certs/local-ca.pem:ro
+```
+
+Then `docker-compose up -d backend`. Do not set `NODE_TLS_REJECT_UNAUTHORIZED=0` in `docker-compose.yml` or `.env.example`: it turns certificate checks off for every call the backend makes (Zoom sign-in, Zoom AI Services with its key, GitHub, OpenRouter), so anyone on the network path can read and change them.
+
 ## Zoom Marketplace Setup (Required)
 
 1. **Domain Allowlist** — Add `appssdk.zoom.us`. With `ZOOM_MCP_ENABLED=true`, add the host of your account's Zoom Docs links too (seen 2026-11-29: `us01docs.zoom.us`; the server takes any host under `zoom.us`), or the new document opens behind Zoom's "Accessing Untrusted Web Site" page. With `GITHUB_DEFAULT_REPO` set, add `github.com` too: `zoomSdk.openUrl` opens only allowlisted domains (seen 2026-11-27: for a domain that is not on the list Zoom opens its own page "Accessing Untrusted Web Site" in the browser, with the link on it to click, and the call does not fail; Zoom's reference also names error 10015)
@@ -58,6 +74,7 @@ The rtms container runs `npm start` and does not reload: after a change in `rtms
 6. **Event Subscriptions** — `meeting.rtms_started`, `meeting.rtms_stopped`, `meeting.rtms_interrupted`; optional `rtms.request_status` (shows why a stream request failed). Endpoint: `https://{your-domain}/api/rtms/webhook`
 7. **Collaborate mode** — switch it on for the app under Features (Zoom asks for a resubmission for review). Without it `startCollaborate` is refused (error 10089): "Open notes for everyone" then says it could not, and Arlo's `open_notes_for_everyone` ends as failed with the notes still shared (nothing is sent in its place). The APIs (`startCollaborate`, `endCollaborate`, `joinCollaborate`, `leaveCollaborate`, `onCollaborateChange`) are in the SDK capabilities already
 8. **Deauthorization Notification Endpoint URL** — the same `https://{your-domain}/api/rtms/webhook`. On `app_deauthorized` the server deletes the user's record and tokens (their GitHub connection and their MCP client for Zoom too), ends their session and closes their open sockets; a panel that reconnects is a guest.
+9. **Listing links** (a published app) — Terms: `https://{your-domain}/terms.html`, Support: `https://{your-domain}/support.html`, Documentation: `https://{your-domain}/docs.html`. They are static pages in `frontend/public/` (with `demo-pages.css`, no script), so every way the frontend is served has them. They are written for Zoom's hosted demo: they say that it is a demo and not a software service, that a meeting's transcript and notes are in memory and deleted when the meeting ends, and that transcript text goes to open models through OpenRouter. The hosted demo's Privacy Policy link is `https://zoom.us/privacy`. A deployment of your own needs its own texts and its own privacy policy: change these pages when the models, the provider or what is kept changes. A running frontend container copies `public/` only when it builds: `docker-compose restart frontend` after changing a page
 
 ## The tool-choice eval
 

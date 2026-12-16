@@ -1,6 +1,7 @@
 # @zoom/rtms 1.2 on Linux needs Node 22.20+ or 24.5+ (a Node that bundles
 # OpenSSL 3.5 or newer) and glibc 2.34+. With an older Node its join() throws.
-FROM node:22-slim
+# Using full node:22 instead of slim for libstdc++ compatibility with native modules.
+FROM node:22
 
 WORKDIR /app
 

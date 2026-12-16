@@ -9,7 +9,6 @@ import MeetingAccessNotice from '../components/MeetingAccessNotice';
 import LoadingSpinner from '../components/ui/LoadingSpinner';
 import TranscriptTimeline, { buildTimeline } from '../components/meeting/TranscriptTimeline';
 // The timeline's own styles (transcript lines and events) live with the classic view
-import './InMeetingView.css';
 import './ArloMeetingView.css';
 import './MeetingRecordView.css';
 
@@ -99,7 +98,8 @@ export default function MeetingRecordView({ isGuestMode = false }) {
   return (
     <div className="arlo-view record-view">
       <div className="arlo-screen">
-        <Link className="record-back" to={backPath}>Back</Link>
+        {/* A guest's pages have no header (App.jsx): this is their way back. Everyone else has the header's arrow */}
+        {isGuestMode && <Link className="record-back" to={backPath}>Back</Link>}
         <h1 className="arlo-title">Meeting record</h1>
         {content}
       </div>

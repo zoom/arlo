@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useZoomSdk } from '../contexts/ZoomSdkContext';
 import useZoomAuth from '../hooks/useZoomAuth';
 import { shouldSilentReauth } from '../lib/silentReauth';
-import OwlIcon from '../components/OwlIcon';
+import PebbleIcon from '../components/PebbleIcon';
 import Button from '../components/ui/Button';
 import LoadingSpinner from '../components/ui/LoadingSpinner';
 import './AuthView.css';
@@ -50,7 +50,7 @@ export default function AuthView() {
       const meetingPath = `/meeting/${encodeURIComponent(meetingContext.meetingUUID)}`;
       // A session renewed on the meeting record or the classic dashboard returns
       // there. Only these two pages, and always for the meeting Zoom reports.
-      const page = typeof cameFrom === 'string' ? cameFrom.match(/^\/meeting\/[^/]+\/(record|classic)$/) : null;
+      const page = typeof cameFrom === 'string' ? cameFrom.match(/^\/meeting\/[^/]+\/(record)$/) : null;
       return page ? `${meetingPath}/${page[1]}` : meetingPath;
     }
     return '/home';
@@ -165,8 +165,8 @@ export default function AuthView() {
   return (
     <div className="auth-view">
       <div className="auth-content">
-        <div className="auth-owl">
-          <OwlIcon size={64} />
+        <div className="auth-pebble">
+          <PebbleIcon size={64} />
         </div>
 
         <div className="auth-text text-serif">

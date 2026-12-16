@@ -27,11 +27,3 @@ export function mergeHistory(stored, live) {
   const storedKeys = new Set(stored.map(segmentKey));
   return [...stored, ...live.filter((segment) => !storedKeys.has(segmentKey(segment)))];
 }
-
-/** "Speaker: text" lines, the form the AI endpoints expect. */
-export function transcriptToText(segments) {
-  if (!Array.isArray(segments)) return '';
-  return segments
-    .map((segment) => `${segment.speakerLabel || segment.speakerName || 'Unknown'}: ${segment.text}`)
-    .join('\n');
-}

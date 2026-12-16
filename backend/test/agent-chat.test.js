@@ -485,7 +485,7 @@ test('a typed request is what it was: private, the asker\'s own, and never calle
   const s = setup();
   const res = await s.typed('When do we ship?');
   assert.deepEqual([res.status, res.answer], ['answered', 'Arlo, share the notes. On Friday.']);
-  assert.deepEqual(s.t.thinking[0], { userIds: ['user-ana'], on: true, step: 'Working out what was asked', channel: 'panel' });
+  assert.deepEqual(s.t.thinking[0], { userIds: ['user-ana'], on: true, step: 'Reading the request', channel: 'panel' });
   assert.deepEqual(s.store.listActions(M).map((one) => [one.channel, one.public]), [['panel', false]]);
   assert.deepEqual(s.t.did.at(-1).audience, { everyone: false, userIds: ['user-ana'] });
   assert.deepEqual(s.t.approval, []);

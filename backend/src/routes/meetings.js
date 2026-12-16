@@ -1,9 +1,9 @@
 /**
- * Meetings Routes - Demo Mode
+ * Meetings Routes
  *
- * SECURITY: In demo mode, meeting data is never persisted.
- * These routes return demo-mode responses indicating features
- * are available in the full version.
+ * What the server holds in memory for one meeting while it runs (the
+ * transcript and the timeline), for the panels the server placed in it.
+ * Nothing is persisted: there is no list of meetings and no stored meeting.
  */
 const express = require('express');
 const { requireAuth, requireMeetingAccess, devAuthBypass } = require('../middleware/auth');
@@ -13,31 +13,6 @@ const { getMeetingStore } = require('../storage');
 const router = express.Router();
 
 router.use(devAuthBypass);
-
-// Demo mode response helper
-function demoModeResponse(res, feature) {
-  return res.json({
-    demoMode: true,
-    feature,
-    message: `${feature} is not available in demo mode. In the full version, this feature allows you to access your meeting history and transcripts.`,
-    available: false,
-  });
-}
-
-/**
- * GET /api/meetings
- * List meetings - Returns empty in demo mode
- */
-router.get('/', requireAuth, async (req, res) => {
-  // In demo mode, return empty list with explanation
-  return res.json({
-    meetings: [],
-    total: 0,
-    cursor: null,
-    demoMode: true,
-    message: 'Meeting history is not available in demo mode. A meeting\'s transcript is held in memory only while the meeting runs and is deleted when it ends.',
-  });
-});
 
 /**
  * PATCH /api/meetings/by-zoom-id/:zoomMeetingId/topic
@@ -91,82 +66,6 @@ router.get('/by-zoom-id/:zoomMeetingId/participant-events', requireMeetingAccess
   return res.json({
     events: getMeetingStore().listEvents(req.params.zoomMeetingId),
     demoMode: config.demoMode,
-  });
-});
-
-/**
- * GET /api/meetings/:id
- * Get meeting by ID - Not available in demo mode
- */
-router.get('/:id', requireAuth, async (req, res) => {
-  return demoModeResponse(res, 'Meeting details');
-});
-
-/**
- * GET /api/meetings/:id/transcript
- * Get transcript - Not available in demo mode
- */
-router.get('/:id/transcript', requireAuth, async (req, res) => {
-  return res.json({
-    segments: [],
-    cursor: null,
-    demoMode: true,
-    message: 'Transcript history is not available in demo mode.',
-  });
-});
-
-/**
- * GET /api/meetings/:id/participant-events
- * Get participant events - Not available in demo mode
- */
-router.get('/:id/participant-events', requireAuth, async (req, res) => {
-  return res.json({
-    events: [],
-    demoMode: true,
-    message: 'Participant events are not available in demo mode.',
-  });
-});
-
-/**
- * PATCH /api/meetings/:id
- * Update meeting - Not available in demo mode
- */
-router.patch('/:id', requireAuth, async (req, res) => {
-  return demoModeResponse(res, 'Meeting updates');
-});
-
-/**
- * GET /api/meetings/:id/vtt
- * Export VTT - Not available in demo mode
- */
-router.get('/:id/vtt', requireAuth, async (req, res) => {
-  return res.status(400).json({
-    error: 'VTT export is not available in demo mode',
-    demoMode: true,
-    message: 'Transcript exports require meeting history, which is not stored in demo mode.',
-  });
-});
-
-/**
- * GET /api/meetings/:id/export/markdown
- * Export Markdown - Not available in demo mode
- */
-router.get('/:id/export/markdown', requireAuth, async (req, res) => {
-  return res.status(400).json({
-    error: 'Markdown export is not available in demo mode',
-    demoMode: true,
-    message: 'Transcript exports require meeting history, which is not stored in demo mode.',
-  });
-});
-
-/**
- * DELETE /api/meetings/:id
- * Delete meeting - Not available in demo mode
- */
-router.delete('/:id', requireAuth, async (req, res) => {
-  return res.json({
-    demoMode: true,
-    message: 'Nothing to delete - meetings are not stored in demo mode.',
   });
 });
 

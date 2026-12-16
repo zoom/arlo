@@ -27,6 +27,8 @@ const PAGE_TITLE = '#12 Login fails on Safari';
 
 const result = (value) => ({ type: 'arlo.result', data: { meetingId: 'MEETING-1==', actionId: A1, result: value } });
 const button = (name) => screen.queryByRole('button', { name });
+// The header's logo: a picture in demo mode without experiences, where pressing it would do nothing
+const logo = () => document.querySelector('.app-header .arlo-logo');
 const card = () => screen.queryByRole('region', { name: 'From GitHub' });
 const page = () => screen.queryByRole('heading', { level: 1, name: PAGE_TITLE });
 const calls = (fetchMock, path, method = 'POST') => fetchMock.mock.calls
@@ -274,25 +276,43 @@ describe('the page is on everyone\'s screen: nothing private is on it', () => {
     expect(screen.queryByText('Only you see this.')).not.toBeInTheDocument();
     for (const name of ['Post to chat', SHOW, 'Close', 'Show']) expect(button(name)).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain('octo-ana');
-    // the bar's buttons are the stream's own controls and the one way back
+    // the bar's one button is the way back: the stream's controls are not on everyone's screen
     const names = screen.getAllByRole('button').map((one) => one.textContent);
-    expect(names).toEqual(['Pause', 'Remove Arlo', STOP]);
+    expect(names).toEqual([STOP]);
+    for (const name of ['Pause', 'Resume', 'Remove Arlo']) expect(button(name)).not.toBeInTheDocument();
+  });
+
+  test('a paused Arlo on the page: said, with Resume, which works; no Pause or Remove Arlo', async () => {
+    const { sdk, user } = await showing({ state: { ...OWNER, myStreamPaused: true, paused: true } });
+    expect(page()).toBeInTheDocument();
+    expect(await screen.findByText('Arlo is paused')).toBeInTheDocument();
+    for (const name of ['Pause', 'Remove Arlo']) expect(button(name)).not.toBeInTheDocument();
+    // A paused Arlo hears nothing: the button is the only way back short of ending the share
+    await user.click(await screen.findByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(sdk.resumeRTMS).toHaveBeenCalledTimes(1));
+    expect(sdk.pauseRTMS).not.toHaveBeenCalled();
+    expect(sdk.stopRTMS).not.toHaveBeenCalled();
+    expect(button(STOP)).toBeInTheDocument();
+    expect(page()).toBeInTheDocument();
   });
 
   test('the shell has no back arrow, logo, search or settings, and no live-meeting banner; it is back after', async () => {
     const { user } = await showing();
-    for (const name of [/back/i, 'Settings', 'Search']) expect(button(name)).not.toBeInTheDocument();
+    for (const name of [/back/i, 'Settings', 'Search', 'Arlo', 'Switch experience']) expect(button(name)).not.toBeInTheDocument();
     expect(screen.queryByTitle('Switch experience')).not.toBeInTheDocument();
     expect(document.querySelector('.app-header')).toBeNull();
+    expect(logo()).toBeNull();
     expect(screen.queryByText('Live meeting in progress')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: STOP }));
     await waitFor(() => expect(button('Settings')).toBeInTheDocument());
-    expect(button(/back/i)).toBeInTheDocument();
+    // The meeting's screen has the logo in the header, not a back arrow
+    expect(logo()).toHaveTextContent('Arlo');
+    expect(button('Arlo')).not.toBeInTheDocument();
   });
 
   test.each([
     ['Settings', '#/settings'], ['Home', '#/home'], ['the meeting record', `${meetingHash}/record`],
-    ['the classic dashboard', `${meetingHash}/classic`], ['search', '#/search?q=x'], ['an address that is no route', '#/nowhere'],
+    ['a page that is gone', '#/search?q=x'], ['an address that is no route', '#/nowhere'],
   ])('%s goes back to the meeting\'s screen while the page is up', async (_name, hash) => {
     await showing();
     await act(async () => { window.location.hash = hash; });
@@ -568,7 +588,7 @@ describe('a request for the owner\'s approval while the page is up', () => {
     question: 'Admit James Carter from the waiting room?', primaryLabel: 'Admit James Carter',
     body: 'The offer to Dana is 140k.', request: 'let James Carter in and post the offer',
   };
-  const NOTHING_OF_IT = /Ben|Okafor|James|Carter|Admit|waiting room|offer|Dana|140k|They asked|Post/;
+  const NOTHING_OF_IT = /Ben|Okafor|James|Carter|Admit|waiting room|offer|Dana|140k|Asked:|Post/;
 
   test('a sheet that says nothing of it and cannot be agreed to', async () => {
     const { fetchMock, user } = await showing();
@@ -577,7 +597,7 @@ describe('a request for the owner\'s approval while the page is up', () => {
     expect(within(sheet).getByRole('heading', { name: 'Arlo needs your OK' })).toBeInTheDocument();
     expect(within(sheet).getByText('Stop showing the issue to see this request.')).toBeInTheDocument();
     expect(within(sheet).queryByText(/shared notes/)).not.toBeInTheDocument();
-    expect(within(sheet).getByText(/^\d+s$/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/^Expires in \d+s$/)).toBeInTheDocument();
     expect(sheet.textContent).not.toMatch(NOTHING_OF_IT);
     expect(document.body.textContent).not.toMatch(NOTHING_OF_IT);
     expect(within(sheet).queryByRole('region')).not.toBeInTheDocument();

@@ -3,7 +3,7 @@ import { useSearchParams, useNavigate } from 'react-router-dom';
 import { CheckCircle2, ExternalLink, Loader2, Calendar, Repeat } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
-import OwlIcon from '../components/OwlIcon';
+import PebbleIcon from '../components/PebbleIcon';
 import Button from '../components/ui/Button';
 import Card from '../components/ui/Card';
 import Badge from '../components/ui/Badge';
@@ -130,7 +130,7 @@ export default function OnboardingView() {
     return (
       <div className="onboarding-view">
         <div className="onboarding-loading">
-          <OwlIcon size={48} className="onboarding-owl" />
+          <PebbleIcon size={48} className="onboarding-pebble" />
           <div className="onboarding-loading-row">
             <Loader2 size={20} className="onboarding-spinner" />
             <p className="text-sans text-muted">Connecting to Zoom...</p>
@@ -144,7 +144,7 @@ export default function OnboardingView() {
     return (
       <div className="onboarding-view">
         <div className="onboarding-loading">
-          <OwlIcon size={48} className="onboarding-owl" />
+          <PebbleIcon size={48} className="onboarding-pebble" />
           <p className="text-sans text-muted">Session expired. Please install again.</p>
           <Button variant="default" onClick={() => navigate('/')}>
             Go to Home
@@ -279,7 +279,7 @@ export default function OnboardingView() {
         <Card className="onboarding-tip-card">
           <div className="onboarding-tip-inner">
             <div className="onboarding-tip-icon">
-              <OwlIcon size={32} />
+              <PebbleIcon size={32} />
             </div>
             <p className="text-sans text-sm text-muted onboarding-tip-text">
               Arlo will auto-open in meetings you've enabled above. You can also manually open Arlo from the Apps button in any Zoom meeting toolbar.

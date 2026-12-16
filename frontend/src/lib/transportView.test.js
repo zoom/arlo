@@ -2,112 +2,52 @@ import { getTransportView } from './transportView';
 import { initialRtmsState, rtmsReducer } from './rtmsMachine';
 
 const base = {
-  phase: 'idle', active: false, paused: false, busy: false, hasContent: false,
-  waitingLong: false, secondsLeft: null, error: null, guest: false,
+  phase: 'idle', active: false, paused: false, waitingLong: false, error: null, guest: false,
 };
 const view = (overrides) => getTransportView({ ...base, ...overrides });
 
 describe('getTransportView', () => {
-  test('not started: says so and offers Start', () => {
-    const v = view({});
-    expect(v.state).toBe('not-started');
-    expect(v.label).toBe('Transcription not started');
-    expect(v.indicator).toBe('none');
-    expect(v.actions).toEqual(['start']);
-    expect(v.startLabel).toBe('Start Transcription');
+  test('not started: the stream may be asked for', () => {
+    expect(view({})).toEqual({ message: null, hint: null, canStart: true });
   });
 
-  test('requested: spinner, no controls until it is clearly waiting on the host', () => {
-    const v = view({ phase: 'requested', busy: true });
-    expect(v.state).toBe('requesting');
-    expect(v.label).toBe('Requesting transcription…');
-    expect(v.indicator).toBe('spinner');
-    expect(v.actions).toEqual([]);
+  test('requested: nothing to press until it is clearly waiting on the host', () => {
+    expect(view({ phase: 'requested' })).toEqual({ message: null, hint: null, canStart: false });
   });
 
-  test('waiting on the host: countdown, a hint and Start (Zoom does not say when the host allows it)', () => {
-    const v = view({ phase: 'requested', busy: true, waitingLong: true, secondsLeft: 42 });
-    expect(v.label).toBe('Waiting for host approval… 42s');
-    expect(v.hint).toBe('Has the host allowed Arlo?');
-    expect(v.actions).toEqual(['start']);
+  test('waiting on the host: a hint, and asking again (Zoom does not say when the host allows it)', () => {
+    expect(view({ phase: 'requested', waitingLong: true })).toEqual({ message: null, hint: 'Has the host allowed Arlo?', canStart: true });
   });
 
-  test('starting: the client says started, the stream has not arrived', () => {
-    const v = view({ phase: 'starting', busy: true });
-    expect(v.state).toBe('starting');
-    expect(v.label).toBe('Starting transcription…');
-    expect(v.actions).toEqual([]);
+  test('starting, live or paused: there is nothing to ask for', () => {
+    expect(view({ phase: 'starting' }).canStart).toBe(false);
+    expect(view({ phase: 'active', active: true }).canStart).toBe(false);
+    expect(view({ phase: 'paused', paused: true }).canStart).toBe(false);
   });
 
-  test('stream is up but nobody has spoken', () => {
-    const v = view({ phase: 'active', active: true });
-    expect(v.state).toBe('waiting');
-    expect(v.label).toBe('Waiting for transcript...');
-    expect(v.indicator).toBe('live');
-    expect(v.actions).toEqual(['pause', 'stop']);
+  test('a denied, expired or failed start shows the reason and may be asked for again', () => {
+    for (const phase of ['denied', 'expired', 'failed', 'stopped']) {
+      expect(view({ phase, error: { action: 'start', message: 'x' } })).toEqual({ message: 'x', hint: null, canStart: true });
+    }
   });
 
-  test('live', () => {
-    const v = view({ phase: 'active', active: true, hasContent: true });
-    expect(v.state).toBe('live');
-    expect(v.label).toBe('Transcribing');
-    expect(v.actions).toEqual(['pause', 'stop']);
+  test('a rejected pause keeps the stream and shows why', () => {
+    expect(view({ phase: 'active', active: true, error: { action: 'pause', message: 'No permission' } }))
+      .toEqual({ message: 'No permission', hint: null, canStart: false });
   });
 
-  test('a stream that ended by a fault: the reason and a Restart button', () => {
-    const error = { action: 'start', code: 'stream_fault', message: 'Transcription stopped because of a connection problem.' };
-    const v = view({ phase: 'stopped', error });
-    expect(v.state).toBe('not-started');
-    expect(v.message).toBe('Transcription stopped because of a connection problem.');
-    expect(v.actions).toEqual(['start']);
-    expect(v.startLabel).toBe('Restart Transcription');
-    expect(view({ phase: 'stopped' }).startLabel).toBe('Start Transcription');
-    expect(view({ phase: 'stopped', error, guest: true }).actions).toEqual([]);
-  });
-
-  test('interrupted stream shows as reconnecting', () => {
-    expect(view({ phase: 'interrupted', active: true, hasContent: true }).label).toBe('Reconnecting…');
-  });
-
-  test('paused', () => {
-    const v = view({ phase: 'paused', active: true, paused: true, hasContent: true });
-    expect(v.state).toBe('paused');
-    expect(v.label).toBe('Paused');
-    expect(v.indicator).toBe('paused');
-    expect(v.actions).toEqual(['resume', 'stop']);
-  });
-
-  test('a denied or expired start shows the reason and a plain Start', () => {
-    const v = view({ phase: 'denied', error: { action: 'start', message: 'The host declined the transcription request.' } });
-    expect(v.state).toBe('not-started');
-    expect(v.message).toBe('The host declined the transcription request.');
-    expect(v.startLabel).toBe('Start Transcription');
-  });
-
-  test('a failed start offers Try again', () => {
-    const v = view({ phase: 'failed', error: { action: 'start', message: 'RTMS is not enabled' } });
-    expect(v.message).toBe('RTMS is not enabled');
-    expect(v.startLabel).toBe('Try again');
-  });
-
-  test('a rejected pause keeps the stream state and shows why', () => {
-    const v = view({ phase: 'active', active: true, hasContent: true, error: { action: 'pause', message: 'Not allowed' } });
-    expect(v.state).toBe('live');
-    expect(v.message).toBe('Not allowed');
-  });
-
-  test('guests see the state but never controls', () => {
-    expect(view({ guest: true }).actions).toEqual([]);
-    expect(view({ guest: true }).label).toBe('Waiting for host to start transcription...');
-    expect(view({ guest: true, phase: 'active', active: true, hasContent: true }).actions).toEqual([]);
-    expect(view({ guest: true, phase: 'denied', error: { action: 'start', message: 'x' } }).message).toBeNull();
-    expect(view({ guest: true, phase: 'requested', busy: true, waitingLong: true, secondsLeft: 9 }).hint).toBeNull();
+  test('guests never get a control, a hint or a reason', () => {
+    const nothing = { message: null, hint: null, canStart: false };
+    expect(view({ guest: true })).toEqual(nothing);
+    expect(view({ guest: true, phase: 'active', active: true })).toEqual(nothing);
+    expect(view({ guest: true, phase: 'denied', error: { action: 'start', message: 'x' } })).toEqual(nothing);
+    expect(view({ guest: true, phase: 'requested', waitingLong: true })).toEqual(nothing);
   });
 });
 
 // The single-action Arlo screens have no "Start" button and no "transcription":
 // the action there is "Bring Arlo into this meeting" or "Ask the host to bring
-// Arlo in". The classic dashboard keeps its own wording.
+// Arlo in".
 describe('wording for the Arlo screens', () => {
   const run = (...events) => events.reduce(rtmsReducer, initialRtmsState);
   const requested = { type: 'REQUEST', action: 'start' };
@@ -132,20 +72,18 @@ describe('wording for the Arlo screens', () => {
 
   test.each(cases)('%s', (name, state, expected) => {
     expect(state.error).not.toBeNull();
-    const arlo = view({ phase: state.phase, error: state.error, wording: 'arlo' });
+    const arlo = view({ phase: state.phase, error: state.error });
     expect(arlo.message).toBe(expected);
     expect(arlo.message).not.toMatch(/transcription|start button|start it here|start again/i);
-    // The classic dashboard still says it its own way
-    expect(view({ phase: state.phase, error: state.error }).message).toBe(state.error.message);
   });
 
   test('Zoom\'s own reason is passed on as it is', () => {
     const state = run(requested, { type: 'REQUEST_FAILED', action: 'start', code: '10301', message: 'RTMS is not enabled for this app' });
-    expect(view({ phase: state.phase, error: state.error, wording: 'arlo' }).message).toBe('RTMS is not enabled for this app');
+    expect(view({ phase: state.phase, error: state.error }).message).toBe('RTMS is not enabled for this app');
   });
 
   test('guests still see no reason', () => {
     const state = requestStatus(3);
-    expect(view({ phase: state.phase, error: state.error, wording: 'arlo', guest: true }).message).toBeNull();
+    expect(view({ phase: state.phase, error: state.error, guest: true }).message).toBeNull();
   });
 });

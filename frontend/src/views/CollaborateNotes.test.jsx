@@ -18,6 +18,8 @@ const CLOSE = 'Close for everyone';
 const A1 = 'aaaaaaaa-1111-4111-8111-111111111111';
 
 const button = (name) => screen.queryByRole('button', { name });
+// The header's logo: a picture in demo mode without experiences, where pressing it would do nothing
+const logo = () => document.querySelector('.app-header .arlo-logo');
 const calls = (fetchMock, path, method = 'POST') => fetchMock.mock.calls
   .filter(([url, init]) => String(url).startsWith(arloPath(path)) && (init?.method || 'GET') === method);
 const results = (fetchMock) => calls(fetchMock, 'actions/').map(([, init]) => JSON.parse(init.body));
@@ -214,6 +216,49 @@ describe('the notes as a document while the app runs in Collaborate', () => {
     expect(calls(fetchMock, 'ask')).toHaveLength(0);
   });
 
+  test('the shared page has no Pause or Remove Arlo: everyone is looking at it', async () => {
+    await open({ sdk: inCollaborate(), state: { ...OWNER, notesShared: true } });
+    await screen.findByRole('heading', { name: 'Meeting notes' });
+    expect(screen.getByText('Arlo is in the meeting')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove Arlo' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close for everyone' })).toBeInTheDocument();
+    // the one bar has that one button
+    expect(screen.getAllByRole('button').map((one) => one.textContent)).toEqual([CLOSE]);
+  });
+
+  test('a paused Arlo on the shared page: said, with Resume, which works; no Pause or Remove Arlo', async () => {
+    const user = userEvent.setup();
+    const { sdk } = await open({ sdk: inCollaborate(), state: { ...OWNER, notesShared: true, myStreamPaused: true, paused: true } });
+    await screen.findByRole('heading', { name: 'Meeting notes' });
+    expect(await screen.findByText('Arlo is paused')).toBeInTheDocument();
+    for (const name of ['Pause', 'Remove Arlo']) expect(button(name)).not.toBeInTheDocument();
+    // A paused Arlo hears nothing: the button is the only way back short of closing the page
+    await user.click(await screen.findByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(sdk.resumeRTMS).toHaveBeenCalledTimes(1));
+    expect(sdk.pauseRTMS).not.toHaveBeenCalled();
+    expect(sdk.stopRTMS).not.toHaveBeenCalled();
+    expect(button('Close for everyone')).toBeInTheDocument();
+  });
+
+  test('someone who does not control Arlo has no Resume there while Arlo is paused', async () => {
+    await open({ sdk: inCollaborate(), state: { ...PARTICIPANT, paused: true } });
+    await screen.findByRole('heading', { name: 'Meeting notes' });
+    await screen.findByText(NOTES.summary);
+    for (const name of ['Resume', 'Pause', 'Remove Arlo']) expect(button(name)).not.toBeInTheDocument();
+  });
+
+  test('Arlo can still be asked to pause while the notes are open: the panel says so, and does it', async () => {
+    const lastHands = () => server().sent.filter((message) => message.type === 'arlo.hands').at(-1)?.payload;
+    const { sdk, fetchMock } = await open({ sdk: inCollaborate(), state: { ...OWNER, notesShared: true } });
+    await screen.findByRole('heading', { name: 'Meeting notes' });
+    await waitFor(() => expect(lastHands()?.can).toEqual(expect.arrayContaining(['pause_arlo', 'remove_arlo'])));
+    await send(serverMessage.action({ actionId: A1, tool: 'pause_arlo', args: {} }));
+    await waitFor(() => expect(results(fetchMock)).toHaveLength(1));
+    expect(results(fetchMock)[0]).toEqual({ ok: true });
+    expect(sdk.pauseRTMS).toHaveBeenCalledTimes(1);
+  });
+
   test('"Close for everyone" ends Collaborate and leaves sharing as it is; a failure is said', async () => {
     const user = userEvent.setup();
     const { sdk, fetchMock } = await open({ sdk: inCollaborate(), state: { ...OWNER, notesShared: true } });
@@ -235,7 +280,7 @@ describe('the notes as a document while the app runs in Collaborate', () => {
     question: 'Admit James Carter from the waiting room?', primaryLabel: 'Admit James Carter',
     body: 'The offer to Dana is 140k.', request: 'let James Carter in and post the offer',
   };
-  const NOTHING_OF_IT = /Ben|Okafor|James|Carter|Admit|waiting room|offer|Dana|140k|They asked|Post/;
+  const NOTHING_OF_IT = /Ben|Okafor|James|Carter|Admit|waiting room|offer|Dana|140k|Asked:|Post/;
 
   test('a request for the owner on the shared view: a sheet that says nothing of it and cannot be agreed to', async () => {
     const user = userEvent.setup();
@@ -245,7 +290,7 @@ describe('the notes as a document while the app runs in Collaborate', () => {
     const sheet = await screen.findByRole('dialog');
     expect(within(sheet).getByRole('heading', { name: 'Arlo needs your OK' })).toBeInTheDocument();
     expect(within(sheet).getByText('Close the shared notes to see this request.')).toBeInTheDocument();
-    expect(within(sheet).getByText(/^\d+s$/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/^Expires in \d+s$/)).toBeInTheDocument();
     // who asked, what was asked, the server's question and the text to post: none of it
     expect(sheet.textContent).not.toMatch(NOTHING_OF_IT);
     expect(document.body.textContent).not.toMatch(NOTHING_OF_IT);
@@ -486,9 +531,10 @@ describe('while the app runs in Collaborate it stays on the meeting\'s screen, w
     sdk.endCollaborate.mockImplementation(async () => { throw new Error('no'); });
     await open({ sdk, state: { ...OWNER, notesShared: true } });
     await screen.findByRole('heading', { level: 1, name: 'Meeting notes' });
-    for (const name of [/back/i, 'Settings', 'Search']) expect(button(name)).not.toBeInTheDocument();
+    for (const name of [/back/i, 'Settings', 'Search', 'Arlo', 'Switch experience']) expect(button(name)).not.toBeInTheDocument();
     expect(screen.queryByTitle('Switch experience')).not.toBeInTheDocument();
     expect(document.querySelector('.app-header')).toBeNull();
+    expect(logo()).toBeNull();
     expect(screen.queryByText('Live meeting in progress')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: CLOSE }));
     expect(await screen.findByText('Couldn\'t close the notes for everyone. Try again.')).toBeInTheDocument();
@@ -498,16 +544,22 @@ describe('while the app runs in Collaborate it stays on the meeting\'s screen, w
     const { sdk } = await open({ state: { ...OWNER, notesShared: true } });
     await screen.findByText(NOTES.summary);
     expect(button('Settings')).toBeInTheDocument();
-    expect(button(/back/i)).toBeInTheDocument();
+    // The meeting's screen has the logo in the header, not a back arrow
+    expect(logo()).toHaveTextContent('Arlo');
+    expect(button('Arlo')).not.toBeInTheDocument();
+    expect(button(/back/i)).not.toBeInTheDocument();
     await moveTo(sdk, 'inCollaborate');
     await waitFor(() => expect(button('Settings')).not.toBeInTheDocument());
+    expect(logo()).toBeNull();
     await moveTo(sdk, 'inMeeting');
     await waitFor(() => expect(button('Settings')).toBeInTheDocument());
+    expect(logo()).toHaveTextContent('Arlo');
+    expect(button('Arlo')).not.toBeInTheDocument();
   });
 
   test.each([
     ['Settings', '#/settings'], ['Home', '#/home'], ['the meeting record', `#/meeting/${encodeURIComponent('MEETING-1==')}/record`],
-    ['the classic dashboard', `#/meeting/${encodeURIComponent('MEETING-1==')}/classic`], ['search', '#/search?q=x'],
+    ['a page that is gone', '#/search?q=x'],
     ['an address that is no route', '#/nowhere'],
   ])('%s goes back to the meeting\'s screen', async (name, hash) => {
     await open({ sdk: inCollaborate(), state: { ...OWNER, notesShared: true } });

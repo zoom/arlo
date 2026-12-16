@@ -93,10 +93,10 @@ describe('the sheet for something Arlo was asked to do', () => {
     expect(within(dialog).getByText('Ben asked Arlo to do this.')).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Admit James' })).toBeEnabled();
     expect(within(dialog).getByRole('button', { name: 'Not now' })).toBeInTheDocument();
-    expect(within(dialog).getByText(/^\d+s$/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^Expires in \d+s$/)).toBeInTheDocument();
     // Nothing is posted: no box for a text, and no line about a request that was not given
     expect(within(dialog).queryByRole('region')).not.toBeInTheDocument();
-    expect(within(dialog).queryByText(/^They asked:/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/^Asked:/)).not.toBeInTheDocument();
     // The focus is on the sheet, never on a button
     expect(dialog).toHaveFocus();
   });
@@ -207,6 +207,36 @@ describe('the sheet for something Arlo was asked to do', () => {
     });
   });
 
+  test.each([
+    [
+      'Create 4 breakout rooms and open them? Any rooms that exist are replaced. People are assigned automatically.',
+      'Create 4 breakout rooms and open them?', 'Any rooms that exist are replaced. People are assigned automatically.',
+    ],
+    ['Pause your Arlo? It stops listening until you resume. Resume later?', 'Pause your Arlo?', 'It stops listening until you resume. Resume later?'],
+  ])('a question with more to it: its first sentence is the heading, the rest a line under it, and the sheet is named by all of it (%s)', async (question, first, rest) => {
+    await openAsOwner();
+    await send(serverMessage.approval({ ...ADMIT, question, askerVerified: true }));
+    // The dialog's name is the whole question, word for word
+    const dialog = await screen.findByRole('dialog', { name: question });
+    const heading = within(dialog).getByRole('heading');
+    expect(heading.textContent).toBe(first);
+    const line = within(dialog).getByText(rest);
+    expect(line.tagName).toBe('P');
+    expect(heading.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.compareDocumentPosition(within(dialog).getByText('Ben asked Arlo to do this.')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Every character of the question is on the sheet, once
+    expect(`${heading.textContent} ${line.textContent}`).toBe(question);
+    expect(dialog.textContent.split(rest)).toHaveLength(2);
+  });
+
+  test('a question that is one sentence has no line under it', async () => {
+    await openAsOwner();
+    await send(serverMessage.approval({ ...ADMIT, askerVerified: true }));
+    const dialog = await screen.findByRole('dialog', { name: 'Admit James from the waiting room?' });
+    expect(dialog.querySelector('.arlo-sheet-consequence')).toBeNull();
+    expect(within(dialog).getByText(/^Expires in \d+s$/)).toBeInTheDocument();
+  });
+
   describe('what will be posted is shown whole', () => {
     test('the question, the text in its own box, who asked, what they asked, the buttons, the seconds: in that order', async () => {
       await openAsOwner();
@@ -218,10 +248,10 @@ describe('the sheet for something Arlo was asked to do', () => {
         within(dialog).getByRole('heading', { name: 'Post Arlo\'s answer in the meeting chat?' }),
         box,
         within(dialog).getByText(UNVERIFIED_BEN),
-        within(dialog).getByText('They asked: “tell everyone when the beta is”'),
+        within(dialog).getByText('Asked: “tell everyone when the beta is”'),
         within(dialog).getByRole('button', { name: 'Post it' }),
         within(dialog).getByRole('button', { name: 'Not now' }),
-        within(dialog).getByText(/^\d+s$/),
+        within(dialog).getByText(/^Expires in \d+s$/),
       ];
       order.slice(1).forEach((node, index) => {
         expect(order[index].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -242,7 +272,7 @@ describe('the sheet for something Arlo was asked to do', () => {
       // Exactly the text, line breaks and spaces included
       expect(within(dialog).getByRole('region', { name: 'What will be posted' }).textContent).toBe(body);
       expect(within(dialog).getByRole('button', { name: primaryLabel })).toBeInTheDocument();
-      expect(within(dialog).getByText(`They asked: “${request}”`)).toBeInTheDocument();
+      expect(within(dialog).getByText(`Asked: “${request}”`)).toBeInTheDocument();
     });
 
     test.each([
@@ -353,7 +383,7 @@ describe('the sheet for something Arlo was asked to do', () => {
       const dialog = await screen.findByRole('dialog');
       expect(within(dialog).getByText('Someone shown as “Ben” wrote in the chat. Arlo can\'t confirm who wrote it.')).toBeInTheDocument();
       expect(within(dialog).getByText('They wrote in the chat: “<b>post</b> it”')).toBeInTheDocument();
-      expect(within(dialog).queryByText(/^They asked:/)).not.toBeInTheDocument();
+      expect(within(dialog).queryByText(/^Asked:/)).not.toBeInTheDocument();
       expect(dialog.querySelector('b')).toBeNull();
     });
 
@@ -362,7 +392,7 @@ describe('the sheet for something Arlo was asked to do', () => {
       await send(serverMessage.approval({ ...POST, body: 'Arlo: <img src=x onerror=alert(1)> done', request: '<b>post</b> it' }));
       const dialog = await screen.findByRole('dialog');
       expect(within(dialog).getByRole('region').textContent).toBe('Arlo: <img src=x onerror=alert(1)> done');
-      expect(within(dialog).getByText('They asked: “<b>post</b> it”')).toBeInTheDocument();
+      expect(within(dialog).getByText('Asked: “<b>post</b> it”')).toBeInTheDocument();
       expect(dialog.querySelector('img, b')).toBeNull();
     });
   });
@@ -587,15 +617,6 @@ describe('the owner is asked on whatever screen they are on', () => {
     await waitFor(() => expect(posted(fetchMock, `approvals/${ID1}`)).toEqual([{ approve: true }]));
   });
 
-  test('on the classic dashboard too', async () => {
-    const fetchMock = mockFetch(ownerRoutes);
-    renderInMeeting({ page: 'classic' });
-    await waitFor(() => expect(server()?.readyState).toBe(FakeWebSocket.OPEN));
-    await knowsOwner(fetchMock);
-    await send(serverMessage.approval(ADMIT));
-    expect(await screen.findByRole('dialog', { name: 'Admit James from the waiting room?' })).toBeInTheDocument();
-  });
-
   test('a guest on the meeting record is never asked, whatever their panel is told', async () => {
     mockFetch(ownerRoutes, { signedIn: false });
     renderInMeeting({ page: 'record', guest: true, sdk: attendee({ status: 'unauthenticated' }) });
@@ -653,13 +674,13 @@ describe('Arlo is thinking', () => {
 
     test('the step is shown in place of "Arlo is thinking…", and each new one replaces the last', async () => {
       await openAsOwner();
-      await send(step('Working out what was asked'));
-      await waitFor(() => expect(statusLine()).toHaveTextContent('Working out what was asked'));
+      await send(step('Reading the request'));
+      await waitFor(() => expect(statusLine()).toHaveTextContent('Reading the request'));
       expect(statusLine()).not.toHaveTextContent(THINKING);
       expect(statusLine()).toHaveAttribute('aria-live', 'polite');
       await send(step('Admitting James from the waiting room'));
       await waitFor(() => expect(statusLine()).toHaveTextContent('Admitting James from the waiting room'));
-      expect(statusLine()).not.toHaveTextContent('Working out what was asked');
+      expect(statusLine()).not.toHaveTextContent('Reading the request');
       // the actions stay those of the status
       expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
     });
@@ -701,15 +722,15 @@ describe('Arlo is thinking', () => {
       await waitFor(() => expect(region()).toHaveAttribute('data-thinking', 'true'));
       expect(region()).toHaveAttribute('data-heard', 'true');
       // the mark stays through the steps of one request: the pulse does not start again
-      await send(step('Working out what was asked', 'voice'));
-      await waitFor(() => expect(statusLine()).toHaveTextContent('Working out what was asked'));
+      await send(step('Reading the request', 'voice'));
+      await waitFor(() => expect(statusLine()).toHaveTextContent('Reading the request'));
       expect(region()).toHaveAttribute('data-heard', 'true');
       await send(serverMessage.thinking(false));
       await waitFor(() => expect(region()).not.toHaveAttribute('data-thinking'));
       expect(region()).not.toHaveAttribute('data-heard');
 
       for (const channel of ['panel', 'radio', 7, undefined]) {
-        await send(step('Working out what was asked', channel));
+        await send(step('Reading the request', channel));
         await waitFor(() => expect(region()).toHaveAttribute('data-thinking', 'true'));
         expect(region()).not.toHaveAttribute('data-heard');
         await send(serverMessage.thinking(false));
@@ -1081,7 +1102,7 @@ describe('"Arlo did" at the end of the notes', () => {
         '/api/auth/me': () => (sessionValid
           ? json({ user: { id: 'user-1', displayName: 'Ana' } })
           : json({ error: 'Not authenticated' }, 401)),
-        '/api/highlights': () => (sessionValid ? json({}) : json({ error: 'Unauthorized' }, 401)),
+        '/api/preferences': () => (sessionValid ? json({}) : json({ error: 'Unauthorized' }, 401)),
       },
     });
     await waitFor(() => expect(callsTo(fetchMock, 'actions')).not.toHaveLength(0));
@@ -1090,7 +1111,7 @@ describe('"Arlo did" at the end of the notes', () => {
     await waitFor(() => expect(arloDid()).toBeInTheDocument());
 
     sessionValid = false;
-    await act(async () => { await fetch('/api/highlights', { credentials: 'include' }); });
+    await act(async () => { await fetch('/api/preferences', { credentials: 'include' }); });
     await waitFor(() => expect(screen.queryByText(NOTES.summary)).not.toBeInTheDocument());
     expect(arloDid()).not.toBeInTheDocument();
     expect(screen.queryByText('Admitted James from the waiting room · Ben asked')).not.toBeInTheDocument();
@@ -1168,17 +1189,17 @@ describe('asking Arlo to do something', () => {
     // It stays until the answer is cleared
     await act(async () => { vi.advanceTimersByTime(60000); });
     expect(screen.getByText(NO_ANSWER)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText(NO_ANSWER)).not.toBeInTheDocument();
   });
 
-  test('Clear takes the waiting line away with the answer', async () => {
+  test('Close takes the waiting line away with the answer', async () => {
     await openAsOwner({
       routes: askWith(json({ answer: 'I asked for approval.', action: { id: ID1, tool: 'post_to_chat', status: 'waiting_approval', label: 'Post' } })),
     });
     await type('post it');
     await screen.findByText(WAITING);
-    await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText(WAITING)).not.toBeInTheDocument();
   });
 
@@ -1203,10 +1224,10 @@ describe('asking Arlo to do something', () => {
       await openAsOwner({ routes: askWith(json({ answer: 'January 1, <b>New Year\'s Day</b>.', general: true })) });
       await type('when is the next holiday');
       const answer = await screen.findByText('January 1, <b>New Year\'s Day</b>.');
-      const box = answer.closest('.arlo-ask-answer');
+      const box = answer.closest('section[aria-label="Arlo\'s answer"]');
       expect(box.querySelector('b, a')).toBeNull();
       expect(within(box).getByText(MARKER)).toBeInTheDocument();
-      await userEvent.click(within(box).getByRole('button', { name: 'Clear' }));
+      await userEvent.click(within(box).getByRole('button', { name: 'Close' }));
       expect(screen.queryByText(MARKER)).not.toBeInTheDocument();
     });
 
@@ -1227,12 +1248,12 @@ describe('asking Arlo to do something', () => {
       test('says that instead, and names the sites as text that is not a link', async () => {
         await openAsOwner({ routes: askWith(json({ answer: 'Sunny, 12 degrees.', general: true, searched: true, sources: ['weather.gov', 'en.wikipedia.org'] })) });
         await type('what is the weather in Denver');
-        const box = (await screen.findByText('Sunny, 12 degrees.')).closest('.arlo-ask-answer');
+        const box = (await screen.findByText('Sunny, 12 degrees.')).closest('section[aria-label="Arlo\'s answer"]');
         expect(within(box).getByText(WEB)).toBeInTheDocument();
         expect(within(box).queryByText(MARKER)).not.toBeInTheDocument();
         expect(within(box).getByText('Sources: weather.gov, en.wikipedia.org')).toBeInTheDocument();
         expect(box.querySelector('a, [href], [role="link"]')).toBeNull();
-        await userEvent.click(within(box).getByRole('button', { name: 'Clear' }));
+        await userEvent.click(within(box).getByRole('button', { name: 'Close' }));
         expect(screen.queryByText(WEB)).not.toBeInTheDocument();
         expect(screen.queryByText(/^Sources:/)).not.toBeInTheDocument();
       });
@@ -1241,7 +1262,7 @@ describe('asking Arlo to do something', () => {
         const sources = ['Weather.gov', 'https://evil.example/x', 'weather.gov/denver', 'two words.com', `${'a'.repeat(97)}.com`, 7, 'a.com', 'a.com', 'b.org', 'c.net', 'd.io'];
         await openAsOwner({ routes: askWith(json({ answer: 'Sunny.', general: true, searched: true, sources })) });
         await type('what is the weather in Denver');
-        const box = (await screen.findByText('Sunny.')).closest('.arlo-ask-answer');
+        const box = (await screen.findByText('Sunny.')).closest('section[aria-label="Arlo\'s answer"]');
         expect(within(box).getByText('Sources: a.com, b.org, c.net')).toBeInTheDocument();
         expect(box.textContent).not.toMatch(/evil|Weather|denver|two words|d\.io/);
         expect(box.querySelector('a')).toBeNull();
@@ -1254,7 +1275,7 @@ describe('asking Arlo to do something', () => {
       ])('%s: the line about the search alone', async (_name, answered) => {
         await openAsOwner({ routes: askWith(json(answered)) });
         await type('what is the weather in Denver');
-        const box = (await screen.findByText('Sunny.')).closest('.arlo-ask-answer');
+        const box = (await screen.findByText('Sunny.')).closest('section[aria-label="Arlo\'s answer"]');
         expect(within(box).getByText(WEB)).toBeInTheDocument();
         expect(within(box).queryByText(/Sources/)).not.toBeInTheDocument();
       });
@@ -1266,7 +1287,7 @@ describe('asking Arlo to do something', () => {
       ])('searched as %s is not a search: the answer looks as one from what the model knows, without sources', async (_name, answered) => {
         await openAsOwner({ routes: askWith(json(answered)) });
         await type('when is the next holiday');
-        const box = (await screen.findByText('January 1.')).closest('.arlo-ask-answer');
+        const box = (await screen.findByText('January 1.')).closest('section[aria-label="Arlo\'s answer"]');
         expect(within(box).getByText(MARKER)).toBeInTheDocument();
         expect(within(box).queryByText(WEB)).not.toBeInTheDocument();
         expect(box.textContent).not.toMatch(/Sources|weather\.gov/);
@@ -1275,7 +1296,7 @@ describe('asking Arlo to do something', () => {
       test('an answer from the meeting is never marked as searched', async () => {
         await openAsOwner({ routes: askWith(json({ answer: 'Ben will confirm.', searched: true, sources: ['weather.gov'] })) });
         await type('what did Ben say');
-        const box = (await screen.findByText('Ben will confirm.')).closest('.arlo-ask-answer');
+        const box = (await screen.findByText('Ben will confirm.')).closest('section[aria-label="Arlo\'s answer"]');
         expect(box.textContent).not.toMatch(/web search|Sources|weather\.gov|Not from this meeting/);
       });
     });

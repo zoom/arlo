@@ -77,7 +77,10 @@ function createAiProvider({
     label: zoomMode ? OPENROUTER_LABEL : null,
     fullTranscript: false,
     // Through the module object, so tests can replace the model call
-    generate: (input) => openrouter.generateLiveNotes({ previous: input.previous, lines: input.lines, model: notesModel }),
+    // The profile is the meeting's mode (services/modes), given by the notes engine
+    generate: (input, context = {}) => openrouter.generateLiveNotes({
+      previous: input.previous, lines: input.lines, model: notesModel, ...(context?.profile && { profile: context.profile }),
+    }),
   };
   const zoomSummary = zoomMode ? {
     provider: 'zoom',

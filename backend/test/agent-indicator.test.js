@@ -231,7 +231,7 @@ test('typed by an owner and run at once: on with the tool\'s step after the pick
     assert.equal(s.t.approval.length, 0, name);
     // the typer's status line and the owners' indicator, in the order they were told
     assert.deepEqual(s.t.told.map(([kind, , userIds, on, detail]) => [kind, userIds, on, kind === 'thinking' ? detail && detail.step : detail]), [
-      ['thinking', ['user-cy'], true, 'Working out what was asked'],
+      ['thinking', ['user-cy'], true, 'Reading the request'],
       ['indicator', OWNERS, true, publicToolStep(name)],
       ['thinking', ['user-cy'], true, { admit_from_waiting_room: 'Admitting James from the waiting room', mute_participant: 'Muting Danny' }[name] || publicToolStep(name)],
       ['indicator', OWNERS, false, undefined],
@@ -291,7 +291,7 @@ test('arlo.thinking carries the full step and beside it the step without its var
   const s = setup();
   assert.equal((await s.typed('admit_from_waiting_room')).status, 'done');
   assert.deepEqual(on(s), [
-    { step: 'Working out what was asked', publicStep: 'Working out what was asked', channel: 'panel' },
+    { step: 'Reading the request', publicStep: 'Reading the request', channel: 'panel' },
     { step: 'Admitting James from the waiting room', publicStep: 'Admitting someone from the waiting room', channel: 'panel' },
   ]);
   // "off" carries nothing
@@ -309,7 +309,7 @@ test('arlo.thinking carries the full step and beside it the step without its var
     assert.equal((await v.said(name)).status, 'waiting_approval', name);
     assert.deepEqual(on(v), [
       { step: 'Heard a request', publicStep: 'Heard a request', channel: 'voice' },
-      { step: 'Working out what was asked', publicStep: 'Working out what was asked', channel: 'voice' },
+      { step: 'Reading the request', publicStep: 'Reading the request', channel: 'voice' },
     ], name);
     await v.approve();
     assert.deepEqual(on(v).slice(2), [{ step, publicStep, channel: 'voice' }], name);

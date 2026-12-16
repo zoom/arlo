@@ -242,7 +242,7 @@ test('thinking for a typed request goes on and off on the asker\'s own panel onl
     ...steps.map((step) => ({ type: 'arlo.thinking', data: { meetingId: m.meetingId, on: true, step, publicStep: step, channel } })),
     { type: 'arlo.thinking', data: { meetingId: m.meetingId, on: false } },
   ];
-  const typedQuestion = thinking('panel', 'Working out what was asked', 'Writing an answer');
+  const typedQuestion = thinking('panel', 'Reading the request', 'Writing an answer');
   assert.deepEqual(of(anaPanel, 'arlo.thinking'), typedQuestion);
   // the other owner is not told that she asked something in private
   for (const ws of [cyPanel, benPanel, guestPanel]) assert.deepEqual(of(ws, 'arlo.thinking'), []);
@@ -264,7 +264,7 @@ test('thinking for a typed request goes on and off on the asker\'s own panel onl
   pick = async () => ({ tool: 'share_notes', args: {} });
   await say(m.meetingId, 'Arlo, share the notes with everyone.');
   await h.wait(150);
-  const spoken = thinking('voice', 'Heard a request', 'Working out what was asked');
+  const spoken = thinking('voice', 'Heard a request', 'Reading the request');
   assert.deepEqual(of(anaPanel, 'arlo.thinking').slice(3), spoken);
   assert.deepEqual(of(cyPanel, 'arlo.thinking'), spoken);
   for (const ws of [benPanel, guestPanel]) assert.deepEqual(of(ws, 'arlo.thinking'), []);

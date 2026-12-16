@@ -43,10 +43,14 @@ const CONFIRM_MS = 5000;
  * lib/channel.js): the dot and the label move by
  * those marks, in CSS only (views/ArloMeetingView.css), and stand still for
  * someone who asked for reduced motion.
+ * `quiet`: on a page everyone sees: where Arlo is, without Pause and Remove.
+ * Resume stays while Arlo is paused: Arlo can still be asked to pause there
+ * (what the panel tells the server it can do does not read this), and a
+ * paused Arlo hears no request to come back. Bringing Arlo back stays too.
  */
 export default function StatusLine({
   present, paused, myStreamPaused = false, myStreamLive = null, canControl, thinking = false,
-  thinkingStep = null, thinkingChannel = null,
+  thinkingStep = null, thinkingChannel = null, quiet = false,
 }) {
   const {
     rtmsPhase, rtmsActive, rtmsPaused, rtmsLoading, rtmsError, rtmsWaitingLong,
@@ -67,8 +71,7 @@ export default function StatusLine({
   const thinkingLabel = typeof thinkingStep === 'string' && thinkingStep.length > 0 ? thinkingStep : THINKING;
   // Why a control failed or the stream ended, in this screen's words
   const { message } = getTransportView({
-    phase: rtmsPhase, active: rtmsActive, paused: rtmsPaused, hasContent: true, error: rtmsError, guest: !canControl,
-    wording: 'arlo',
+    phase: rtmsPhase, active: rtmsActive, paused: rtmsPaused, error: rtmsError, guest: !canControl,
   });
   // Zoom does not say when the host allows Arlo: after a while the owner may ask again
   const mayAskAgain = rtmsPhase === 'requested' && rtmsWaitingLong;
@@ -79,8 +82,9 @@ export default function StatusLine({
     return () => clearTimeout(timer);
   }, [confirmingRemove]);
   useEffect(() => {
-    if (!inMeeting) setConfirmingRemove(false);
-  }, [inMeeting]);
+    // No armed "Remove Arlo?" is left behind for when the button is back
+    if (!inMeeting || quiet) setConfirmingRemove(false);
+  }, [inMeeting, quiet]);
 
   const remove = () => {
     if (!confirmingRemove) {
@@ -106,13 +110,13 @@ export default function StatusLine({
         </div>
         {canControl && (
           <div className="arlo-status-actions">
-            {status === 'live' && (
+            {!quiet && status === 'live' && (
               <Button variant="ghost" size="sm" onClick={() => pauseRTMS()} disabled={rtmsLoading}>Pause</Button>
             )}
             {status === 'paused' && (
               <Button variant="ghost" size="sm" onClick={() => resumeRTMS({ pausedOnServer: myStreamPaused })} disabled={rtmsLoading}>Resume</Button>
             )}
-            {inMeeting && (
+            {!quiet && inMeeting && (
               <Button
                 variant="ghost"
                 size="sm"

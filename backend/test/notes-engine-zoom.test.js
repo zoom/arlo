@@ -58,11 +58,11 @@ function setup(options = {}) {
   };
 }
 
-test('every run is told which meeting it is for', async () => {
+test('every run is told which meeting it is for, and in which mode', async () => {
   const { calls, say } = setup();
   say(5);
   await tick();
-  assert.deepEqual(calls[0].context, { meetingId: M });
+  assert.deepEqual(calls[0].context, { meetingId: M, profile: require('../src/services/modes').GENERAL });
   assert.deepEqual(Object.keys(calls[0].input).sort(), ['lines', 'previous']);
 });
 

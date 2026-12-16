@@ -28,48 +28,50 @@ test.beforeEach(() => openrouter._resetForTests());
 test.after(() => { global.fetch = realFetch; });
 
 const modelsCalled = () => calls.map((c) => c.model);
+// Any question to a model goes through the same loop over the models; this one stands for all
+const ask = () => openrouter.answerFromTranscript({ question: 'q', lines: ['Ana: t'] });
 
 test('asks models not to spend the answer budget on reasoning', async () => {
   stubModels(() => ({ content: 'Friday Release Plan' }));
-  await openrouter.generateTitle('Ana: we ship Friday', 'Meeting');
+  await ask();
   assert.deepEqual(calls[0].reasoning, { enabled: false });
 });
 
 test('falls through to the next model when one is gone, and stops asking the dead one', async () => {
   stubModels((model) => (model === 'a/one:free' ? { status: 404 } : { content: 'answer' }));
-  assert.equal(await openrouter.chatWithTranscript('q', 't'), 'answer');
+  assert.equal(await ask(), 'answer');
   assert.deepEqual(modelsCalled(), ['a/one:free', 'b/two:free']);
 
   calls = [];
-  assert.equal(await openrouter.chatWithTranscript('q', 't'), 'answer');
+  assert.equal(await ask(), 'answer');
   assert.deepEqual(modelsCalled(), ['b/two:free']);
 });
 
 test('an empty answer (budget used up before any text) moves on to the next model', async () => {
   stubModels((model) => (model === 'a/one:free' ? { content: '', finish: 'length' } : { content: 'answer' }));
-  assert.equal(await openrouter.chatWithTranscript('q', 't'), 'answer');
+  assert.equal(await ask(), 'answer');
   assert.deepEqual(modelsCalled(), ['a/one:free', 'b/two:free']);
 });
 
 test('when every model is rate limited the error says so', async () => {
   stubModels(() => ({ status: 429 }));
-  await assert.rejects(openrouter.chatWithTranscript('q', 't'), (error) => error.code === 'rate_limited');
+  await assert.rejects(ask(), (error) => error.code === 'rate_limited');
   assert.equal(modelsCalled().length, 3);
 });
 
 test('a rate-limited model is not treated as gone', async () => {
   stubModels(() => ({ status: 429 }));
-  await assert.rejects(openrouter.chatWithTranscript('q', 't'));
+  await assert.rejects(ask());
   stubModels(() => ({ content: 'answer' }));
-  await openrouter.chatWithTranscript('q', 't');
+  await ask();
   assert.deepEqual(modelsCalled(), ['a/one:free']);
 });
 
 test('if every configured model is gone, they are all tried again rather than failing forever', async () => {
   stubModels(() => ({ status: 404 }));
-  await assert.rejects(openrouter.chatWithTranscript('q', 't'), (error) => error.code === 'no_models');
+  await assert.rejects(ask(), (error) => error.code === 'no_models');
   stubModels(() => ({ content: 'back' }));
-  assert.equal(await openrouter.chatWithTranscript('q', 't'), 'back');
+  assert.equal(await ask(), 'back');
 });
 
 // --- live notes ---------------------------------------------------------------

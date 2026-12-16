@@ -16,7 +16,7 @@ const { ALL_TOOL_NAMES, getTool } = require('../src/services/agent/tools');
 test('the steps are a fixed table of short sentences', () => {
   assert.deepEqual({ ...STEPS }, {
     heard: 'Heard a request',
-    choosing: 'Working out what was asked',
+    choosing: 'Reading the request',
     answering: 'Writing an answer',
     summarizing: 'Writing a summary',
     posting: 'Posting to the meeting chat',

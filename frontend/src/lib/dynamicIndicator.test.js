@@ -213,7 +213,7 @@ describe('what Arlo is doing right now, for a request said aloud', () => {
   test('a step the server names with a fixed sentence is shown in the table\'s own words, in the thinking look', () => {
     expect(text('Writing a summary')).toBe('Writing a summary');
     expect(text('Writing an answer')).toBe('Writing an answer');
-    expect(text('Working out what was asked')).toBe('Reading the request');
+    expect(text('Reading the request')).toBe('Reading the request');
     expect(text('Heard a request')).toBe('Heard a request');
     expect(indicatorState({ ...base, thinkingStep: 'Writing a summary' })).toEqual({
       key: 'thinking', text: 'Writing a summary', style: INDICATOR_STYLES.thinking,
@@ -224,7 +224,7 @@ describe('what Arlo is doing right now, for a request said aloud', () => {
     // The keys are the server's STEPS sentences, which the owner's panel shows on its status line
     expect(STEP_TEXT).toEqual({
       'Heard a request': 'Heard a request',
-      'Working out what was asked': 'Reading the request',
+      'Reading the request': 'Reading the request',
       'Writing an answer': 'Writing an answer',
       'Writing a summary': 'Writing a summary',
       'Posting to the meeting chat': 'Posting to chat',
@@ -274,7 +274,7 @@ describe('what Arlo is doing right now, for a request said aloud', () => {
   });
 
   test('the indicator\'s sentence for a step is not a step: only the server\'s sentence is a key', () => {
-    for (const said of ['Reading the request', 'Posting to chat', 'Admitting someone', 'Creating rooms']) {
+    for (const said of ['Posting to chat', 'Admitting someone', 'Creating rooms', 'Checking GitHub']) {
       expect(text(said)).toBe('Arlo is thinking…');
       expect(fixedStep(said)).toBeNull();
     }

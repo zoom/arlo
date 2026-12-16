@@ -115,7 +115,7 @@ describe('an access check that answers after the panel moved to another meeting'
 
     // Joining a meeting afterwards starts from nothing
     await joinMeeting(sdk, MEETING_2);
-    await userEvent.click(await screen.findByRole('link', { name: 'Back to the meeting' }));
+    await waitFor(() => expect(window.location.hash).toBe(`#/meeting/${encodeURIComponent(MEETING_2)}`));
     await waitFor(() => expect(answers).toHaveLength(2));
     await act(async () => { answers[1](MEETING_2); });
     await socketOpen();

@@ -186,7 +186,7 @@ test('an owner types "when did we last meet about pricing": Zoom is asked as tha
   assert.deepEqual(s.t.did.map((one) => one.audience), [{ everyone: false, userIds: ['user-ana'] }]);
   assert.deepEqual(s.agent.actionsFor(M, 'user-cy'), []);
   for (const told of s.t.thinking) assert.deepEqual(told.userIds, ['user-ana']);
-  assert.deepEqual(s.t.thinking.filter((told) => told.on).map((told) => told.step), ['Working out what was asked', 'Looking at past meetings', 'Writing an answer']);
+  assert.deepEqual(s.t.thinking.filter((told) => told.on).map((told) => told.step), ['Reading the request', 'Looking at past meetings', 'Writing an answer']);
   // the model that picks saw the request and nothing else; the model that answers from this meeting saw nothing
   assert.deepEqual(s.t.chosen, [{
     request: 'when did we last meet about pricing',

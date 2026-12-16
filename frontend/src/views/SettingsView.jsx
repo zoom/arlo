@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
 import {
   CheckCircle2,
   XCircle,
@@ -7,28 +6,17 @@ import {
   ExternalLink,
   Moon,
   Sun,
-  ChevronRight,
-  FileText,
-  Stethoscope,
-  Scale,
-  TrendingUp,
-  Headphones,
   Terminal,
-  Volume2,
-  Code,
-  Shield,
 } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
-import { useVertical } from '../contexts/VerticalContext';
-import { useDemoData } from '../hooks/useDemoData';
 import { useServerSettings, useNotesProvider } from '../contexts/ServerSettingsContext';
 import { useArlo } from '../contexts/ArloContext';
 import { useVoicePreference } from '../hooks/useVoicePreference';
 import WhoCanAsk from '../components/arlo/WhoCanAsk';
+import ModeChoice from '../components/arlo/ModeChoice';
+import { rememberMode } from '../lib/savedMode';
 import SettingsToggle from '../components/SettingsToggle';
-import { useComplianceSettings } from '../hooks/useComplianceSettings';
 import { useMeeting } from '../contexts/MeetingContext';
-import { useZoomSdk } from '../contexts/ZoomSdkContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useConnectors } from '../contexts/ConnectorsContext';
 import GithubConnector from '../components/GithubConnector';
@@ -37,15 +25,6 @@ import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Textarea from '../components/ui/Textarea';
 import './SettingsView.css';
-
-// Icon mapping for verticals
-const VERTICAL_ICONS = {
-  notes: FileText,
-  healthcare: Stethoscope,
-  legal: Scale,
-  sales: TrendingUp,
-  support: Headphones,
-};
 
 const DEFAULT_MESSAGES = {
   start: "I'm using a Zoom app, Arlo, to transcribe this meeting and generate a summary.",
@@ -56,16 +35,33 @@ const DEFAULT_MESSAGES = {
 };
 
 export default function SettingsView() {
-  const navigate = useNavigate();
   const { theme, toggleTheme } = useTheme();
-  const { vertical } = useVertical();
-  const { showDemoData, setShowDemoData, demoDataAvailable } = useDemoData();
-  const { autoStartAvailable, webSearch } = useServerSettings();
+  const { autoStartAvailable, webSearch, demoMode } = useServerSettings();
   // Who writes the notes on this deployment: said only where it is Zoom AI Services
   const notesProvider = useNotesProvider();
   // On such a deployment an owner chooses for their meeting: Zoom AI Services
   // (when nobody chose) or OpenRouter. The server decides who is an owner
-  const { role: arloRole, present: arloPresent, notesBy, setNotesBy, whoCanAsk, setWhoCanAsk } = useArlo();
+  const {
+    role: arloRole, present: arloPresent, notesBy, setNotesBy, whoCanAsk, setWhoCanAsk, mode, modes, setMode,
+  } = useArlo();
+  // The kind of meeting (demo mode only): the owner's to change while Arlo is
+  // in it. The choice shown is what the server holds, so a failed change reads as it was
+  const [modeBusy, setModeBusy] = useState(false);
+  const [modeFailed, setModeFailed] = useState(false);
+  const chooseMode = async (id) => {
+    if (modeBusy || id === mode) return;
+    setModeBusy(true);
+    setModeFailed(false);
+    try {
+      const taken = await setMode(id);
+      if (taken) rememberMode(id);
+      else setModeFailed(true);
+    } catch {
+      setModeFailed(true);
+    } finally {
+      setModeBusy(false);
+    }
+  };
   // "Who can ask Arlo": the owner's setting for this meeting, shown while Arlo is in it
   const [whoCanAskFailed, setWhoCanAskFailed] = useState(false);
   const saveWhoCanAsk = async (value) => {
@@ -89,31 +85,21 @@ export default function SettingsView() {
       setNotesByBusy(false);
     }
   };
-  const { complianceEnabled, setComplianceEnabled } = useComplianceSettings();
   const { meetingId, rtmsActive, rtmsLoading, startRTMSViaAPI, stopRTMSViaAPI, apiActionLoading, apiActionError } = useMeeting();
-  const { runningContext } = useZoomSdk();
   // Connected accounts are a signed-in person's: a guest has none
   const { isAuthenticated } = useAuth();
   // Whether this person's own voice runs things without the approval sheet
   const voice = useVoicePreference(isAuthenticated === true);
   const { github, zoom } = useConnectors();
-  const inMeeting = runningContext === 'inMeeting' && Boolean(meetingId);
   const [apiStartSuccess, setApiStartSuccess] = useState(false);
   const [autoOpen, setAutoOpen] = useState(true);
   const [autoStart, setAutoStart] = useState(true);
   const [settingsUpcoming, setSettingsUpcoming] = useState([]);
-  const [testStatus, setTestStatus] = useState('idle');
-
-  // Voice commands state
-  const [showVoiceResponses, setShowVoiceResponses] = useState(true);
-  const voiceResponsesMountedRef = useRef(false);
-
-  // Developer tools state
-  const [showAIPrompts, setShowAIPrompts] = useState(false);
-  const showAIPromptsMountedRef = useRef(false);
 
   // Chat notifications state
-  const [chatNotificationsEnabled, setChatNotificationsEnabled] = useState(true);
+  // Off until the person turns it on: Settings saves this state when it opens,
+  // so a default of on would start chat messages for anyone who only looked
+  const [chatNotificationsEnabled, setChatNotificationsEnabled] = useState(false);
   const [notifyOnStart, setNotifyOnStart] = useState(true);
   const [notifyOnPause, setNotifyOnPause] = useState(true);
   const [notifyOnResume, setNotifyOnResume] = useState(true);
@@ -160,14 +146,6 @@ export default function SettingsView() {
       if (cachedAutoStart !== null) {
         setAutoStart(JSON.parse(cachedAutoStart));
       }
-      const cachedVoiceResponses = localStorage.getItem('arlo-voice-responses');
-      if (cachedVoiceResponses !== null) {
-        setShowVoiceResponses(JSON.parse(cachedVoiceResponses));
-      }
-      const cachedShowAIPrompts = localStorage.getItem('arlo-show-ai-prompts');
-      if (cachedShowAIPrompts !== null) {
-        setShowAIPrompts(JSON.parse(cachedShowAIPrompts));
-      }
     } catch {}
 
     // Then fetch from API
@@ -181,10 +159,6 @@ export default function SettingsView() {
         if (prefs?.autoStartRTMS !== undefined) {
           setAutoStart(prefs.autoStartRTMS);
           localStorage.setItem('arlo-auto-start', JSON.stringify(prefs.autoStartRTMS));
-        }
-        if (prefs?.showVoiceResponses !== undefined) {
-          setShowVoiceResponses(prefs.showVoiceResponses);
-          localStorage.setItem('arlo-voice-responses', JSON.stringify(prefs.showVoiceResponses));
         }
       })
       .catch(() => {});
@@ -243,39 +217,10 @@ export default function SettingsView() {
     }).catch(() => {});
   }, [autoStart]);
 
-  // Save voice responses preference on change (skip initial mount)
+  // Fetch upcoming meetings for auto-open section. Not in demo mode: nothing is
+  // stored to open a meeting from, the row is not shown and the setting does nothing
   useEffect(() => {
-    if (!voiceResponsesMountedRef.current) {
-      voiceResponsesMountedRef.current = true;
-      return;
-    }
-    localStorage.setItem('arlo-voice-responses', JSON.stringify(showVoiceResponses));
-    fetch('/api/preferences', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ showVoiceResponses }),
-    }).catch(() => {});
-  }, [showVoiceResponses]);
-
-  // Save show AI prompts preference on change (skip initial mount)
-  useEffect(() => {
-    if (!showAIPromptsMountedRef.current) {
-      showAIPromptsMountedRef.current = true;
-      return;
-    }
-    localStorage.setItem('arlo-show-ai-prompts', JSON.stringify(showAIPrompts));
-    fetch('/api/preferences', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ showAIPrompts }),
-    }).catch(() => {});
-  }, [showAIPrompts]);
-
-  // Fetch upcoming meetings for auto-open section
-  useEffect(() => {
-    if (!autoOpen) return;
+    if (!autoOpen || demoMode) return;
     fetch('/api/zoom-meetings', { credentials: 'include' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -284,7 +229,7 @@ export default function SettingsView() {
         }
       })
       .catch(() => {});
-  }, [autoOpen]);
+  }, [autoOpen, demoMode]);
 
   const toggleSettingsUpcoming = async (meetingId) => {
     const meeting = settingsUpcoming.find((m) => m.id === meetingId);
@@ -309,31 +254,13 @@ export default function SettingsView() {
       ' · ' + date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
   };
 
-  const handleTestConnection = async () => {
-    setTestStatus('testing');
-    try {
-      const response = await fetch('/api/ai/key-moment', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          text: 'The team agreed to complete the database migration by Friday.',
-        }),
-      });
-      setTestStatus(response.ok ? 'success' : 'error');
-    } catch {
-      setTestStatus('error');
-    }
-    setTimeout(() => setTestStatus('idle'), 3000);
-  };
-
   return (
     <div className="settings-view">
       <div className="settings-header">
         <div className="settings-header-text">
           <h1 className="text-serif text-2xl">Settings</h1>
           <p className="text-sans text-sm text-muted">
-            Configure Arlo&apos;s behavior and AI provider
+            How Arlo works for you
           </p>
         </div>
         <Button variant="ghost" size="icon" onClick={toggleTheme}>
@@ -341,69 +268,64 @@ export default function SettingsView() {
         </Button>
       </div>
 
-      {/* Current Experience / Vertical */}
-      {vertical && (
+      {/* This meeting: who may ask Arlo and, in demo mode, the kind of meeting; the owner's to choose while Arlo is in it */}
+      {isAuthenticated && arloRole === 'owner' && arloPresent === true && (
         <section className="settings-section">
-          <h2 className="text-serif text-xl">Current Experience</h2>
+          <h2 className="text-serif text-xl">This meeting</h2>
           <Card>
             <div className="settings-card-inner">
-              <div className="settings-vertical-current">
-                <div className="settings-vertical-info">
-                  {(() => {
-                    const Icon = VERTICAL_ICONS[vertical.id];
-                    return (
-                      <div
-                        className="settings-vertical-icon"
-                        style={{ '--vertical-color': vertical.accentColor }}
-                      >
-                        <Icon size={20} />
-                      </div>
-                    );
-                  })()}
-                  <div>
-                    <p className="text-sans font-medium">{vertical.name}</p>
-                    <p className="text-sans text-sm text-muted">{vertical.tagline}</p>
-                  </div>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => navigate('/select-vertical')}
-                >
-                  Switch
-                  <ChevronRight size={14} />
-                </Button>
-              </div>
+              <WhoCanAsk value={whoCanAsk} onChange={saveWhoCanAsk} />
+              {whoCanAskFailed && (
+                <p className="text-sans text-sm text-muted" role="alert">Could not change who can ask. Try again.</p>
+              )}
+              {modes.length > 0 && mode !== null && (
+                <>
+                  <hr className="settings-separator" />
+                  <ModeChoice
+                    value={mode}
+                    modes={modes}
+                    disabled={modeBusy}
+                    zoomWrites={notesProvider === 'zoom' && notesBy !== 'openrouter'}
+                    onChange={chooseMode}
+                  />
+                  {modeFailed && (
+                    <p className="text-sans text-sm text-muted" role="alert">Could not change the kind of meeting. Try again.</p>
+                  )}
+                </>
+              )}
             </div>
           </Card>
         </section>
       )}
 
-      {/* Demo Mode: sample data exists only when the deployment runs in demo mode */}
-      {demoDataAvailable && (
-      <section className="settings-section">
-        <h2 className="text-serif text-xl">Demo Mode</h2>
-        <Card>
-          <div className="settings-card-inner">
-            <div className="settings-toggle-row">
-              <div className="settings-toggle-text">
-                <label className="text-sans font-medium" htmlFor="demo-data">
-                  Show sample data
-                </label>
-                <p className="text-sans text-sm text-muted">
-                  Display example data throughout the app to demonstrate features.
-                  Turn off to only see real data from your meetings.
-                </p>
+      {/* Voice: what Arlo does when it knows this person is the one speaking, or writing in the meeting chat */}
+      {isAuthenticated && voice.known && (
+        <section className="settings-section">
+          <h2 className="text-serif text-xl">Voice</h2>
+          <Card>
+            <div className="settings-card-inner">
+              <div className="settings-toggle-row">
+                <div className="settings-toggle-text">
+                  <label className="text-sans font-medium" htmlFor="act-on-voice">
+                    Act on my voice without asking first
+                  </label>
+                  <p className="text-sans text-sm text-muted">
+                    When Arlo knows it is you speaking, or you writing “Arlo, …” in the meeting chat, it answers you and runs simple requests (a timer, sharing the notes, a reaction, pausing your Arlo) without asking you first. Posting to the chat, muting, admitting, inviting and creating things always ask first.
+                  </p>
+                  {voice.failed && (
+                    <p className="text-sans text-sm text-muted" role="alert">Could not change that. Try again.</p>
+                  )}
+                </div>
+                <SettingsToggle
+                  id="act-on-voice"
+                  checked={voice.on}
+                  disabled={voice.busy}
+                  onChange={(e) => voice.set(e.target.checked)}
+                />
               </div>
-              <SettingsToggle
-                id="demo-data"
-                checked={showDemoData}
-                onChange={(e) => setShowDemoData(e.target.checked)}
-              />
             </div>
-          </div>
-        </Card>
-      </section>
+          </Card>
+        </section>
       )}
 
       {/* Connectors: accounts Arlo acts with as this person */}
@@ -425,11 +347,14 @@ export default function SettingsView() {
         </section>
       )}
 
-      {/* Transcription Preferences */}
+      {/* Starting Arlo. In demo mode nothing is stored to open a meeting from: no
+          auto-open row there, and no section when the start row is not offered either */}
+      {(!demoMode || autoStartAvailable) && (
       <section className="settings-section">
-        <h2 className="text-serif text-xl">Transcription Preferences</h2>
+        <h2 className="text-serif text-xl">Starting Arlo</h2>
         <Card>
           <div className="settings-card-inner">
+            {!demoMode && (<>
             <div className="settings-toggle-row">
               <div className="settings-toggle-text">
                 <label className="text-sans font-medium" htmlFor="auto-open">
@@ -469,18 +394,12 @@ export default function SettingsView() {
                     </div>
                   ))}
                 </div>
-
-                <button
-                  onClick={() => navigate('/upcoming')}
-                  className="text-sans settings-manage-link"
-                >
-                  Manage all meetings →
-                </button>
               </div>
             )}
+            </>)}
 
             {autoStartAvailable && (<>
-            <hr className="settings-separator" />
+            {!demoMode && <hr className="settings-separator" />}
 
             <div className="settings-toggle-row">
               <div className="settings-toggle-text">
@@ -491,9 +410,11 @@ export default function SettingsView() {
                   Transcription begins as soon as you open Arlo in a meeting.
                   If you&apos;re not the host, Arlo will request the host to allow transcription.
                 </p>
-                <p className="text-sans text-xs text-muted" style={{ marginTop: 4 }}>
-                  With auto-open enabled, transcription starts as soon as you join.
-                </p>
+                {!demoMode && (
+                  <p className="text-sans text-xs text-muted" style={{ marginTop: 4 }}>
+                    With auto-open enabled, transcription starts as soon as you join.
+                  </p>
+                )}
               </div>
               <SettingsToggle
                 id="auto-start"
@@ -505,50 +426,6 @@ export default function SettingsView() {
           </div>
         </Card>
       </section>
-
-      {/* This meeting: who may ask Arlo, the owner's to choose while Arlo is in it */}
-      {isAuthenticated && arloRole === 'owner' && arloPresent === true && (
-        <section className="settings-section">
-          <h2 className="text-serif text-xl">This meeting</h2>
-          <Card>
-            <div className="settings-card-inner">
-              <WhoCanAsk value={whoCanAsk} onChange={saveWhoCanAsk} />
-              {whoCanAskFailed && (
-                <p className="text-sans text-sm text-muted" role="alert">Could not change who can ask. Try again.</p>
-              )}
-            </div>
-          </Card>
-        </section>
-      )}
-
-      {/* Voice: what Arlo does when it knows this person is the one speaking, or writing in the meeting chat */}
-      {isAuthenticated && voice.known && (
-        <section className="settings-section">
-          <h2 className="text-serif text-xl">Voice</h2>
-          <Card>
-            <div className="settings-card-inner">
-              <div className="settings-toggle-row">
-                <div className="settings-toggle-text">
-                  <label className="text-sans font-medium" htmlFor="act-on-voice">
-                    Act on my voice without asking first
-                  </label>
-                  <p className="text-sans text-sm text-muted">
-                    When Arlo knows it is you speaking, or you writing “Arlo, …” in the meeting chat, it answers you and runs simple requests (a timer, sharing the notes, a reaction, pausing your Arlo) without asking you first. Posting to the chat, muting, admitting, inviting and creating things always ask first.
-                  </p>
-                  {voice.failed && (
-                    <p className="text-sans text-sm text-muted" role="alert">Could not change that. Try again.</p>
-                  )}
-                </div>
-                <SettingsToggle
-                  id="act-on-voice"
-                  checked={voice.on}
-                  disabled={voice.busy}
-                  onChange={(e) => voice.set(e.target.checked)}
-                />
-              </div>
-            </div>
-          </Card>
-        </section>
       )}
 
       {/* AI Configuration */}
@@ -595,28 +472,6 @@ export default function SettingsView() {
                 Web search is on. A general question may be sent to a search engine.
               </p>
             )}
-
-            <div className="settings-test-row">
-              <Button
-                variant="outline"
-                onClick={handleTestConnection}
-                disabled={testStatus === 'testing'}
-              >
-                {testStatus === 'testing' ? 'Testing...' : 'Test Connection'}
-              </Button>
-              {testStatus === 'success' && (
-                <span className="settings-test-success">
-                  <CheckCircle2 size={16} />
-                  Connection successful
-                </span>
-              )}
-              {testStatus === 'error' && (
-                <span className="settings-test-error">
-                  <XCircle size={16} />
-                  Connection failed
-                </span>
-              )}
-            </div>
           </div>
         </Card>
       </section>
@@ -809,31 +664,6 @@ export default function SettingsView() {
         </Card>
       </section>
 
-      {/* Voice Commands */}
-      <section className="settings-section">
-        <h2 className="text-serif text-xl">Voice Commands</h2>
-        <Card>
-          <div className="settings-card-inner">
-            <div className="settings-toggle-row">
-              <div className="settings-toggle-text">
-                <div className="settings-dev-header">
-                  <Volume2 size={16} />
-                  <label className="text-sans font-medium">Show Arlo Responses</label>
-                </div>
-                <p className="text-sans text-sm text-muted">
-                  Display Arlo&apos;s voice command responses in the meeting view.
-                  Turn off for cleaner demos.
-                </p>
-              </div>
-              <SettingsToggle
-                checked={showVoiceResponses}
-                onChange={(e) => setShowVoiceResponses(e.target.checked)}
-              />
-            </div>
-          </div>
-        </Card>
-      </section>
-
       {/* Developer Tools */}
       <section className="settings-section">
         <h2 className="text-serif text-xl">Developer Tools</h2>
@@ -886,85 +716,9 @@ export default function SettingsView() {
                 <span className="text-sans text-sm">{apiActionError}</span>
               </div>
             )}
-
-            <hr className="settings-separator" />
-
-            {/* Show AI Prompts Toggle */}
-            <div className="settings-toggle-row">
-              <div className="settings-toggle-text">
-                <div className="settings-dev-header">
-                  <Code size={16} />
-                  <label className="text-sans font-medium" htmlFor="show-ai-prompts">
-                    Show AI Prompts
-                  </label>
-                </div>
-                <p className="text-sans text-sm text-muted">
-                  Display the prompts powering AI features. When enabled, an info icon
-                  appears next to AI-powered components showing the exact prompt used.
-                </p>
-                <p className="text-sans text-xs text-muted" style={{ marginTop: 4 }}>
-                  Useful for developers exploring how Arlo works.
-                </p>
-              </div>
-              <SettingsToggle
-                id="show-ai-prompts"
-                checked={showAIPrompts}
-                onChange={(e) => setShowAIPrompts(e.target.checked)}
-              />
-            </div>
-
-            <hr className="settings-separator" />
-
-            {/* Compliance Advisor Toggle */}
-            <div className="settings-toggle-row">
-              <div className="settings-toggle-text">
-                <div className="settings-dev-header">
-                  <Shield size={16} />
-                  <label className="text-sans font-medium" htmlFor="compliance-advisor">
-                    Compliance Advisor
-                  </label>
-                </div>
-                <p className="text-sans text-sm text-muted">
-                  Real-time compliance monitoring with vertical-specific rules.
-                  Detects potential compliance risks based on conversation content.
-                </p>
-                <p className="text-sans text-xs text-muted" style={{ marginTop: 4 }}>
-                  Healthcare: HIPAA/PHI • Legal: Privilege/Ethics • Sales: Promises/Pricing • Support: SLA/Refunds
-                </p>
-              </div>
-              <SettingsToggle
-                id="compliance-advisor"
-                checked={complianceEnabled}
-                onChange={(e) => setComplianceEnabled(e.target.checked)}
-              />
-            </div>
           </div>
         </Card>
       </section>
-
-      {/* The earlier in-meeting dashboard: only reachable from here, and only in a meeting */}
-      {inMeeting && (
-        <section className="settings-section">
-          <Card>
-            <div className="settings-card-inner">
-              <div className="settings-toggle-row">
-                <div className="settings-toggle-text">
-                  <Link
-                    className="text-sans font-medium settings-classic-link"
-                    to={`/meeting/${encodeURIComponent(meetingId)}/classic`}
-                  >
-                    Classic dashboard
-                  </Link>
-                  <p className="text-sans text-sm text-muted">
-                    The earlier dashboard, kept while the new screens are tried.
-                  </p>
-                </div>
-                <ChevronRight size={16} aria-hidden="true" />
-              </div>
-            </div>
-          </Card>
-        </section>
-      )}
     </div>
   );
 }

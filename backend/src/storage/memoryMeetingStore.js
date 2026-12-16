@@ -3,7 +3,7 @@
  * timeline events, the notes written from them, what Arlo was asked and did,
  * and a few facts about the
  * meeting (who brought Arlo in, who may ask, whether the notes are shared with
- * everyone in it), in memory only. Nothing here touches disk. A meeting's data
+ * everyone in it, its mode), in memory only. Nothing here touches disk. A meeting's data
  * is removed by deleteMeeting() (see services/meetingLifecycle.js), by
  * sweep() once it is older than the age limit, or, as a last backstop, when
  * the store holds as many meetings as it takes and a new one arrives: then the
@@ -18,6 +18,7 @@ const crypto = require('crypto');
 const { cleanName } = require('../lib/displayName');
 const { ALL_TOOL_NAMES, NO_TOOL_NAME } = require('../services/agent/tools');
 const { isPlainObject } = require('../lib/shape');
+const { isModeId } = require('../services/modes');
 
 const DEFAULTS = Object.freeze({
   maxMeetings: 500,
@@ -71,12 +72,45 @@ const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key
 
 // Who can write a meeting's notes
 const NOTES_WRITERS = new Set(['zoom', 'openrouter']);
+// A mode's notes: the parts the profile names, bounded here whatever wrote them
+const MAX_NOTE_SECTIONS = 8;
+const MAX_SECTION_LINES = 20;
+const MAX_HEADING_CHARS = 60;
+const MAX_NOTICE_CHARS = 200;
+const SECTION_KEY = /^[a-z][A-Za-z]{0,29}$/;
+const saysSomething = (value) => typeof value === 'string' && value.trim().length > 0;
+
+/** The sections of notes in a mode, each rebuilt from its known fields; [] when there are none. */
+function boundedSections(raw) {
+  const sections = [];
+  const keys = new Set();
+  for (const one of Array.isArray(raw) ? raw : []) {
+    if (sections.length >= MAX_NOTE_SECTIONS) break;
+    if (!isPlainObject(one) || typeof one.key !== 'string' || !SECTION_KEY.test(one.key) || keys.has(one.key)) continue;
+    if (!saysSomething(one.heading)) continue;
+    const base = { key: one.key, heading: bounded(one.heading, MAX_HEADING_CHARS) };
+    if (one.kind === 'text' && saysSomething(one.text)) {
+      sections.push({ ...base, kind: 'text', text: bounded(one.text, MAX_SUMMARY_CHARS) });
+      keys.add(one.key);
+    } else if (one.kind === 'list') {
+      const lines = (Array.isArray(one.lines) ? one.lines : [])
+        .filter(saysSomething).slice(0, MAX_SECTION_LINES).map((line) => bounded(line, MAX_NOTE_LINE_CHARS));
+      if (lines.length > 0) {
+        sections.push({ ...base, kind: 'list', lines });
+        keys.add(one.key);
+      }
+    }
+  }
+  return sections;
+}
 const zeroIdentityCheck = () => Object.fromEntries(IDENTITY_COUNTERS.map((key) => [key, 0]));
 const defaultMeta = () => ({
   ownerUserId: null, ownerName: null, whoCanAsk: 'owner', ownerNames: new Map(), notesShared: false,
   // Who writes this meeting's notes and summaries, when an owner chose:
   // 'zoom' or 'openrouter'. null: the deployment's own (services/aiProvider.js)
   notesBy: null,
+  // The meeting's mode (services/modes), an owner's choice in demo mode
+  mode: 'general',
 });
 /** A copy to hand out: the Map inside is copied too. */
 const copyMeta = (meta) => ({ ...meta, ownerNames: new Map(meta.ownerNames) });
@@ -117,6 +151,7 @@ const copyNotes = (notes) => ({
   ...notes,
   decisions: [...notes.decisions],
   actionItems: notes.actionItems.map((item) => ({ ...item })),
+  ...(notes.sections && { sections: notes.sections.map((one) => (one.kind === 'list' ? { ...one, lines: [...one.lines] } : { ...one })) }),
 });
 
 function createMemoryMeetingStore(options = {}) {
@@ -231,6 +266,8 @@ function createMemoryMeetingStore(options = {}) {
         text: bounded(item.text, MAX_NOTE_LINE_CHARS),
         owner: isText(item.owner) ? bounded(item.owner, MAX_NAME_CHARS) : null,
       }));
+    // Notes in a mode's shape: only with a mode id that is not general, and only when a section is left
+    const sections = isModeId(raw.mode) && raw.mode !== 'general' ? boundedSections(raw.sections) : [];
     entry.notes = {
       summary: bounded(raw.summary, MAX_SUMMARY_CHARS),
       decisions,
@@ -239,6 +276,11 @@ function createMemoryMeetingStore(options = {}) {
       throughSeqNo: raw.throughSeqNo,
       // Who wrote them, when the writer said so: one of two fixed words
       ...(NOTES_WRITERS.has(raw.by) && { by: raw.by }),
+      ...(sections.length > 0 && {
+        mode: raw.mode,
+        sections,
+        ...(saysSomething(raw.notice) && { notice: bounded(raw.notice, MAX_NOTICE_CHARS) }),
+      }),
     };
     return copyNotes(entry.notes);
   }
@@ -279,6 +321,9 @@ function createMemoryMeetingStore(options = {}) {
       }
       if (hasOwn(patch, 'notesBy') && NOTES_WRITERS.has(patch.notesBy)) {
         meta.notesBy = patch.notesBy;
+      }
+      if (hasOwn(patch, 'mode') && isModeId(patch.mode)) {
+        meta.mode = patch.mode;
       }
       if (hasOwn(patch, 'ownerNameFor') && isPlainObject(patch.ownerNameFor)) {
         const { userId, name } = patch.ownerNameFor;

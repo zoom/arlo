@@ -1,7 +1,6 @@
 /**
  * The rate limit for everything that calls a model: 20 requests a minute per
- * client address. One instance, so /api/ai/* and Arlo's ask route count
- * against the same allowance.
+ * client address, on Arlo's ask route.
  */
 const rateLimit = require('express-rate-limit');
 

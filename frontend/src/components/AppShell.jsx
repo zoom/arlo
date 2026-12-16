@@ -1,96 +1,79 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useCallback, useEffect, useId, useState } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { ArrowLeft, Search, Settings } from 'lucide-react';
-import { useServerSettings } from '../contexts/ServerSettingsContext';
+import { ArrowLeft, Settings } from 'lucide-react';
 import { useArlo } from '../contexts/ArloContext';
+import { useMeeting } from '../contexts/MeetingContext';
 import { useZoomSdk } from '../contexts/ZoomSdkContext';
 import { useSharedIssue } from '../contexts/SharedIssueContext';
+import { useServerSettings } from '../contexts/ServerSettingsContext';
 import ArloLogo from './ArloLogo';
 import Button from './ui/Button';
 import LiveMeetingBanner from './LiveMeetingBanner';
 import ApprovalHost from './arlo/ApprovalHost';
 import UnsureNotice from './arlo/UnsureNotice';
+import ModeChoice from './arlo/ModeChoice';
+import useExperience from '../hooks/useExperience';
+import { useToast } from '../contexts/ToastContext';
 import './AppShell.css';
 
 export default function AppShell() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { showSearch } = useServerSettings();
   const { afterNotesMeetingId } = useArlo();
   // The owner's view is on everyone's screen (Zoom's Collaborate mode): nothing
   // here leads away from the meeting's screen. CollaborateGuard holds the routes
   // The same while an owner shows a GitHub issue to the meeting (Zoom shares this view)
-  const { inCollaborate } = useZoomSdk();
+  const { inCollaborate, runningContext } = useZoomSdk();
+  const { meetingId } = useMeeting();
   const { shownIssue } = useSharedIssue();
   const shared = inCollaborate === true || shownIssue !== null;
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState([]);
-  const searchRef = useRef(null);
-  const searchAbortRef = useRef(null);
 
-  // Show back arrow on sub-pages (not /home)
-  const showBack = location.pathname !== '/home' && location.pathname !== '/';
+  // The meeting's own screen is where the app starts in a meeting: it has the
+  // logo, not a back arrow. Back is for the pages under it (record, Settings)
+  const onMeetingScreen = /^\/meeting\/[^/]+$/.test(location.pathname);
+  const showBack = location.pathname !== '/home' && location.pathname !== '/' && !onMeetingScreen;
 
-  // The logo goes home. The vertical is changed in Settings, nowhere else.
+  // In demo mode the logo on the home page and the meeting's screen switches
+  // the experience (the kind of meeting Arlo is set up for): it opens the
+  // choices under the header. Where the deployment offers none, the logo goes
+  // home as it always did, except on the meeting's screen in demo mode: Home
+  // has nothing there and leads straight back (views/HomeView.jsx `DemoHome`),
+  // so the logo is a picture there and no button. With demo mode off Home is
+  // the dashboard, and the logo is the way to it from the meeting's screen
+  const { demoMode } = useServerSettings();
+  const experience = useExperience();
+  const { addToast } = useToast();
+  const [switching, setSwitching] = useState(false);
+  const [savingExperience, setSavingExperience] = useState(false);
+  const switcherId = useId();
+  const canSwitch = experience.modes.length > 0;
+  // Where pressing the logo would do nothing it is a picture, not a button
+  const logoIsStill = !canSwitch && onMeetingScreen && demoMode;
   const handleLogoClick = useCallback(() => {
-    navigate('/home');
-  }, [navigate]);
-
-  // Close search on outside click
-  useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (searchRef.current && !searchRef.current.contains(event.target)) {
-        setSearchOpen(false);
-        setSearchQuery('');
-        setSearchResults([]);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  // Debounced search
-  useEffect(() => {
-    if (!searchQuery.trim()) {
-      setSearchResults([]);
-      return;
+    if (canSwitch) setSwitching((was) => !was);
+    else navigate('/home');
+  }, [canSwitch, navigate]);
+  // Closed when the page changes (another meeting's screen is another page)
+  useEffect(() => { setSwitching(false); }, [location.pathname]);
+  // And when the view goes on everyone's screen: it is not open again when that ends
+  useEffect(() => { if (shared) setSwitching(false); }, [shared]);
+  const chooseExperience = async (id) => {
+    if (savingExperience) return;
+    setSavingExperience(true);
+    try {
+      const taken = await experience.choose(id);
+      if (taken) setSwitching(false);
+      else addToast('Couldn\'t switch the experience. Try again.', 'error');
+    } finally {
+      setSavingExperience(false);
     }
-
-    const timer = setTimeout(async () => {
-      if (searchAbortRef.current) {
-        searchAbortRef.current.abort();
-      }
-      searchAbortRef.current = new AbortController();
-
-      try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(searchQuery)}&limit=5`, {
-          credentials: 'include',
-          signal: searchAbortRef.current.signal,
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setSearchResults((data.results || []).slice(0, 5));
-        }
-      } catch (err) {
-        if (err.name === 'AbortError') return; // Ignore aborted requests
-        // Search failed silently
-      }
-    }, 300);
-
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
+  };
 
   const handleBack = useCallback(() => {
-    // From the meeting record or the classic dashboard, back is the meeting screen
-    const subPage = location.pathname.match(/^(\/meeting\/[^/]+)\/(record|classic)$/);
+    // From the meeting record, back is the meeting screen
+    const subPage = location.pathname.match(/^(\/meeting\/[^/]+)\/(record)$/);
     if (subPage) {
       navigate(subPage[1]);
-      return;
-    }
-    // From the meeting view, back goes home (history may be empty inside Zoom)
-    if (location.pathname === '/meeting' || location.pathname.startsWith('/meeting/')) {
-      navigate('/home');
       return;
     }
     // The notes of the meeting that just ended are still held: back is those notes
@@ -101,17 +84,16 @@ export default function AppShell() {
     // Otherwise use browser history
     if (window.history.length > 1) {
       navigate(-1);
+      return;
+    }
+    // No page to go back to. Inside a meeting in demo mode Home would only lead
+    // on to the meeting's screen (views/HomeView.jsx `DemoHome`): go there at once
+    if (demoMode && runningContext === 'inMeeting' && meetingId) {
+      navigate(`/meeting/${encodeURIComponent(meetingId)}`);
     } else {
       navigate('/home');
     }
-  }, [navigate, location.pathname, afterNotesMeetingId]);
-
-  const handleResultClick = (result) => {
-    setSearchOpen(false);
-    setSearchQuery('');
-    setSearchResults([]);
-    navigate(`/meetings/${result.meetingId}`);
-  };
+  }, [navigate, location.pathname, afterNotesMeetingId, demoMode, runningContext, meetingId]);
 
   return (
     <div className="app-shell">
@@ -122,71 +104,41 @@ export default function AppShell() {
             <Button variant="ghost" size="icon" onClick={handleBack} aria-label="Back">
               <ArrowLeft size={16} />
             </Button>
+          ) : logoIsStill ? (
+            <div className="header-logo">
+              <ArloLogo size={20} mode={experience.current} />
+            </div>
           ) : (
             <button
               className="header-brand"
               onClick={handleLogoClick}
-              title="Switch experience"
+              {...(canSwitch
+                ? { title: 'Switch experience', 'aria-label': 'Switch experience', 'aria-expanded': switching, 'aria-controls': switcherId }
+                : { 'aria-label': 'Arlo' })}
             >
-              <ArloLogo size={20} />
+              <ArloLogo size={20} mode={experience.current} />
             </button>
           )}
         </div>
 
-        <div className="header-right" ref={searchRef}>
-          {showSearch && searchOpen && (
-            <div className="search-container">
-              <input
-                type="text"
-                className="input search-input"
-                placeholder="Search meetings..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && searchQuery.trim()) {
-                    setSearchOpen(false);
-                    setSearchResults([]);
-                    navigate(`/search?q=${encodeURIComponent(searchQuery)}`);
-                    setSearchQuery('');
-                  }
-                }}
-                autoFocus
-              />
-              {searchResults.length > 0 && (
-                <div className="search-dropdown card">
-                  {searchResults.map((result, i) => (
-                    <button
-                      key={i}
-                      className="search-result"
-                      onClick={() => handleResultClick(result)}
-                    >
-                      <span className="search-result-title text-serif">
-                        {result.meetingTitle}
-                        {result.type === 'title' && <span className="search-type-badge">Title</span>}
-                        {result.type === 'summary' && <span className="search-type-badge">Summary</span>}
-                      </span>
-                      <span className="search-result-snippet text-muted text-xs">
-                        {result.snippet || (result.type === 'title' ? `${result.segmentCount} segments` : '')}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Search needs stored meetings: without them it only leads to an empty page */}
-          {showSearch && (
-            <Button variant="ghost" size="icon" aria-label="Search" onClick={() => setSearchOpen(!searchOpen)}>
-              <Search size={16} />
-            </Button>
-          )}
-
+        <div className="header-right">
           <Button variant="ghost" size="icon" aria-label="Settings" onClick={() => navigate('/settings')}>
             <Settings size={16} />
           </Button>
         </div>
       </header>
+      )}
+
+      {!shared && !showBack && canSwitch && switching && (
+        <div className="experience-switcher" id={switcherId}>
+          <ModeChoice
+            label="Experience"
+            value={experience.current}
+            modes={experience.modes}
+            disabled={savingExperience}
+            onChange={chooseExperience}
+          />
+        </div>
       )}
 
       {!shared && <LiveMeetingBanner />}

@@ -123,6 +123,14 @@
   accent-color: var(--accent);
 }
 
+/* Under the kinds of meeting: why a choice does not change the notes */
+.arlo-choice-hint {
+  max-width: 34em;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
 /* Waiting on the host */
 .arlo-waiting {
   display: flex;
@@ -302,8 +310,45 @@
   margin-top: 4px;
 }
 
+/* The fixed line a mode puts under its notes ("Not a clinical record…") */
+.arlo-notes-notice {
+  margin-top: 12px;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+}
+
 .arlo-notes-empty {
   color: var(--muted-foreground);
+}
+
+/* "Arlo did" (or the first section) under the line that says there are no notes yet */
+.arlo-notes-empty + section {
+  margin-top: 16px;
+}
+
+/* "Notes by Zoom AI Services" (NotesBy) is not the list's last line */
+.arlo-notes-by {
+  margin-top: 12px;
+}
+
+/* What to ask, while there are no notes yet */
+.arlo-try {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.arlo-try-label {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.arlo-try-list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
 }
 
 /* Under the notes: the record link, and the owner's quiet actions: share with everyone, post to chat */
@@ -328,7 +373,8 @@
   min-width: 0;
 }
 
-/* The owner shares the notes with everyone: a line that says so, and one quiet button */
+/* The owner shares the notes with everyone: one quiet button (the line that
+   says they are shared is for a screen reader only, `arlo-sr-only`) */
 .arlo-share {
   gap: 0 6px;
 }
@@ -341,6 +387,20 @@
 
 .arlo-share-status:empty {
   display: none;
+}
+
+/* What a way of sharing is, beside its name: on the name's line, and under it
+   when the panel is too narrow for both */
+.arlo-share-hint {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* `.arlo-share` has a gap; `.arlo-post` has none (its status line is there while empty) */
+.arlo-post > .arlo-share-hint {
+  margin-left: 6px;
 }
 
 .arlo-post-confirm {
@@ -538,6 +598,14 @@
   font-size: 0.8125rem;
 }
 
+/* The last thing Arlo did, under the status line */
+.arlo-last-did {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 /* A spoken request Arlo could not do, under the status line for a moment.
    The region is always there (a live region must exist before its text is
    put in it) and takes no room while it is empty. No animation. */
@@ -581,26 +649,9 @@
   min-width: 0;
 }
 
-.arlo-ask-answer {
-  max-height: 40vh;
-  overflow-y: auto;
-  padding: 10px 12px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-
-.arlo-ask-answer-text {
-  font-family: var(--font-serif);
-  font-size: 0.9375rem;
-  line-height: 1.5;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 /* "Not from this meeting. May be wrong." or "From a web search. May be wrong.",
-   and under the second the line "Sources: …": under a general answer, in the
-   Ask box and on the card for one asked aloud */
+   and under the second the line "Sources: …": under a general answer, on the
+   card above the Ask box (typed or asked aloud) */
 .arlo-general-marker {
   margin-top: 4px;
   color: var(--muted-foreground);
@@ -636,6 +687,110 @@
 }
 
 /* The owner's "who can ask" setting: one quiet line under the ask input */
+/* The owner's notes screen: the kind of meeting, with "Change" */
+/* A kind of meeting with an example record: the notes and the record as two tabs */
+.arlo-tabs,
+.arlo-tabs-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.arlo-tabs {
+  gap: 12px;
+}
+
+.arlo-tabs-panel[hidden] {
+  display: none;
+}
+
+.arlo-tabs-list {
+  display: flex;
+  gap: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.arlo-tab {
+  padding: 6px 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.arlo-tab[aria-selected='true'] {
+  border-bottom-color: var(--foreground);
+  color: var(--foreground);
+}
+
+.arlo-tab:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* The example record of the meeting's kind (components/arlo/ModeRecord.jsx) */
+.arlo-record {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.arlo-record-title {
+  font-family: var(--font-serif);
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.arlo-record-facts,
+.arlo-record-notice {
+  color: var(--muted-foreground);
+}
+
+.arlo-record-notice {
+  font-size: 0.75rem;
+}
+
+.arlo-record-block {
+  margin-top: 16px;
+}
+
+.arlo-record-row {
+  display: flex;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.arlo-record-row:last-child {
+  border-bottom: 0;
+}
+
+.arlo-record-row dt {
+  flex: 0 0 34%;
+  color: var(--muted-foreground);
+}
+
+.arlo-record-row dd {
+  flex: 1;
+  margin: 0;
+}
+
+.arlo-record-lines,
+.arlo-record-alerts {
+  padding-left: 18px;
+}
+
+.arlo-record-alerts {
+  padding: 6px 10px 6px 26px;
+  border-left: 3px solid var(--color-warning);
+}
+
 .arlo-who-can-ask {
   display: flex;
   align-items: center;
@@ -648,6 +803,27 @@
    focus the user did not move there */
 .arlo-view [data-arlo-focus]:focus {
   outline: none;
+}
+
+/* The owner's result cards. No box of its own: the cards lie as they did as
+   the screen's own children (its gap, and they give way in a low panel), and
+   no room while there is none */
+.arlo-results {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.arlo-results:empty {
+  display: none;
+}
+
+/* While Arlo handles the next request, what it answered before steps back.
+   Still readable and usable; no transition, so nothing for reduced motion */
+.arlo-results[data-stale='true'],
+.arlo-github[data-stale='true'] {
+  opacity: 0.5;
 }
 
 /* What Arlo found on GitHub, for this owner only: a card like an answer.
@@ -699,6 +875,16 @@
   font-size: 0.75rem;
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+/* What a card is, in small words above it */
+.arlo-card-heading {
+  color: var(--muted-foreground);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .arlo-github-body {

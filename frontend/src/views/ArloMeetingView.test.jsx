@@ -50,7 +50,7 @@ describe('bring Arlo in (host)', () => {
   test('one action, and nothing is requested before the click', async () => {
     const { sdk } = await openArlo();
     expect(await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' })).toBeInTheDocument();
-    expect(screen.getByText('Arlo listens through Zoom\'s transcript and takes notes for you. Everyone in the meeting can see that Arlo is here.')).toBeInTheDocument();
+    expect(screen.getByText('Arlo listens through Zoom\'s transcript, takes notes, and answers or acts when you say “Arlo, …”. Everyone in the meeting can see that Arlo is here.')).toBeInTheDocument();
     const choice = screen.getByRole('radiogroup', { name: 'Who can ask Arlo' });
     expect(within(choice).getByRole('radio', { name: 'Only I can ask' })).toBeChecked();
     expect(within(choice).getByRole('radio', { name: 'Anyone can ask' })).not.toBeChecked();
@@ -254,7 +254,7 @@ describe('live notes (owner)', () => {
 });
 
 describe('ask Arlo', () => {
-  test('asking shows the answer above the input, and Clear removes it', async () => {
+  test('asking shows the answer above the input, and Close removes it', async () => {
     const bodies = [];
     await openAsOwner({
       routes: {
@@ -274,7 +274,7 @@ describe('ask Arlo', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Ask' }));
     await waitFor(() => expect(bodies).toHaveLength(2));
 
-    await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText('Ben will confirm the date.')).not.toBeInTheDocument();
   });
 
@@ -874,19 +874,23 @@ describe('focus', () => {
   });
 
   test('is never taken from an input the user is typing in that stays mounted', async () => {
-    await openArlo({
-      routes: { '/api/auth/settings': () => json({ demoMode: false, features: { search: true, meetingHistory: true } }) },
-    });
+    await openArlo();
     await screen.findByRole('heading', { name: 'Bring Arlo into this meeting' });
-    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
-    const search = screen.getByPlaceholderText('Search meetings...');
-    await userEvent.type(search, 'bud');
+    // An input outside the Arlo screen, which the change of screen does not unmount
+    const outside = document.createElement('input');
+    outside.setAttribute('aria-label', 'Outside the screen');
+    document.body.appendChild(outside);
+    try {
+      await userEvent.type(outside, 'bud');
 
-    await send(serverMessage.status('rtms_started'));
-    await send(serverMessage.arloState(OWNER));
-    await screen.findByText('Arlo is in the meeting');
-    expect(search).toHaveFocus();
-    expect(search).toHaveValue('bud');
+      await send(serverMessage.status('rtms_started'));
+      await send(serverMessage.arloState(OWNER));
+      await screen.findByText('Arlo is in the meeting');
+      expect(outside).toHaveFocus();
+      expect(outside).toHaveValue('bud');
+    } finally {
+      outside.remove();
+    }
   });
 });
 

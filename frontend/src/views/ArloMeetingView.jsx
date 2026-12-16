@@ -23,6 +23,7 @@ import AfterMeeting from '../components/arlo/AfterMeeting';
 import CollaborateNotes from '../components/arlo/CollaborateNotes';
 import SharedIssue from '../components/arlo/SharedIssue';
 import './ArloMeetingView.css';
+import { savedMode } from '../lib/savedMode';
 
 const FALLBACK_TITLE = 'Meeting notes';
 const SHARED_AFTER_TITLE = 'Notes from this meeting';
@@ -171,6 +172,26 @@ export default function ArloMeetingView({ isGuestMode = false }) {
     if (choice !== whoCanAsk) saveWhoCanAsk(choice);
   }, [arloRole, whoCanAsk, saveWhoCanAsk]);
 
+  // The kind of meeting (a mode; demo mode only). It is chosen on the home
+  // page (the experience switcher) or in Settings, never on these screens.
+  const { mode: arloMode, modes: arloModes, setMode } = arlo;
+  const saveMode = useCallback(async (value) => {
+    const saved = await setMode(value);
+    if (!saved) addToast('Couldn\'t set the kind of meeting. Try again in Settings.', 'error');
+    return saved;
+  }, [setMode, addToast]);
+  // Once per meeting this person owns: the experience chosen on this device
+  // is given to a meeting that is still a general one. Only an owner may set
+  // it, so it is sent when the server says this person is one.
+  const modeAppliedForRef = useRef(null);
+  useEffect(() => {
+    // An owner's state always names the meeting's mode where modes are offered
+    if (arloRole !== 'owner' || arloMode === null || !meetingId || modeAppliedForRef.current === meetingId) return;
+    modeAppliedForRef.current = meetingId;
+    const choice = savedMode();
+    if (arloMode === 'general' && choice !== 'general' && arloModes.some((one) => one.id === choice)) saveMode(choice);
+  }, [arloRole, arloMode, arloModes, meetingId, saveMode]);
+
   const bringArloIn = useCallback(() => {
     if (arloRole === 'owner') {
       if (whoCanAskChoice !== whoCanAsk) saveWhoCanAsk(whoCanAskChoice);
@@ -239,8 +260,7 @@ export default function ArloMeetingView({ isGuestMode = false }) {
 
   // Why a request failed, was declined or ran out, in these screens' words
   const transport = getTransportView({
-    phase: rtmsPhase, active: false, paused: false, waitingLong: rtmsWaitingLong, secondsLeft, error: rtmsError, guest,
-    wording: 'arlo',
+    phase: rtmsPhase, active: false, paused: false, waitingLong: rtmsWaitingLong, error: rtmsError, guest,
   });
 
   let content;
@@ -317,7 +337,7 @@ export default function ArloMeetingView({ isGuestMode = false }) {
             </span>
           </div>
           {transport.hint && <p className="arlo-muted">{transport.hint}</p>}
-          {transport.actions.includes('start') && (
+          {transport.canStart && (
             <Button variant="outline" size="sm" onClick={askForArlo}>Try again</Button>
           )}
           {transport.message && <p className="arlo-error" role="alert">{transport.message}</p>}
@@ -341,6 +361,8 @@ export default function ArloMeetingView({ isGuestMode = false }) {
           thinkingStep={arlo.thinkingStep}
           thinkingChannel={arlo.thinkingChannel}
           spokenFailure={arlo.spokenFailure}
+          mode={arloMode}
+          notesStalled={arlo.notesStalled}
         />
       );
       break;
@@ -376,7 +398,7 @@ export default function ArloMeetingView({ isGuestMode = false }) {
         secondsLeft,
         hint: ownProgress === 'asking' ? transport.hint : null,
         // Zoom does not say when the host allows Arlo: after a while they may ask again
-        mayAskAgain: ownProgress === 'asking' && transport.actions.includes('start'),
+        mayAskAgain: ownProgress === 'asking' && transport.canStart,
         message: transport.message,
       };
       content = (
@@ -401,6 +423,7 @@ export default function ArloMeetingView({ isGuestMode = false }) {
           requestingNotes={arlo.requestingNotes}
           notesShared={arlo.notesShared}
           notes={sharedNotes}
+          notesStalled={arlo.notesStalled}
           actions={arlo.actions}
           bringIn={{
             label: canBringArloIn(zoomRole) ? 'Bring Arlo into this meeting' : 'Ask the host to bring Arlo in',

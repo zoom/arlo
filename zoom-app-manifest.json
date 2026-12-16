@@ -1,8 +1,8 @@
 {
     "display_information": {
-        "description": "AI meeting assistant with live transcription",
+        "description": "Live notes and an AI agent in your Zoom meeting, with no bot",
         "display_name": "Arlo Meeting Assistant",
-        "long_description": "Arlo is an intelligent meeting companion that lives inside Zoom. It captures real-time transcripts using RTMS (Realtime Media Streams) without requiring a meeting bot, and provides AI-powered summaries, action items, transcript search, and meeting highlights."
+        "long_description": "Arlo is an AI agent you bring into your Zoom meeting. It reads the live transcript through Realtime Media Streams (RTMS), so no bot joins the call, and it writes notes as you talk: a summary, decisions and action items. Pick the kind of meeting (general, sales, clinical, interview, support or legal) and the notes take that kind's sections.\n\nAsk Arlo by typing, by voice (\"Arlo, ...\") or in the meeting chat. It can answer a question about the meeting, start a timer, share the notes with everyone, create breakout rooms, find or create a GitHub issue, or save the notes as a Zoom Doc. Arlo posts to the chat, mutes or admits someone, or creates anything only after you typed that request or confirmed it on your own panel.\n\nArlo is an open-source reference app for developers building realtime agents with the Zoom Apps SDK and RTMS. This hosted demo stores nothing. A meeting's transcript and notes stay in memory while the meeting runs and are deleted when it ends. Transcript text is sent to the AI provider that writes the notes and answers."
     },
     "oauth_information": {
         "usage": "USER_OPERATION",

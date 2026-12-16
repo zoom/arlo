@@ -25,7 +25,7 @@ const findArmedSheet = async () => {
   return dialog;
 };
 /** The seconds the sheet says are left. */
-const countdown = (dialog) => Number.parseInt(within(dialog).getByText(/^\d+s$/).textContent, 10);
+const countdown = (dialog) => Number.parseInt(within(dialog).getByText(/^Expires in \d+s$/).textContent.replace(/\D/g, ''), 10);
 const approvalCalls = (fetchMock) => fetchMock.mock.calls.filter(([url]) => String(url).startsWith(arloPath('approvals')));
 const attendee = (extra = {}) => createZoomSdk({ role: 'attendee', screenName: 'Ben', ...extra });
 
@@ -79,7 +79,7 @@ describe('the owner is asked in a sheet over the notes', () => {
     expect(dialog).toHaveAttribute('tabindex', '-1');
     expect(share).not.toHaveFocus();
     expect(within(dialog).getByRole('button', { name: 'Not now' })).toBeEnabled();
-    expect(within(dialog).getByText(/^\d+s$/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/^Expires in \d+s$/)).toBeInTheDocument();
 
     // The notes are still there, dimmed and out of reach
     const behind = screen.getByText(NOTES.summary).closest('[inert]');
@@ -434,17 +434,23 @@ describe('nothing outside the sheet is in reach while it is open', () => {
   test('the header\'s buttons cannot be reached by Tab, focus or click, and can again afterwards', async () => {
     await openAsOwner();
     const settings = screen.getByRole('button', { name: 'Settings' });
-    const back = screen.getByRole('button', { name: 'Back' });
+    // The meeting's screen has the logo where other pages have the back arrow
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+    // In demo mode without experiences the logo is a picture, so Settings is the header's one button
+    const header = screen.getByRole('banner');
+    expect(within(header).getAllByRole('button')).toEqual([settings]);
+    const logo = within(header).getByText('Arlo');
     expect(settings.closest('[inert]')).toBeNull();
+    expect(header.closest('[inert]')).toBeNull();
     const address = window.location.hash;
 
     await send(serverMessage.approval({ id: ID1, askedBy: 'Ben' }));
     const dialog = await findArmedSheet();
     expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
-    for (const button of [settings, back]) {
-      expect(button.closest('[inert]')).not.toBeNull();
-      expect(button.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(screen.queryByRole('banner')).not.toBeInTheDocument();
+    for (const outside of [settings, logo, header]) {
+      expect(outside.closest('[inert]')).not.toBeNull();
+      expect(outside.closest('[aria-hidden="true"]')).not.toBeNull();
     }
     // Tab goes round the sheet's two buttons only
     const seen = new Set();
@@ -459,15 +465,18 @@ describe('nothing outside the sheet is in reach while it is open', () => {
     act(() => { settings.focus(); });
     expect(dialog).toContainElement(document.activeElement);
     await userEvent.click(settings);
-    await userEvent.click(back);
+    await userEvent.click(logo);
     expect(window.location.hash).toBe(address);
     expect(sheet()).toBeInTheDocument();
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Not now' }));
     await waitFor(() => expect(sheet()).not.toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Back' })).toBe(back);
-    expect(settings.closest('[inert]')).toBeNull();
-    expect(settings.closest('[aria-hidden]')).toBeNull();
+    expect(screen.getByRole('banner')).toBe(header);
+    expect(within(header).getByText('Arlo')).toBe(logo);
+    for (const outside of [settings, logo, header]) {
+      expect(outside.closest('[inert]')).toBeNull();
+      expect(outside.closest('[aria-hidden]')).toBeNull();
+    }
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     await waitFor(() => expect(window.location.hash).toBe('#/settings'));
   });

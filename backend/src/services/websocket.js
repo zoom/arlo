@@ -584,6 +584,21 @@ function sendNotesUpdated(meetingId, ownerUserIds, notes) {
 }
 
 /**
+ * Tell the people who may see a meeting's notes (mayReadNotes) whether the
+ * last attempt to write them failed. A boolean and nothing else.
+ */
+function sendNotesStatus(meetingId, ownerUserIds, stalled) {
+  const owners = userIdSet(ownerUserIds);
+  const shared = notesSharedIn(meetingId);
+  if (owners.size === 0 && !shared) return 0;
+  return sendToMeetingSockets(meetingId, (ws) => (
+    mayReadNotes(ws, meetingId, owners, shared)
+      ? { type: 'notes.status', data: { meetingId, stalled: stalled === true } }
+      : null
+  ));
+}
+
+/**
  * Tell the owners' panels that someone asks for their approval
  * (services/approvals.js). Owners' sockets verified for this meeting, and
  * nobody else: `data` carries the asker's name and, for something Arlo was
@@ -855,20 +870,6 @@ function broadcastParticipantEvent(meetingId, event) {
 }
 
 /**
- * Broadcast AI suggestion
- */
-function broadcastAiSuggestion(meetingId, suggestion) {
-  return broadcastToMeeting(meetingId, {
-    type: 'ai.suggestion',
-    data: {
-      meetingId,
-      suggestion,
-      timestamp: new Date().toISOString(),
-    },
-  });
-}
-
-/**
  * Broadcast meeting status change
  */
 function broadcastMeetingStatus(meetingId, status, { fault = false, meetingEnded = false } = {}) {
@@ -1018,11 +1019,11 @@ module.exports = {
   broadcastPresence,
   broadcastTranscriptSegment,
   broadcastParticipantEvent,
-  broadcastAiSuggestion,
   broadcastMeetingStatus,
   broadcastArloState,
   sendToMeetingSockets,
   sendNotesUpdated,
+  sendNotesStatus,
   sendApprovalOpened,
   sendApprovalClosed,
   sendArloThinking,

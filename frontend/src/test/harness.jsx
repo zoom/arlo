@@ -275,6 +275,8 @@ export const serverMessagesFor = (ofMeeting) => ({
     type: 'arlo.state', data: { meetingId, ...ARLO_ABSENT, ...state },
   }),
   notes: (notes, meetingId = ofMeeting) => ({ type: 'notes.updated', data: { meetingId, notes } }),
+  // The server's last run to write the notes failed (true); to the same sockets as the notes
+  notesStatus: (stalled, meetingId = ofMeeting) => ({ type: 'notes.status', data: { meetingId, stalled } }),
   // A request for the owners' approval, as only their panels are told; it runs out in a minute unless given
   // `extra`: what an 'agent_action' carries besides ({ question, primaryLabel, body, request, askerVerified, channel }),
   // or an 'agent_choice' ({ question, options: [{ id, label }], request, askerVerified, channel })
@@ -301,7 +303,6 @@ export const serverMessagesFor = (ofMeeting) => ({
   // How something Arlo was asked stands: see arloAction below
   did: (action, meetingId = ofMeeting) => ({ type: 'arlo.did', data: { meetingId, action } }),
   timelineEvent: (event) => ({ type: 'participant.event', data: { meetingId: ofMeeting, event } }),
-  suggestion: (suggestion) => ({ type: 'ai.suggestion', data: { meetingId: ofMeeting, suggestion } }),
   segment: (seqNo, text, extra = {}) => ({
     type: 'transcript.segment',
     data: {
@@ -350,8 +351,7 @@ export const ID1 = '11111111-1111-4111-8111-111111111111';
 
 /**
  * Render the real app inside a (fake) Zoom meeting, on the in-meeting route:
- * the single-action Arlo screens. `page: 'record'` opens the meeting record,
- * `page: 'classic'` the earlier dashboard.
+ * the single-action Arlo screens. `page: 'record'` opens the meeting record.
  * Auto-start is off unless asked for, so each test decides when a start happens.
  * `routeMeetingId`: the meeting id in the address (the one the SDK reports).
  */
@@ -375,9 +375,6 @@ export function renderInMeeting({
 export const pastSheetGuard = () => act(async () => {
   await new Promise((resolve) => { setTimeout(resolve, 760); });
 });
-
-/** The earlier dashboard (InMeetingView), kept at the classic route. */
-export const renderClassic = (options = {}) => renderInMeeting({ ...options, page: 'classic' });
 
 /**
  * Open the owner's "Share" controls on the notes screen (share with everyone,

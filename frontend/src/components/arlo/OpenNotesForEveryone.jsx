@@ -94,9 +94,13 @@ export default function OpenNotesForEveryone({ notes }) {
   return (
     <div className="arlo-post">
       {step === 'idle' ? (
-        <Button variant="link" size="sm" ref={actionRef} onClick={() => setStep('confirming')}>
-          Open notes for everyone
-        </Button>
+        <>
+          <Button variant="link" size="sm" ref={actionRef} onClick={() => setStep('confirming')}>
+            Open notes for everyone
+          </Button>
+          {/* What this way is, beside its name and no part of it */}
+          <span className="arlo-share-hint">As a document on everyone&apos;s screen</span>
+        </>
       ) : (
         // onKeyDown: Escape from either button
         <div className="arlo-post-confirm" role="group" aria-labelledby={questionId} onKeyDown={onKeyDown}>

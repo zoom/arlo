@@ -95,9 +95,13 @@ export default function PostNotesToChat({ notes }) {
         {step === 'posted' ? 'Posted to chat just now' : ''}
       </span>
       {step === 'idle' && (
-        <Button variant="link" size="sm" ref={actionRef} onClick={() => setStep('confirming')}>
-          Post notes to chat
-        </Button>
+        <>
+          <Button variant="link" size="sm" ref={actionRef} onClick={() => setStep('confirming')}>
+            Post notes to chat
+          </Button>
+          {/* What this way is, beside its name and no part of it */}
+          <span className="arlo-share-hint">A one-time copy</span>
+        </>
       )}
       {asking && (
         // onKeyDown: Escape from either button

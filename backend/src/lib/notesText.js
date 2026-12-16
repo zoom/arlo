@@ -5,8 +5,12 @@
  *
  * Notes as the meeting store holds them:
  *   { summary, decisions: string[], actionItems: [{ text, owner | null }], … }
- * The same sections, in the same order and with the same words, as the
- * panel's own notes-to-text (frontend/src/lib/notesText.js).
+ * and, written in a mode (services/modes), also
+ *   { mode, sections: [{ key, heading, kind: 'text', text } | { key, heading, kind: 'list', lines }], notice? }
+ * Notes with sections are written out section by section, with the notice
+ * as the last line; without any, from the three fields above. The same
+ * sections, in the same order and with the same words, as the panel's own
+ * notes-to-text (frontend/src/lib/notesText.js).
  *
  * The notes are written by a model from what people said: untrusted text.
  * Every piece is read as text or dropped, becomes one line without control or
@@ -29,6 +33,7 @@ const UNSHOWN = /(?![\u200C\u200D])[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Cs}]/gu;
 
 const MAX_PIECE_CHARS = 4000;
 const MAX_LIST_ENTRIES = 100;
+const MAX_SECTIONS = 8;
 const ELLIPSIS = '…';
 
 /** One line of plain text ('' when nothing is left, or `value` is not text). */
@@ -54,6 +59,18 @@ function plainLines(value) {
  */
 function noteSections(notes) {
   if (!isPlainObject(notes)) return [];
+  // Notes in a mode's shape: its sections, as they are held
+  const held = (Array.isArray(notes.sections) ? notes.sections.slice(0, MAX_SECTIONS) : [])
+    .map((one) => {
+      if (!isPlainObject(one)) return null;
+      const heading = plainLine(one.heading);
+      const lines = one.kind === 'text'
+        ? plainLines(one.text)
+        : (Array.isArray(one.lines) ? one.lines.slice(0, MAX_LIST_ENTRIES) : []).map(plainLine).filter((line) => line.length > 0);
+      return heading.length > 0 && lines.length > 0 ? { heading, lines, list: one.kind !== 'text' } : null;
+    })
+    .filter((one) => one !== null);
+  if (held.length > 0) return held;
   const sections = [];
   const summary = plainLines(notes.summary);
   if (summary.length > 0) sections.push({ heading: 'Summary', lines: summary, list: false });
@@ -73,17 +90,23 @@ function noteSections(notes) {
   return sections;
 }
 
+/** The fixed line a mode puts under its notes, as one plain line; '' for notes without sections or without one. */
+const noticeOf = (notes) => (isPlainObject(notes) && Array.isArray(notes.sections) ? plainLine(notes.notice) : '');
+
 /** Whether there are notes that say something. */
 const hasNotes = (notes) => noteSections(notes).length > 0;
 
 /**
- * The notes as plain text: Summary, Decisions and Action items, the sections
- * without entries left out. '' when there are no notes.
+ * The notes as plain text: Summary, Decisions and Action items (or a mode's
+ * sections and its notice), the sections without entries left out. '' when
+ * there are no notes.
  */
 function notesToText(notes) {
-  return noteSections(notes)
-    .map(({ heading, lines, list }) => [heading, ...lines.map((line) => (list ? `- ${line}` : line))].join('\n'))
-    .join('\n\n');
+  const blocks = noteSections(notes)
+    .map(({ heading, lines, list }) => [heading, ...lines.map((line) => (list ? `- ${line}` : line))].join('\n'));
+  const notice = noticeOf(notes);
+  if (blocks.length > 0 && notice.length > 0) blocks.push(notice);
+  return blocks.join('\n\n');
 }
 
 /**
@@ -124,7 +147,8 @@ function escapeMarkdown(line) {
 
 /**
  * The notes as a Markdown document: "# <title>", then "## Summary",
- * "## Decisions" and "## Action items" for the parts that exist. At most
+ * "## Decisions" and "## Action items" for the parts that exist (for notes in
+ * a mode: "## <heading>" per section, then its notice as a last line). At most
  * `max` characters: a longer one is cut after a whole line and ends with a
  * line "…". '' when the title is not text.
  */
@@ -133,13 +157,15 @@ function notesToMarkdown(notes, { title, max = 20000 } = {}) {
   if (heading.length === 0) return '';
   const lines = [`# ${escapeMarkdown(heading)}`];
   for (const section of noteSections(notes)) {
-    lines.push('', `## ${section.heading}`, '');
+    lines.push('', `## ${escapeMarkdown(section.heading)}`, '');
     section.lines.forEach((line, index) => {
       if (section.list) lines.push(`- ${escapeMarkdown(line)}`);
       // Lines of the summary are paragraphs of their own
       else lines.push(...(index > 0 ? [''] : []), escapeMarkdown(line));
     });
   }
+  const notice = noticeOf(notes);
+  if (lines.length > 1 && notice.length > 0) lines.push('', escapeMarkdown(notice));
   const full = `${lines.join('\n')}\n`;
   if (full.length <= max) return full;
   // Whole lines only, with room for the last line

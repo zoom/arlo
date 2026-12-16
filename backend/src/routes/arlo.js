@@ -46,6 +46,8 @@ const {
 const { broadcastArloState, sendApprovalOpened } = require('../services/websocket');
 const { shareNotes } = require('../services/notesSharing');
 const { getAiProvider } = require('../services/aiProvider');
+const { getNotesEngine } = require('../services/notesEngine');
+const { isModeId } = require('../services/modes');
 const { getAgentRuntime } = require('../services/agent');
 const { REPLIES, couldNot, noHands } = require('../services/agent/texts');
 const { RESULT_CODES } = require('../services/agent/hands');
@@ -60,7 +62,7 @@ const router = express.Router({ mergeParams: true });
 const WHO_CAN_ASK = new Set(['owner', 'anyone']);
 const MAX_QUESTION_CHARS = 500;
 const MAX_DISPLAY_NAME_CHARS = 100;
-const SETTINGS_FIELDS = ['whoCanAsk', 'displayName', 'shareNotes', 'notesBy'];
+const SETTINGS_FIELDS = ['whoCanAsk', 'displayName', 'shareNotes', 'notesBy', 'mode'];
 const NOTES_WRITERS = new Set(['zoom', 'openrouter']);
 const IDENTITY_FIELDS = ['participantUUID', 'participantId', 'screenName'];
 const MAX_IDENTITY_CHARS = 200;
@@ -124,7 +126,10 @@ router.get('/state', optionalAuth, requireMeetingAccess, (req, res) => {
 
 /**
  * PUT /settings
- * { whoCanAsk?, displayName?, shareNotes?, notesBy? }: at least one, nothing else.
+ * { whoCanAsk?, displayName?, shareNotes?, notesBy?, mode? }: at least one, nothing else.
+ * `mode` (one of the ids in the state's `modes`) chooses the kind of meeting
+ * the notes are written for, only on a deployment in demo mode (400
+ * elsewhere); the notes are then written again in that mode's sections.
  * `notesBy` ('zoom' or 'openrouter') chooses who writes this meeting's notes
  * and summaries from the next run on, only on a deployment with Zoom AI
  * Services (400 elsewhere); the state then carries `notesBy`.
@@ -144,7 +149,7 @@ router.put('/settings', requireAuth, requireMeetingAccess, requireJson, (req, re
   }
   // Everything is validated before anything is changed
   if (!hasOnlySomeOf(req.body, SETTINGS_FIELDS)) {
-    return invalid(res, 'Send whoCanAsk, displayName, shareNotes, notesBy, or several of them, and nothing else');
+    return invalid(res, 'Send whoCanAsk, displayName, shareNotes, notesBy, mode, or several of them, and nothing else');
   }
   const hasOwn = (key) => Object.prototype.hasOwnProperty.call(req.body, key);
   const whoCanAsk = hasOwn('whoCanAsk') ? req.body.whoCanAsk : undefined;
@@ -167,8 +172,26 @@ router.put('/settings', requireAuth, requireMeetingAccess, requireJson, (req, re
   if (notesBy !== undefined && getAiProvider().canChoose !== true) {
     return invalid(res, 'This deployment has one writer for the notes.');
   }
+  const mode = hasOwn('mode') ? req.body.mode : undefined;
+  if (mode !== undefined && !isModeId(mode)) {
+    return invalid(res, 'mode must be one of the modes this deployment offers');
+  }
+  // Modes are part of demo mode
+  if (mode !== undefined && config.demoMode !== true) {
+    return invalid(res, 'This deployment has no modes.');
+  }
 
   let changed = false;
+  if (mode !== undefined) {
+    const outcome = presence.setMode(meetingId, req.user.id, mode);
+    if (outcome === 'refused') return forbidden(res, NOT_AN_OWNER);
+    if (outcome === 'changed') {
+      // That it happened and which of six fixed words: nothing of the meeting
+      console.log(`Arlo setting changed: the meeting's mode (${mode})`);
+      getNotesEngine().modeChanged(meetingId);
+      changed = true;
+    }
+  }
   if (notesBy !== undefined) {
     const outcome = presence.setNotesBy(meetingId, req.user.id, notesBy);
     if (outcome === 'refused') return forbidden(res, NOT_AN_OWNER);
@@ -207,7 +230,8 @@ router.put('/settings', requireAuth, requireMeetingAccess, requireJson, (req, re
 
 /**
  * GET /notes
- * { notes: { summary, decisions, actionItems, updatedAt, throughSeqNo } | null }
+ * { notes: { summary, decisions, actionItems, updatedAt, throughSeqNo } | null, stalled }
+ * `stalled`: the last run to write the notes failed, so they are behind.
  * For an owner always. For everyone else in the meeting (the meeting-access
  * cookie is the proof, so a guest too) only while an owner shares the notes;
  * 403 otherwise. Decided on each request: nothing is handed out after sharing
@@ -220,7 +244,7 @@ router.get('/notes', optionalAuth, requireMeetingAccess, (req, res) => {
   if (!mayRead) {
     return forbidden(res, 'The notes are for the person who brought Arlo in, until they share them.');
   }
-  return res.json({ notes: getMeetingStore().getNotes(meetingId) });
+  return res.json({ notes: getMeetingStore().getNotes(meetingId), stalled: getNotesEngine().stalled(meetingId) });
 });
 
 /**

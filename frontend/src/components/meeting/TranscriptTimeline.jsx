@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { ScrollArea } from '@base-ui/react';
 import { LogIn, LogOut, Mic, MicOff, Pause, Play, Sparkles } from 'lucide-react';
 import { endedActions, recordLine } from '../../lib/arloDid';
+import './TranscriptTimeline.css';
 
 function formatTimestamp(ms) {
   const date = new Date(ms);
@@ -48,19 +49,14 @@ export function buildTimeline(segments, participantEvents, actions = null) {
   return items.sort((a, b) => a._ts - b._ts);
 }
 
-/**
- * The scrolling live transcript. `renderText` lets a vertical decorate the
- * spoken text (healthcare highlights medical terms).
- */
-export default function TranscriptTimeline({ segments, participantEvents, viewportRef, onScroll, renderText, actions = null }) {
+/** The scrolling timeline of the meeting record. */
+export default function TranscriptTimeline({ segments, participantEvents, actions = null }) {
   const items = useMemo(() => buildTimeline(segments, participantEvents, actions), [segments, participantEvents, actions]);
 
   return (
     <ScrollArea.Root className="transcript-scroll-root">
       <ScrollArea.Viewport
-        ref={viewportRef}
         className="transcript-viewport"
-        onScroll={onScroll}
         role="log"
         aria-label="Live transcript"
         aria-live="polite"
@@ -103,7 +99,7 @@ export default function TranscriptTimeline({ segments, participantEvents, viewpo
                 </span>
               </div>
               <p className="transcript-text text-serif text-sm">
-                {renderText ? renderText(item.text) : item.text}
+                {item.text}
               </p>
             </div>
           );

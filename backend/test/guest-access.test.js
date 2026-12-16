@@ -99,8 +99,8 @@ test('a meeting-access token cannot be replayed as a session', async () => {
   const accessToken = issueMeetingAccessToken({ meetingId: 'MEETING-A==' });
   const me = await fetch(`${srv.base}/api/auth/me`, { headers: { cookie: `sessionToken=${accessToken}` } });
   assert.notEqual(me.status, 200);
-  const ai = await h.postJson(`${srv.base}/api/ai/suggest`, {}, { cookie: `sessionToken=${accessToken}` });
-  assert.equal(ai.status, 401);
+  const mine = await fetch(`${srv.base}/api/preferences`, { headers: { cookie: `sessionToken=${accessToken}` } });
+  assert.equal(mine.status, 401);
 });
 
 // Meeting-scoped REST routes: the same proof that opens the WebSocket (a

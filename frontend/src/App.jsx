@@ -10,8 +10,6 @@ import { ToastProvider } from './contexts/ToastContext';
 import { SharedIssueProvider } from './contexts/SharedIssueContext';
 import { VerticalProvider } from './contexts/VerticalContext';
 import { ServerSettingsProvider } from './contexts/ServerSettingsContext';
-import { DemoDataProvider } from './hooks/useDemoData';
-import { FeatureLayoutProvider } from './hooks/useFeatureLayout';
 import ErrorBoundary from './components/ErrorBoundary';
 import AppShell from './components/AppShell';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -21,21 +19,14 @@ import LoadingSpinner from './components/ui/LoadingSpinner';
 // Views
 import AuthView from './views/AuthView';
 import HomeView from './views/HomeView';
-import MeetingsListView from './views/MeetingsListView';
-import MeetingDetailView from './views/MeetingDetailView';
-import InMeetingView from './views/InMeetingView';
 import ArloMeetingView from './views/ArloMeetingView';
 import MeetingRecordView from './views/MeetingRecordView';
 import SettingsView from './views/SettingsView';
 import GuestNoMeetingView from './views/GuestNoMeetingView';
-import GuestInMeetingView from './views/GuestInMeetingView';
-import SearchResultsView from './views/SearchResultsView';
-import UpcomingMeetingsView from './views/UpcomingMeetingsView';
 import LandingPageView from './views/LandingPageView';
 import OnboardingView from './views/OnboardingView';
 import OAuthErrorView from './views/OAuthErrorView';
 import NotFoundView from './views/NotFoundView';
-import VerticalSelectorView from './views/VerticalSelectorView';
 
 
 /**
@@ -143,8 +134,6 @@ function App() {
         <AuthProvider>
           <ServerSettingsProvider>
             <VerticalProvider>
-              <DemoDataProvider>
-                <FeatureLayoutProvider>
                   <MeetingProvider>
                   {/* The signed-in person's connected accounts (GitHub); hears of a change on the meeting's socket */}
                   <ConnectorsProvider>
@@ -167,21 +156,11 @@ function App() {
                       <Route path="/welcome" element={<OnboardingView />} />
                       <Route path="/auth-error" element={<OAuthErrorView />} />
 
-                      {/* Vertical selector, reached from Settings */}
-                      <Route path="/select-vertical" element={
-                        <ProtectedRoute>
-                          <VerticalSelectorView />
-                        </ProtectedRoute>
-                      } />
-
                       {/* Guest routes */}
                       <Route path="/guest" element={<GuestNoMeetingView />} />
-                      <Route path="/guest/:id" element={<GuestInMeetingView />} />
                       {/* A guest in a meeting: the single-action Arlo screens and the meeting record */}
                       <Route path="/guest-meeting/:id" element={<ArloMeetingView isGuestMode />} />
                       <Route path="/guest-meeting/:id/record" element={<MeetingRecordView isGuestMode />} />
-                      {/* The earlier dashboard for a guest. Nothing links here; kept so its tests keep running */}
-                      <Route path="/guest-meeting/:id/classic" element={<InMeetingView isGuestMode={true} />} />
 
                       {/* Authenticated routes (inside AppShell) */}
                       <Route element={
@@ -190,16 +169,10 @@ function App() {
                         </ProtectedRoute>
                       }>
                         <Route path="/home" element={<HomeView />} />
-                        <Route path="/meetings" element={<MeetingsListView />} />
-                        <Route path="/meetings/:id" element={<MeetingDetailView />} />
                         {/* In a meeting: the single-action Arlo screens and the meeting record */}
                         <Route path="/meeting/:id" element={<ArloMeetingView />} />
                         <Route path="/meeting/:id/record" element={<MeetingRecordView />} />
-                        {/* The earlier dashboard, linked from Settings only */}
-                        <Route path="/meeting/:id/classic" element={<InMeetingView />} />
-                        <Route path="/search" element={<SearchResultsView />} />
                         <Route path="/settings" element={<SettingsView />} />
-                        <Route path="/upcoming" element={<UpcomingMeetingsView />} />
                       </Route>
 
                       {/* 404 */}
@@ -212,8 +185,6 @@ function App() {
                   </ArloProvider>
                   </ConnectorsProvider>
                   </MeetingProvider>
-                </FeatureLayoutProvider>
-              </DemoDataProvider>
             </VerticalProvider>
           </ServerSettingsProvider>
         </AuthProvider>

@@ -675,7 +675,7 @@ describe('useDynamicIndicator', () => {
   describe('every task gets its turn', () => {
     const texts = (sdk) => sets(sdk).map((options) => options.text);
     // The steps as the server names them, and what the indicator says for each
-    const WORKING = 'Working out what was asked';
+    const WORKING = 'Reading the request';
     const OPENING = 'Opening the notes for everyone';
     const WORKING_SAID = 'Reading the request';
     const OPENING_SAID = 'Opening the notes';

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Arlo demo: documentation</title>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link href="/fonts/fonts.css" rel="stylesheet" />
+    <link href="/demo-pages.css" rel="stylesheet" />
+  </head>
+  <body>
+    <main>
+      <nav>
+        <a href="/terms.html">Terms</a>
+        <a href="/support.html">Support</a>
+        <a href="/docs.html">Documentation</a>
+        <a href="https://zoom.us/privacy" rel="noopener noreferrer">Zoom Privacy Statement</a>
+      </nav>
+
+      <h1>Arlo demo: documentation</h1>
+
+      <p class="notice">
+        This page describes the hosted demo of Arlo, an open-source reference app. Zoom hosts the demo to show
+        developers what they can build with the Zoom Apps SDK and Realtime Media Streams (RTMS). It is not a Zoom
+        product or a software service.
+      </p>
+
+      <h2>What Arlo does</h2>
+      <p>
+        Arlo is an AI agent you bring into a Zoom meeting. It reads the live transcript through RTMS, so no bot
+        joins the call. It writes notes as people talk (a summary, decisions and action items) and answers
+        requests you type, say ("Arlo, ...") or write in the meeting chat.
+      </p>
+
+      <h2>What you need</h2>
+      <ul>
+        <li>The Zoom desktop app, version 6.5.10 or later.</li>
+        <li>A Zoom account with Realtime Media Streams.</li>
+        <li>The host or co-host role in the meeting. Only they can bring Arlo in.</li>
+      </ul>
+
+      <h2>Trying it in a meeting</h2>
+      <ol>
+        <li>Start a meeting, open Apps and open Arlo.</li>
+        <li>
+          Press "Bring Arlo into this meeting". Zoom shows everyone in the meeting its own notice.
+        </li>
+        <li>Talk for a minute. The live notes appear in the panel and are written again as the meeting goes on.</li>
+        <li>
+          Ask something: type "Summarize the meeting so far", or say "Arlo, start a five minute timer". An answer
+          is shown only to you.
+        </li>
+        <li>
+          Pick a kind of meeting (general, sales, clinical, interview, support or legal) with the Arlo icon. The
+          notes take that kind's sections, and a second tab shows an invented example record.
+        </li>
+        <li>
+          Share the notes with everyone when you want to. Until you do, only the people who brought Arlo in see
+          them.
+        </li>
+        <li>Use Pause, Resume and Remove Arlo to control it. When the meeting ends you can copy the notes.</li>
+      </ol>
+      <p>
+        Arlo posts to the chat, mutes or admits someone, or creates anything only after you typed that request or
+        confirmed it on your own panel.
+      </p>
+
+      <h2>What happens to meeting data</h2>
+      <p>
+        The demo server holds the transcript and notes in memory while the meeting runs and deletes them when it
+        ends. To write the notes and answers, it sends transcript text to open AI models that third-party
+        providers run, so do not use the demo in a meeting with confidential or sensitive content. The
+        <a href="/terms.html#data">terms</a> describe this in full.
+      </p>
+
+      <h2>For developers</h2>
+      <ul>
+        <li>
+          <a href="https://github.com/zoom/arlo" rel="noopener noreferrer">The code and setup guide on GitHub</a>
+        </li>
+        <li><a href="https://developers.zoom.us/docs/rtms/" rel="noopener noreferrer">Realtime Media Streams</a></li>
+        <li>
+          <a href="https://appssdk.zoom.us/classes/ZoomSdk.ZoomSdk.html" rel="noopener noreferrer">Zoom Apps SDK reference</a>
+        </li>
+      </ul>
+
+      <footer>
+        <a href="/terms.html">Terms</a>
+        <a href="/support.html">Support</a>
+        <a href="/docs.html">Documentation</a>
+        <a href="https://zoom.us/privacy" rel="noopener noreferrer">Zoom Privacy Statement</a>
+      </footer>
+    </main>
+  </body>
+</html>

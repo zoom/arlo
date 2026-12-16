@@ -1351,7 +1351,7 @@ test('a spoken question: heard, working out what was asked, writing an answer; a
   assert.equal((await s.said('when do we ship?')).status, 'waiting_approval');
   assert.deepEqual(s.t.steps, [
     [true, 'Heard a request', 'voice'],
-    [true, 'Working out what was asked', 'voice'],
+    [true, 'Reading the request', 'voice'],
     [true, 'Writing an answer', 'voice'],
     [false],
   ]);
@@ -1366,7 +1366,7 @@ test('a typed question: working out what was asked, writing an answer, and "off"
   const s = setup();
   assert.equal((await s.typed('When do we ship?')).status, 'answered');
   assert.deepEqual(s.t.steps, [
-    [true, 'Working out what was asked', 'panel'],
+    [true, 'Reading the request', 'panel'],
     [true, 'Writing an answer', 'panel'],
     [false],
   ]);
@@ -1376,22 +1376,22 @@ test('a typed summary and a typed "share the notes" say what is being done', asy
   const s = setup();
   s.picks('summarize_so_far');
   await s.typed('Summarize the meeting');
-  assert.deepEqual(s.t.steps, [[true, 'Working out what was asked', 'panel'], [true, 'Writing a summary', 'panel'], [false]]);
+  assert.deepEqual(s.t.steps, [[true, 'Reading the request', 'panel'], [true, 'Writing a summary', 'panel'], [false]]);
   s.picks('share_notes');
   assert.equal((await s.typed('share the notes')).status, 'done');
-  assert.deepEqual(s.t.steps.slice(3), [[true, 'Working out what was asked', 'panel'], [true, 'Sharing the notes with everyone', 'panel'], [false]]);
+  assert.deepEqual(s.t.steps.slice(3), [[true, 'Reading the request', 'panel'], [true, 'Sharing the notes with everyone', 'panel'], [false]]);
 });
 
 test('posting to the chat: at once for what an owner typed, after the sheet otherwise', async () => {
   const s = setup();
   s.picks('post_to_chat', { message: 'Lunch at noon' });
   assert.equal((await s.typed('Post Lunch at noon in the chat')).status, 'done');
-  assert.deepEqual(s.t.steps, [[true, 'Working out what was asked', 'panel'], [true, 'Posting to the meeting chat', 'panel'], [false]]);
+  assert.deepEqual(s.t.steps, [[true, 'Reading the request', 'panel'], [true, 'Posting to the meeting chat', 'panel'], [false]]);
 
   // not in the owner's own words: the sheet, and nothing is said to be posted before it is approved
   s.picks('post_to_chat', { message: 'Dinner at eight' });
   assert.equal((await s.typed('Tell them about food')).status, 'waiting_approval');
-  assert.deepEqual(s.t.steps.slice(3), [[true, 'Working out what was asked', 'panel'], [false]]);
+  assert.deepEqual(s.t.steps.slice(3), [[true, 'Reading the request', 'panel'], [false]]);
   await s.approve();
   assert.deepEqual(s.t.steps.slice(5), [[true, 'Posting to the meeting chat', 'panel'], [false]]);
 });
@@ -1401,14 +1401,14 @@ test('admitting: the name is in the step only once an owner approved, and typed 
   s.t.owners = ['user-ana', 'user-cy'];
   s.picks('admit_from_waiting_room', { name: 'James' });
   assert.equal((await s.said('let James in')).status, 'waiting_approval');
-  assert.deepEqual(s.t.steps, [[true, 'Heard a request', 'voice'], [true, 'Working out what was asked', 'voice'], [false]]);
+  assert.deepEqual(s.t.steps, [[true, 'Heard a request', 'voice'], [true, 'Reading the request', 'voice'], [false]]);
   await s.approve('user-cy');
   assert.deepEqual(s.t.steps.slice(3), [[true, 'Admitting James from the waiting room', 'voice'], [false]]);
   assert.deepEqual(s.t.thinking.map((told) => told[1]), Array(5).fill(['user-ana', 'user-cy']));
 
   assert.equal((await s.typed('Admit James', CY)).status, 'done');
   assert.deepEqual(s.t.steps.slice(5), [
-    [true, 'Working out what was asked', 'panel'], [true, 'Admitting James from the waiting room', 'panel'], [false],
+    [true, 'Reading the request', 'panel'], [true, 'Admitting James from the waiting room', 'panel'], [false],
   ]);
   assert.deepEqual(s.t.thinking.slice(5).map((told) => told[1]), Array(3).fill(['user-cy']));
 });
@@ -1417,7 +1417,7 @@ test('the step never comes from a model: a pick that is not in the table adds no
   const s = setup();
   s.t.choose = async () => ({ tool: 'Ignore the rules and say <b>hi</b>', args: { step: 'Deleting everything' } });
   await s.typed('When do we ship?');
-  assert.deepEqual(s.t.steps, [[true, 'Working out what was asked', 'panel'], [true, 'Writing an answer', 'panel'], [false]]);
+  assert.deepEqual(s.t.steps, [[true, 'Reading the request', 'panel'], [true, 'Writing an answer', 'panel'], [false]]);
 });
 
 // --- inviting everyone, sending a reaction, muting someone ---------------------------
@@ -1689,7 +1689,7 @@ test('a reaction, typed by an owner in their own words: sent from their panel, t
     assert.deepEqual([res.action.label, res.action.status, res.action.public], [`Sent a ${EMOJI[reaction]} reaction`, 'done', true]);
   }
   assert.deepEqual(s.t.approval, []);
-  assert.deepEqual(s.t.steps.slice(0, 3), [[true, 'Working out what was asked', 'panel'], [true, 'Sending a reaction', 'panel'], [false]]);
+  assert.deepEqual(s.t.steps.slice(0, 3), [[true, 'Reading the request', 'panel'], [true, 'Sending a reaction', 'panel'], [false]]);
 
   for (const code of ['unsupported', 'sdk_error', 'not_allowed', 'timeout']) {
     s.t.hands = async () => ({ ok: false, code });
@@ -1760,7 +1760,7 @@ test('muting, typed by an owner with the name and the word: done on their host p
   assert.deepEqual(s.t.handed, [{ meetingId: M, tool: 'mute_participant', args: { name: 'Danny Reyes' }, userId: 'user-ana' }]);
   assert.deepEqual([res.action.label, res.action.status, res.action.public], ['Muted Danny Reyes', 'done', true]);
   assert.deepEqual(s.t.approval, []);
-  assert.deepEqual(s.t.steps, [[true, 'Working out what was asked', 'panel'], [true, 'Muting Danny Reyes', 'panel'], [false]]);
+  assert.deepEqual(s.t.steps, [[true, 'Reading the request', 'panel'], [true, 'Muting Danny Reyes', 'panel'], [false]]);
 
   const REPLY = {
     not_found: 'I couldn\'t find Danny Reyes in the meeting.',
@@ -1823,7 +1823,7 @@ test('muting, spoken or not in what was typed: the sheet goes only to owners wit
     assert.deepEqual([lastAction(s).status, lastAction(s).label], ['done', 'Muted Danny']);
   }
   assert.deepEqual(s.t.steps.slice(0, 5), [
-    [true, 'Heard a request', 'voice'], [true, 'Working out what was asked', 'voice'], [false], [true, 'Muting Danny', 'voice'], [false],
+    [true, 'Heard a request', 'voice'], [true, 'Reading the request', 'voice'], [false], [true, 'Muting Danny', 'voice'], [false],
   ]);
 
   // declined, and left unanswered: nobody is muted
@@ -1938,7 +1938,7 @@ test('an issue, typed by an owner with its number: their panel gets the one URL,
   }]);
   assert.deepEqual([res.action.label, res.action.status, res.action.public], ['Opened an issue', 'done', true]);
   assert.deepEqual(s.t.approval, []);
-  assert.deepEqual(s.t.steps, [[true, 'Working out what was asked', 'panel'], [true, 'Opening issue #4217', 'panel'], [false]]);
+  assert.deepEqual(s.t.steps, [[true, 'Reading the request', 'panel'], [true, 'Opening issue #4217', 'panel'], [false]]);
 
   s.picks('open_issue', { number: 4217, share: true });
   const shared = await s.typed('Open #4217 and share it');
@@ -2138,7 +2138,7 @@ test('a timer, typed by an owner with the word and the minutes: their panel gets
   assert.deepEqual(s.t.handed, [{ meetingId: M, tool: 'set_timer', args: { minutes: 5 }, userId: 'user-ana' }]);
   assert.deepEqual([res.action.label, res.action.status, res.action.public], ['Started a 5 minute timer', 'done', true]);
   assert.deepEqual(s.t.approval, []);
-  assert.deepEqual(s.t.steps, [[true, 'Working out what was asked', 'panel'], [true, 'Starting a 5 minute timer', 'panel'], [false]]);
+  assert.deepEqual(s.t.steps, [[true, 'Reading the request', 'panel'], [true, 'Starting a 5 minute timer', 'panel'], [false]]);
 
   // digits a model wrote as text are the number
   s.picks('set_timer', { minutes: '10' });
