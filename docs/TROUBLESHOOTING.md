@@ -369,8 +369,8 @@ docker-compose restart backend
 1. **Check if using free models (no API key needed):**
    ```bash
    # .env should have:
-   DEFAULT_MODEL=z-ai/glm-5.2:free
-   FALLBACK_MODEL=google/gemma-4-31b-it:free
+   DEFAULT_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
+   FALLBACK_MODEL=nvidia/nemotron-3.5-lightning:free
    ```
 
 2. **Check backend logs for AI errors:**

@@ -249,8 +249,8 @@ Rate Limiting:
 Default Configuration:
 {
   provider: 'OpenRouter',
-  defaultModel: 'z-ai/glm-5.2:free',
-  fallbackModel: 'google/gemma-4-31b-it:free',
+  defaultModel: 'nvidia/nemotron-3-ultra-550b-a55b:free',
+  fallbackModel: 'nvidia/nemotron-3.5-lightning:free',
   requiresKey: false,  // Works without API key
   rateLimits: {
     free: { requests: 10, per: '1m' },
@@ -701,7 +701,7 @@ SESSION_SECRET                         # 64-char random string
 TOKEN_ENCRYPTION_KEY                   # 64 hex characters = 32 bytes (AES-256-GCM token encryption)
 OPENROUTER_API_KEY                     # Optional (free models work without)
 OPENROUTER_MODELS                     # Ordered free-model allowlist
-DEFAULT_MODEL                          # Default: z-ai/glm-5.2:free
+DEFAULT_MODEL                          # Default: nvidia/nemotron-3-ultra-550b-a55b:free
 ```
 
 ---
@@ -755,8 +755,8 @@ DEFAULT_MODEL                          # Default: z-ai/glm-5.2:free
 
 ### AI
 - **Provider**: OpenRouter
-- **Default Model**: z-ai/glm-5.2:free
-- **Fallback**: google/gemma-4-31b-it:free, followed by nvidia/nemotron-3-ultra-550b-a55b:free
+- **Default Model**: nvidia/nemotron-3-ultra-550b-a55b:free
+- **Fallback**: nvidia/nemotron-3.5-lightning:free, followed by google/gemma-4-31b-it:free
 - **Features**: RAG via Postgres FTS, summarization, action items
 
 ### DevOps
