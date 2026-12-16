@@ -314,7 +314,7 @@ Click **Add APIs**. The full list is in [`zoom-app-manifest.json`](./zoom-app-ma
 | Invite everyone | `sendAppInvitationToAllParticipants`, `sendAppInvitation`, `showAppInvitationDialog`, `onSendAppInvitation` |
 | Notes for everyone | `startCollaborate`, `endCollaborate`, `joinCollaborate`, `leaveCollaborate`, `onCollaborateChange` |
 
-`promptShareScreen` is requested in the same capability tier as the reactions: a configuration without it loses the reactions too.
+A Zoom client or a Marketplace app without some of these still runs: the panel finds out which groups of APIs it is given and offers what they allow (`docs/reference/setup.md`, step 4).
 
 Also enable **In-client OAuth** and **Guest mode**.
 

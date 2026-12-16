@@ -2,138 +2,17 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useCall
 import { resolveUserStatus } from '../lib/userStatus';
 import { isInCollaborate, meetingRunningContext, readRunningContext } from '../lib/collaborate';
 import { sharingScreenAfter } from '../lib/screenShare';
+import { negotiateCapabilities, rememberedCapabilities } from '../lib/sdkCapabilities';
 
 const ZoomSdkContext = createContext();
 
-// Capabilities required for auth, RTMS, and in-meeting flows.
-const CORE_CAPABILITIES = [
-  'getAppContext', // signed context the backend verifies to grant meeting-scoped transcript access
-  'getMeetingContext',
-  'getMeetingUUID',
-  'getRunningContext',
-  'getUserContext',
-  'authorize',
-  'onAuthorized',
-  'promptAuthorize',
-  'callZoomApi',
-  'showNotification',
-  'sendMessageToChat',
-  'openUrl',
-  'onRunningContextChange',
-  'onMyUserContextChange',
-];
+// What the panel asks Zoom for, and how it finds out what it is given:
+// lib/sdkCapabilities.js
+const WAITING_ROOM_CAPABILITIES = ['getWaitingRoomParticipants', 'admitParticipantFromWaitingRoom'];
 
-// Collaboration and invitation APIs vary by Zoom client; request separately so we can fall back.
-const OPTIONAL_CAPABILITIES = [
-  'getMeetingParticipants',
-  'onMessage',
-  'postMessage',
-  'sendAppInvitationToAllParticipants',
-  'sendAppInvitation',
-  'showAppInvitationDialog',
-  'onSendAppInvitation',
-  'startCollaborate',
-  'endCollaborate',
-  'joinCollaborate',
-  'leaveCollaborate',
-  'onCollaborateChange',
-  'runRenderingContext',
-];
-
-// The documented RTMS APIs: controls plus session status (connecting/started/paused/stopped).
-// Requested on their own so an app whose Marketplace config doesn't list them yet, or an
-// older client, keeps the optional APIs above. Desktop only: start/stop need client 6.4.10,
-// pause/resume/getRTMSStatus 6.5.5, onRTMSStatusChange 6.5.10. None support guest mode.
-const RTMS_STATUS_CAPABILITIES = [
-  'startRTMS',
-  'stopRTMS',
-  'pauseRTMS',
-  'resumeRTMS',
-  'getRTMSStatus',
-  'onRTMSStatusChange',
-];
-
-// Dynamic Indicator: Arlo's status in Zoom's own meeting window, visible to all
-// participants. Requested on its own for the same reason. Desktop 5.17.5+.
-const DYNAMIC_INDICATOR_CAPABILITIES = [
-  'setDynamicIndicator',
-  'removeDynamicIndicator',
-];
-
-// The waiting room: who is in it, and letting one person in. Arlo does this when
-// asked ("Arlo, let James in"), through the panel of an owner who is the host or
-// a co-host (lib/arloActions.js). Requested on its own for the same reason.
-// Desktop 5.15.10+; Zoom allows both to the host and co-hosts only.
-const WAITING_ROOM_CAPABILITIES = [
-  'getWaitingRoomParticipants',
-  'admitParticipantFromWaitingRoom',
-];
-
-// Muting someone: Arlo does it when asked ("Arlo, mute Danny Lee"), through the
-// panel of an owner who is the host or a co-host (lib/arloActions.js), with
-// getMeetingParticipants from the optional set above to find the person.
-// Desktop 5.10.3+; Zoom allows both to the host and co-hosts only.
-const PARTICIPANT_AUDIO_CAPABILITIES = [
-  'toggleParticipantMediaAudio',
-];
-
-// Reactions: Arlo sends one as the owner whose panel it is. Only what is
-// called is asked for: an API in this list that a client or the app's
-// configuration refuses takes the whole tier with it. Desktop 5.14.5+.
-const REACTION_CAPABILITIES = [
-  'setEmojiReaction',
-];
-
-// The share dialog: after Arlo opened an issue in the browser ("Arlo, open
-// issue 123 and share it"), the owner's panel brings up Zoom's share dialog and
-// the owner picks the window (lib/arloActions.js). Only promptShareScreen is
-// called, so only it is asked for. Desktop 5.13.5, older than the reactions
-// (5.14.5), so it is asked for in the reactions' tier and not in one of its
-// own: no config attempt more.
-const SHARE_SCREEN_CAPABILITIES = [
-  'promptShareScreen',
-];
-
-// Sharing Arlo's own view as a screen: an owner shows a GitHub issue to the
-// meeting from inside Zoom (lib/shareIssue.js). `shareApp` and its event are
-// asked for in a tier of their own, the first to go: a client or a Marketplace
-// configuration that refuses them keeps every tier above. Desktop 5.6.7.
-//
-// This person's own screen share: Arlo ends it when asked ("Arlo, stop
-// sharing": `stopShareScreen`, desktop 5.14.0), and the panel follows Zoom's
-// word on who shares (`onShareScreen`, desktop 5.13.5) to know whether there
-// is one to end (lib/screenShare.js). Asked for in this tier and not in one
-// of its own: no config attempt more. A Marketplace configuration that lists
-// shareApp and not these two loses this tier until they are added.
-const SHARE_APP_CAPABILITIES = [
-  'shareApp',
-  'onShareApp',
-  'stopShareScreen',
-  'onShareScreen',
-];
-
-// The meeting controls of 2026-12-04, through an owner's panel
-// (lib/arloActions.js, with the calls and what is guessed about them in
-// lib/meetingControls.js). The names are the strings of Zoom's `Apis` type,
-// and only what is called is asked for. Two tiers, the newest:
-//
-// More time for a timer that runs ("Arlo, add five minutes":
-// `extendDynamicIndicator`, desktop 5.17.5). A tier of its own, so an app
-// whose Marketplace configuration has no breakout rooms keeps it.
-const TIMER_EXTENSION_CAPABILITIES = [
-  'extendDynamicIndicator',
-];
-
-// Breakout rooms, created and opened in one go and closed again
-// (`createBreakoutRooms` and `openBreakoutRooms`, desktop 5.8.6;
-// `closeBreakoutRooms`; host and co-host only). A tier of its own and the
-// first to go: a client or a Marketplace configuration that does not list
-// them keeps every tier above, the timer's extension too.
-const BREAKOUT_ROOM_CAPABILITIES = [
-  'createBreakoutRooms',
-  'openBreakoutRooms',
-  'closeBreakoutRooms',
-];
+// Where Zoom does not tell the panel that its context or its user changed (an
+// app whose Marketplace page does not list the two events yet), Zoom is asked.
+const CONTEXT_POLL_MS = 10000;
 
 // Check if running outside Zoom - evaluated dynamically
 const checkIsTestMode = () => !window.zoomSdk || window.location.search.includes('test=true');
@@ -225,47 +104,35 @@ export function ZoomSdkProvider({ children }) {
     }
 
     const zoomSdk = window.zoomSdk;
+    // Set when the provider goes away: nothing is started after it, and what runs on a timer stops
+    let cancelled = false;
+    const timers = [];
+    const every = (ms, run) => {
+      if (cancelled) return;
+      timers.push(setInterval(() => { if (!cancelled) run(); }, ms));
+    };
 
     async function configureSdk() {
       try {
-        // Some Zoom clients reject config when unsupported capabilities are requested.
-        // Try the largest set first, then fall back step by step to the core set.
-        // Each step drops the tier added last, so a client (or a Marketplace
-        // configuration) that lacks the newest keeps everything it had before.
-        // Every step is one more config attempt: ten at most.
-        const upToWaitingRoom = [...CORE_CAPABILITIES, ...OPTIONAL_CAPABILITIES, ...RTMS_STATUS_CAPABILITIES, ...DYNAMIC_INDICATOR_CAPABILITIES, ...WAITING_ROOM_CAPABILITIES];
-        const upToShareScreen = [...upToWaitingRoom, ...PARTICIPANT_AUDIO_CAPABILITIES, ...REACTION_CAPABILITIES, ...SHARE_SCREEN_CAPABILITIES];
-        const upToShareApp = [...upToShareScreen, ...SHARE_APP_CAPABILITIES];
-        const upToTimerExtension = [...upToShareApp, ...TIMER_EXTENSION_CAPABILITIES];
-        const capabilitySets = [
-          [...upToTimerExtension, ...BREAKOUT_ROOM_CAPABILITIES],
-          upToTimerExtension,
-          upToShareApp,
-          upToShareScreen,
-          [...upToWaitingRoom, ...PARTICIPANT_AUDIO_CAPABILITIES],
-          upToWaitingRoom,
-          [...CORE_CAPABILITIES, ...OPTIONAL_CAPABILITIES, ...RTMS_STATUS_CAPABILITIES, ...DYNAMIC_INDICATOR_CAPABILITIES],
-          [...CORE_CAPABILITIES, ...OPTIONAL_CAPABILITIES, ...RTMS_STATUS_CAPABILITIES],
-          [...CORE_CAPABILITIES, ...OPTIONAL_CAPABILITIES],
-          CORE_CAPABILITIES,
-        ];
-        let configResponse;
-        let acceptedCapabilities = null;
-        for (let i = 0; i < capabilitySets.length; i += 1) {
-          try {
-            configResponse = await zoomSdk.config({
-              capabilities: capabilitySets[i],
-              version: '0.16.0',
-            });
-            acceptedCapabilities = capabilitySets[i];
-            break;
-          } catch (configError) {
-            if (i === capabilitySets.length - 1) throw configError;
-            console.warn('Capability set rejected, retrying with a smaller set:', configError);
-            if (capabilitySets[i].includes('setDynamicIndicator') && !capabilitySets[i].includes('getWaitingRoomParticipants')) {
-              console.warn('[indicator] Zoom rejected the Dynamic Indicator APIs at config:', configError?.code, configError?.message);
-            }
-          }
+        // Everything is asked for once. A client or a Marketplace app that
+        // refuses it is asked group by group, and the panel runs with what
+        // it is given (lib/sdkCapabilities.js)
+        let storage = null;
+        try {
+          storage = window.localStorage;
+        } catch {
+          // a webview without storage: nothing is remembered
+        }
+        const negotiated = await negotiateCapabilities(
+          (capabilities) => zoomSdk.config({ capabilities, version: '0.16.0' }),
+          { remembered: storage ? rememberedCapabilities(storage) : null },
+        );
+        const configResponse = negotiated.response;
+        const acceptedCapabilities = negotiated.accepted;
+        if (cancelled) return;
+        if (negotiated.refused.length > 0) {
+          // API names of the panel's own list only: nothing of a person or a meeting
+          console.warn(`[capabilities] Zoom refused ${negotiated.refused.length} of the APIs asked for, after ${negotiated.attempts} config calls. Not available:`, negotiated.refused.join(', '));
         }
 
         console.log('SDK Configured:', configResponse);
@@ -413,8 +280,16 @@ export function ZoomSdkProvider({ children }) {
           ));
         };
 
-        // Listen for context changes (e.g. user joins/leaves a meeting)
-        zoomSdk.onRunningContextChange((event) => contextChanged(event.runningContext));
+        // Listen for context changes (e.g. user joins/leaves a meeting). Where
+        // Zoom does not give the panel the event, the context is read on a timer
+        if (usable('onRunningContextChange')) {
+          zoomSdk.onRunningContextChange((event) => contextChanged(event.runningContext));
+        } else {
+          every(CONTEXT_POLL_MS, async () => {
+            const read = readRunningContext(await zoomSdk.getRunningContext().catch(() => null));
+            if (read !== null && read !== lastContext) await contextChanged(read);
+          });
+        }
 
         // Collaborate started or ended, or this person joined or left it. The
         // event says nothing to rely on, so the running context is read again
@@ -435,7 +310,9 @@ export function ZoomSdkProvider({ children }) {
         }
 
         // Listen for user context changes (e.g. guest → authorized after promptAuthorize)
-        zoomSdk.onMyUserContextChange(async (event) => {
+        let lastStatus = user?.status || null;
+        const userContextChanged = async (event) => {
+          lastStatus = event?.status || lastStatus;
           if (typeof event?.participantUUID === 'string') selfParticipantUUID = event.participantUUID;
           const newStatus = event.status;
           console.log('User context changed:', newStatus);
@@ -459,7 +336,17 @@ export function ZoomSdkProvider({ children }) {
               console.warn('Re-config after elevation failed:', err);
             }
           }
-        });
+        };
+        if (usable('onMyUserContextChange')) {
+          zoomSdk.onMyUserContextChange(userContextChanged);
+        } else {
+          // Zoom does not give the panel the event: its user is read on a timer,
+          // and only a changed status is taken as a change
+          every(CONTEXT_POLL_MS, async () => {
+            const read = await zoomSdk.getUserContext().catch(() => null);
+            if (read && typeof read.status === 'string' && read.status !== lastStatus) await userContextChanged(read);
+          });
+        }
       } catch (error) {
         console.error('SDK Configuration Error:', error);
         setSdkError(error.message);
@@ -471,6 +358,10 @@ export function ZoomSdkProvider({ children }) {
     }
 
     configureSdk();
+    return () => {
+      cancelled = true;
+      timers.forEach((timer) => clearInterval(timer));
+    };
   }, [isTestModeState]);
 
   // Get current SDK reference for context value

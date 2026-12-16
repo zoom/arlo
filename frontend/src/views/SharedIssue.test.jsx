@@ -99,12 +99,17 @@ describe('"Show to the meeting" on the card of one issue', () => {
   test.each([
     ['Zoom lists shareApp as unsupported', { unsupportedApis: ['shareApp'] }],
     ['config refuses shareApp', { refusedApis: ['shareApp'] }],
-    ['config refuses onShareApp, which is asked for with it', { refusedApis: ['onShareApp'] }],
   ])('not offered when %s; everything else on the card stays', async (_name, options) => {
     await withCard({ sdk: createZoomSdk(options) });
     await settle();
     expect(button(SHOW)).not.toBeInTheDocument();
     expect(button('Post to chat')).toBeInTheDocument();
+  });
+
+  test('still offered when config refuses only the event: the view can be shared, the panel is only not told when Zoom stops it', async () => {
+    await withCard({ sdk: createZoomSdk({ refusedApis: ['onShareApp'] }) });
+    await settle();
+    expect(button(SHOW)).toBeInTheDocument();
   });
 
   test('not offered when the client object has no shareApp', async () => {

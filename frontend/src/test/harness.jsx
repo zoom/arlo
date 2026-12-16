@@ -393,6 +393,8 @@ export async function openShare() {
 /** Undo what renderInMeeting and mockFetch installed. */
 export function resetHarness() {
   delete window.zoomSdk;
+  // What a panel remembers of the APIs Zoom gave it (lib/sdkCapabilities.js) is not one test's to leave to the next
+  try { window.localStorage.removeItem('arlo-sdk-capabilities'); } catch { /* no storage in this environment */ }
   vi.unstubAllGlobals();
   window.location.hash = '#/';
 }
