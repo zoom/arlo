@@ -2,7 +2,7 @@ import { vi } from 'vitest';
 import {
   parseGithubResult, githubResultChatMessage, openGithubIssue, cutText, cardBodyOf, GITHUB_RESULT_LIMITS,
 } from './githubResult';
-import { githubIssueUrl } from './arloActions';
+import { githubIssueUrl, githubIssueOpenUrl } from './arloActions';
 
 const REPO = 'acme/arlo-app';
 const list = (extra = {}) => ({
@@ -147,6 +147,13 @@ describe('githubIssueUrl: the link is built by the panel', () => {
     expect(githubIssueUrl(REPO, 12)).toBe('https://github.com/acme/arlo-app/issues/12');
   });
 
+  test('for zoomSdk.openUrl: the same issue at www.github.com, and nothing for what has no link', () => {
+    expect(githubIssueOpenUrl(REPO, 12)).toBe('https://www.github.com/acme/arlo-app/issues/12');
+    for (const [repo, number] of [[REPO, 0], [REPO, '12'], [REPO, 1.5], ['acme', 12], ['acme/..', 12], [null, 12]]) {
+      expect(githubIssueOpenUrl(repo, number)).toBeNull();
+    }
+  });
+
   test.each([
     ['no repository', null, 1],
     ['a path', 'acme/arlo-app/../x', 1],
@@ -202,7 +209,7 @@ describe('openGithubIssue', () => {
   test('in Zoom: openUrl with the built link and nothing else', async () => {
     const zoomSdk = { openUrl: vi.fn(async () => ({})) };
     expect(await openGithubIssue({ zoomSdk, inZoom: true, repo: REPO, number: 12 })).toBe(true);
-    expect(zoomSdk.openUrl).toHaveBeenCalledWith({ url: 'https://github.com/acme/arlo-app/issues/12' });
+    expect(zoomSdk.openUrl).toHaveBeenCalledWith({ url: 'https://www.github.com/acme/arlo-app/issues/12' });
   });
 
   test('outside Zoom: a new tab without an opener', async () => {

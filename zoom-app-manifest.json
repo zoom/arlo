@@ -81,7 +81,7 @@
                 "explanation": "Required for Zoom Apps SDK"
             },
             {
-                "domain": "github.com",
+                "domain": "www.github.com",
                 "explanation": "Opens a GitHub issue the user asked Arlo to open (GITHUB_DEFAULT_REPO)"
             },
             {

@@ -21,7 +21,7 @@
  * link is built from it (lib/arloActions.js `githubIssueUrl`), never taken
  * from the server.
  */
-import { githubIssueUrl, githubRepoOf } from './arloActions';
+import { githubIssueUrl, githubIssueOpenUrl, githubRepoOf } from './arloActions';
 
 export const GITHUB_RESULT_LIMITS = Object.freeze({
   title: 200, label: 50, body: 4000, cardBody: 1000, issues: 10, labels: 10, chatLines: 5, chatTitle: 80, chatMessage: 1000,
@@ -167,18 +167,21 @@ export function githubResultChatMessage(result) {
 /**
  * Open an issue of a result in this person's system browser, at the URL built
  * here from the repository and the number. `inZoom`: the app runs in the
- * Zoom client, where only Zoom opens the browser. true when it was opened.
+ * Zoom client, where only Zoom opens the browser, and is given the issue at
+ * www.github.com (the host on the app's domain allowlist; it redirects to
+ * github.com). true when it was opened.
  */
 export async function openGithubIssue({ zoomSdk, inZoom, repo, number }) {
   const url = githubIssueUrl(repo, number);
-  if (url === null) return false;
+  const inZoomUrl = githubIssueOpenUrl(repo, number);
+  if (url === null || inZoomUrl === null) return false;
   try {
     if (!inZoom) {
       window.open(url, '_blank', 'noopener,noreferrer');
       return true;
     }
     if (typeof zoomSdk?.openUrl !== 'function') return false;
-    await zoomSdk.openUrl({ url });
+    await zoomSdk.openUrl({ url: inZoomUrl });
     return true;
   } catch {
     return false;

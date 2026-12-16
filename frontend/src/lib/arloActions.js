@@ -198,6 +198,12 @@ const MAX_PARTICIPANTS = 1000;
 // an owner of 1 to 39 letters, digits and inner hyphens, a name of 1 to 100
 // letters, digits, "_", "." and "-" (never "." or "..", which are path steps)
 const GITHUB_HOST = 'github.com';
+// The host an issue is handed to zoomSdk.openUrl at. Zoom's Marketplace review
+// takes "github.com" on the domain allowlist as too broad and asks for a
+// subdomain; "www.github.com" answers 301 to the same path on github.com
+// (checked 2026-12-16; seen in a meeting the same day: allowlisted, it opens
+// the issue with no page of Zoom's in between)
+const GITHUB_OPEN_HOST = 'www.github.com';
 const GITHUB_REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/[A-Za-z0-9_.-]{1,100}$/;
 const MAX_ISSUE_NUMBER = 9999999;
 const MAX_ISSUE_URL_CHARS = 300;
@@ -252,6 +258,21 @@ export function githubIssueUrl(githubRepo, number) {
   if (url.length > MAX_ISSUE_URL_CHARS) return null;
   const parsed = httpsUrl(url);
   return parsed !== null && parsed.hostname === GITHUB_HOST && parsed.port === '' && parsed.href === url ? url : null;
+}
+
+/**
+ * The same issue as zoomSdk.openUrl is given it, or null: the URL above at
+ * "www.github.com", the host on the app's domain allowlist. For openUrl only:
+ * what is compared with the server's URL, shown, posted to the chat or opened
+ * outside Zoom stays the github.com one.
+ */
+export function githubIssueOpenUrl(githubRepo, number) {
+  const canonical = githubIssueUrl(githubRepo, number);
+  if (canonical === null) return null;
+  const prefix = `https://${GITHUB_HOST}/`;
+  const url = `https://${GITHUB_OPEN_HOST}/${canonical.slice(prefix.length)}`;
+  const parsed = httpsUrl(url);
+  return parsed !== null && parsed.hostname === GITHUB_OPEN_HOST && parsed.port === '' && parsed.href === url ? url : null;
 }
 
 const ZOOM_DOC_URL_AS_WRITTEN = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*zoom\.us(?:[/?#]|$)/i;
@@ -508,13 +529,17 @@ async function openIssue(zoomSdk, args, stillAllowed, githubRepo) {
   // also parse as plain https at exactly that host, and read the same parsed
   const built = githubIssueUrl(githubRepo, number);
   if (built === null || url !== built) return fail('unsupported');
+  // What Zoom is given is that issue at www.github.com, the allowlisted host
+  const opened = githubIssueOpenUrl(githubRepo, number);
+  if (opened === null) return fail('unsupported');
   if (!has(zoomSdk, 'openUrl')) return fail('unsupported');
   if (typeof stillAllowed !== 'function' || stillAllowed() !== true) return fail('not_allowed');
 
   // OpenUrlOptions is { url } and nothing else. Zoom opens it in the system
-  // browser; a domain that is not on the app's Marketplace allowlist is
-  // refused (10015), which is 'sdk_error' here
-  await zoomSdk.openUrl({ url });
+  // browser. For a domain that is not on the app's Marketplace allowlist
+  // Zoom's reference names error 10015 ('sdk_error' here); seen 2026-12-16
+  // instead: the call answers { message: 'success' } and nothing opens
+  await zoomSdk.openUrl({ url: opened });
   if (!share) return ok;
 
   // From here the issue is open: whatever keeps the share dialog from
