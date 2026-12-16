@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useZoomSdk } from '../contexts/ZoomSdkContext';
-import OwlIcon from '../components/OwlIcon';
+import PebbleIcon from '../components/PebbleIcon';
 import Button from '../components/ui/Button';
 import './GuestNoMeetingView.css';
 
@@ -52,7 +52,7 @@ export default function GuestNoMeetingView() {
   return (
     <div className="guest-no-meeting">
       <div className="guest-content">
-        <OwlIcon size={64} />
+        <PebbleIcon size={64} />
 
         <div className="guest-heading">
           <h1 className="text-serif text-2xl">Arlo</h1>

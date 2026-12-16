@@ -8,7 +8,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { useVertical } from '../contexts/VerticalContext';
-import OwlIcon from './OwlIcon';
+import PebbleIcon from './PebbleIcon';
 import './ArloLogo.css';
 
 // Icon mapping for each vertical
@@ -32,10 +32,10 @@ const MODE_ICONS = {
 
 /**
  * Vertical-aware Arlo logo component.
- * Shows the owl icon with a vertical-specific badge icon.
+ * Shows the pebble icon with a vertical-specific badge icon.
  *
  * @param {Object} props
- * @param {number} props.size - Size of the owl icon (default: 20)
+ * @param {number} props.size - Size of the pebble icon (default: 20)
  * @param {boolean} props.showName - Whether to show "Arlo" text (default: true)
  * @param {boolean} props.showVerticalBadge - Whether to show the vertical badge icon (default: true)
  * @param {string} props.className - Additional CSS class
@@ -56,7 +56,7 @@ export default function ArloLogo({
   return (
     <div className={`arlo-logo ${className}`}>
       <div className="arlo-logo-icon-container">
-        <OwlIcon size={size} />
+        <PebbleIcon size={size} />
         {showVerticalBadge && VerticalIcon && (
           <span
             className="arlo-logo-vertical-badge"

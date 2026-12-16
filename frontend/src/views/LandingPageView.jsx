@@ -1,6 +1,6 @@
 import React from 'react';
 import { Mic, Sparkles, Search, Zap, Shield, Users, ExternalLink } from 'lucide-react';
-import OwlIcon from '../components/OwlIcon';
+import PebbleIcon from '../components/PebbleIcon';
 import Button from '../components/ui/Button';
 import Card from '../components/ui/Card';
 import './LandingPageView.css';
@@ -49,7 +49,7 @@ export default function LandingPageView() {
     <div className="landing-page">
       {/* Hero Section */}
       <section className="landing-hero">
-        <OwlIcon size={80} className="landing-owl" />
+        <PebbleIcon size={80} className="landing-pebble" />
 
         <div className="landing-hero-text">
           <h1 className="text-serif landing-hero-title">

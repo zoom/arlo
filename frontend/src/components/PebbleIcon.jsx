@@ -5,7 +5,7 @@ import React from 'react';
  * Pebble is always dark (#09090b), swoosh is always white.
  * Identical appearance in light and dark modes.
  */
-export default function OwlIcon({ size = 24, className = '' }) {
+export default function PebbleIcon({ size = 24, className = '' }) {
   const pebbleColor = '#09090b';
   const swooshColor = '#fafafa';
 
