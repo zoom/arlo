@@ -12,7 +12,7 @@ Use this checklist to verify that the Arlo reference implementation works correc
 - [ ] Docker + Docker Compose installed
 - [ ] ngrok CLI installed and authenticated
 - [ ] Zoom account with Marketplace access
-- [ ] **RTMS access approved** (critical — app won't work without this)
+- [ ] **RTMS on the Zoom account**, through the [Zoom Developer Pack](https://zoom.us/pricing/developer) (critical — app won't work without this)
 
 ---
 
@@ -191,7 +191,7 @@ Use this checklist to verify that the Arlo reference implementation works correc
 ### "RTMS webhook not received"
 - Verify event subscriptions are configured correctly
 - Check ngrok is forwarding to correct port
-- Verify RTMS access is approved for your Zoom account
+- Verify your Zoom account has RTMS (Zoom Developer Pack)
 
 ### "OAuth fails with invalid_grant"
 - Client secret may be incorrect

@@ -155,7 +155,7 @@ A timer is Zoom's countdown on the same indicator. While one runs, Arlo sends no
 | **[ngrok](https://ngrok.com/)** | A public HTTPS URL for Zoom webhooks |
 | **[Zoom Account](https://marketplace.zoom.us/)** | To create and configure your Zoom App |
 
-> **This app requires RTMS access from Zoom.** **[Request RTMS Access](https://www.zoom.com/en/realtime-media-streams/#form)** early; approval may take a few days.
+> **This app requires Realtime Media Streams (RTMS) on your Zoom account.** RTMS comes with the [Zoom Developer Pack](https://zoom.us/pricing/developer), which has free trial credits. There is no access request to send to Zoom.
 
 ---
 
@@ -286,7 +286,7 @@ In [Zoom Marketplace](https://marketplace.zoom.us/) → Your App. Replace `YOUR-
 
 - `zoomapp:inmeeting` — Run the app inside meetings
 - `meeting:read:meeting` — Read meeting details
-- `meeting:read:meeting_transcript` — Receive live transcripts via RTMS (search "RTMS"; requires RTMS access)
+- `meeting:read:meeting_transcript` — Receive live transcripts via RTMS (search "RTMS"; requires RTMS on the account, through the Developer Pack)
 - `meeting:read:list_meetings` — List upcoming meetings
 - `user:read:user` — Read user profile (optional)
 - `meeting:write:open_app` / `meeting:delete:open_app` — Auto-open in a meeting (optional; needs the database version)
@@ -604,7 +604,7 @@ Fork the repository, change it for your use case, and send improvements as pull 
 
 - **Issues:** [GitHub Issues](https://github.com/zoom/arlo/issues)
 - **Discussions:** [GitHub Discussions](https://github.com/zoom/arlo/discussions)
-- **RTMS Access:** [Request Form](https://www.zoom.com/en/realtime-media-streams/#form)
+- **RTMS Access:** through the [Zoom Developer Pack](https://zoom.us/pricing/developer)
 - **Zoom Developer Forum:** [devforum.zoom.us](https://devforum.zoom.us/)
 
 ## License

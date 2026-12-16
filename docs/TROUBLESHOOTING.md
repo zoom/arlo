@@ -148,7 +148,7 @@ docker-compose down -v && docker-compose up --build
 
 **Causes:**
 - RTMS not started
-- RTMS access not approved
+- The Zoom account has no RTMS (it comes with the Zoom Developer Pack)
 - WebSocket not connected
 
 **Solutions:**
@@ -166,8 +166,8 @@ docker-compose down -v && docker-compose up --build
    - Event endpoint: `https://YOUR-NGROK-URL/api/rtms/webhook`
    - Events: `meeting.rtms_started`, `meeting.rtms_stopped`
 
-4. **Confirm RTMS access is approved:**
-   - RTMS requires approval from Zoom
+4. **Confirm the account has RTMS:**
+   - RTMS comes with the [Zoom Developer Pack](https://zoom.us/pricing/developer); there is no access request to send
    - Check your Zoom Marketplace app status
 
 ---
@@ -430,7 +430,7 @@ lsof -i :3002
    - Docker running
    - ngrok running with correct URL
    - All environment variables set
-   - RTMS access approved by Zoom
+   - RTMS on the Zoom account (Zoom Developer Pack)
 
 3. **Fresh start:**
    ```bash
